@@ -64,85 +64,63 @@ public sealed class SessionStore : ISessionStore
 
     public async Task<SessionFile?> LoadAsync(CancellationToken ct = default)
     {
-        if (!File.Exists(_path)) return null;
-        try
-        {
-            var text = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
-
-            SessionFile? file;
-            using (var doc = JsonDocument.Parse(text))
-            {
-                var root = doc.RootElement;
-                if (root.ValueKind == JsonValueKind.Object
-                    && root.TryGetProperty("protected", out var flag)
-                    && flag.ValueKind == JsonValueKind.True)
-                {
-                    // 加密格式。换用户/换机器解密会失败，按「未登录」处理。
-                    if (!OperatingSystem.IsWindows()) return null;
-                    var b64 = root.TryGetProperty("data", out var d) ? d.GetString() : null;
-                    if (string.IsNullOrEmpty(b64)) return null;
-                    var plain = Dpapi.Unprotect(Convert.FromBase64String(b64));
-                    file = JsonSerializer.Deserialize(
-                        Encoding.UTF8.GetString(plain), AppJsonContext.Default.SessionFile);
-                }
-                else
-                {
-                    // 旧格式：顶层直接是 SessionFile 字段的明文 JSON。
-                    file = JsonSerializer.Deserialize(text, AppJsonContext.Default.SessionFile);
-                }
-            }
-
-            return file is { HasValue: true } ? file : null;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
-                                       or FormatException or Win32Exception or ExternalException)
-        {
-            // 损坏或无法解密的会话文件不应该让应用起不来，按「未登录」处理。
-            return null;
-        }
+        var file = await ProtectedJsonStore.LoadAsync(
+            _path, AppJsonContext.Default.SessionFile, allowPlaintext: true, ct: ct).ConfigureAwait(false);
+        return file is { HasValue: true } ? file : null;
     }
 
     public async Task SaveAsync(SessionFile file, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(_dir);
-        var payload = JsonSerializer.Serialize(file, AppJsonContext.Default.SessionFile);
-
-        string text;
-        if (OperatingSystem.IsWindows())
-        {
-            try
-            {
-                var blob = Dpapi.Protect(Encoding.UTF8.GetBytes(payload));
-                text = JsonSerializer.Serialize(
-                    new ProtectedEnvelope { Data = Convert.ToBase64String(blob) },
-                    AppJsonContext.Default.ProtectedEnvelope);
-            }
-            catch (Exception ex) when (ex is Win32Exception or ExternalException)
-            {
-                // DPAPI 不可用（极为罕见，例如受限的会话 0 服务场景）时宁可明文保存，
-                // 也不能让「保存登录态」整个失败——明文正是加密改造之前的旧行为。
-                text = payload;
-            }
-        }
-        else
-        {
-            // 非 Windows：无 DPAPI，按旧格式明文保存。
-            text = payload;
-        }
-
-        await File.WriteAllTextAsync(_path, text, ct).ConfigureAwait(false);
+        await ProtectedJsonStore.SaveAsync(
+            _path, file, AppJsonContext.Default.SessionFile, allowPlaintextFallback: true, ct: ct).ConfigureAwait(false);
     }
 
-    public Task ClearAsync(CancellationToken ct = default)
+    public Task ClearAsync(CancellationToken ct = default) =>
+        ProtectedJsonStore.ClearAsync(_path, swallowIoError: true, ct: ct);
+}
+
+/// <summary>
+/// 雨课堂会话的非敏感时间线。日志不包含 Cookie、姓名或接口响应，仅用于区分
+/// 本地到期、服务端提前失效和数据目录变化。写日志失败不影响登录或同步。
+/// </summary>
+public static class SessionDiagnostics
+{
+    private const string LogName = "session-history.log";
+    private const long MaxLogBytes = 256 * 1024;
+    private static readonly object Gate = new();
+
+    public static string LogPath => Path.Combine(AppPaths.DataDirectory, LogName);
+
+    public static void Write(
+        string eventName, SessionFile? file, string? detail = null, string? directory = null)
     {
         try
         {
-            if (File.Exists(_path)) File.Delete(_path);
+            var targetDirectory = directory ?? AppPaths.DataDirectory;
+            var logPath = Path.Combine(targetDirectory, LogName);
+            static string Time(DateTimeOffset? value) => value?.ToString("O") ?? "-";
+            var platform = OperatingSystem.IsAndroid() ? "Android"
+                : OperatingSystem.IsWindows() ? "Windows"
+                : "Other";
+            var line = $"{DateTimeOffset.Now:O} event={eventName} platform={platform}"
+                + $" data={targetDirectory} saved={Time(file?.SavedAt)}"
+                + $" expires={Time(file?.ExpiresAt)} last-valid={Time(file?.LastValidatedAt)}"
+                + $" last-auth-failure={Time(file?.LastAuthFailureAt)}"
+                + $" auth-code={file?.LastAuthFailureCode?.ToString() ?? "-"}"
+                + (string.IsNullOrWhiteSpace(detail) ? string.Empty : $" detail={detail}")
+                + Environment.NewLine;
+
+            lock (Gate)
+            {
+                Directory.CreateDirectory(targetDirectory);
+                if (File.Exists(logPath) && new FileInfo(logPath).Length >= MaxLogBytes)
+                    File.Move(logPath, logPath + ".old", overwrite: true);
+                File.AppendAllText(logPath, line, Encoding.UTF8);
+            }
         }
-        catch (IOException)
+        catch
         {
-            // 删除失败不影响本次运行。
+            // 诊断通道不能反过来破坏业务链路。
         }
-        return Task.CompletedTask;
     }
 }

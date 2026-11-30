@@ -428,7 +428,7 @@ internal static class TodoEditorCheck
             Math.Max(1, (int)Math.Ceiling(size.Height)));
         using var bitmap = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
         bitmap.Render(dialog);
-        bitmap.Save(path);
+        bitmap.Save(path, PngBitmapEncoderOptions.Default);
     }
 
     private static void PumpUntil(Task task, TimeSpan timeout)

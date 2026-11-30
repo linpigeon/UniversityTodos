@@ -178,6 +178,12 @@
               <TextBlock FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="最小化到托盘时窗口收起、托盘保留图标，自动同步与新作业提醒照常进行。" />
+
+              <CheckBox Content="在应用内窗口打开作业与课程页面（免重复登录）"
+                        IsChecked="{Binding OpenLinksInApp, Mode=TwoWay}" />
+              <TextBlock FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         Text="开启后点击雨课堂、学习通或批改网条目时会在内置浏览器窗口打开，自动复用并续期登录态；关闭后改用系统浏览器。" />
             </StackPanel>
 
             <!-- 开机自启（仅桌面 Windows） -->

@@ -14,9 +14,10 @@ internal sealed class DesktopPlatformServices : IPlatformServices
 {
     public void OpenUrl(string url)
     {
+        if (!PlatformUrlValidator.TryGetSafeWebUri(url, out var safeUri)) return;
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            Process.Start(new ProcessStartInfo(safeUri.AbsoluteUri) { UseShellExecute = true });
         }
         catch (Exception)
         {

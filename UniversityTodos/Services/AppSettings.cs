@@ -43,6 +43,12 @@ public sealed class AppSettings
     /// <summary>点窗口「关闭」的行为：0 = 最小化到托盘继续运行（默认），1 = 直接退出程序。</summary>
     public int CloseBehaviorIndex { get; set; }
 
+    /// <summary>
+    /// 桌面端点击雨课堂 / 学习通 / 批改网链接时是否在应用内 WebView 窗口打开（默认 true）。
+    /// 应用内打开可直接复用并自动续期本应用的登录 Cookie，免去在系统浏览器重复扫码/登录。
+    /// </summary>
+    public bool OpenLinksInApp { get; set; } = true;
+
     /// <summary>桌面三栏：侧边栏宽度（DIP，GridSplitter 拖动后记忆）。</summary>
     public double SidebarWidth { get; set; } = 252;
 

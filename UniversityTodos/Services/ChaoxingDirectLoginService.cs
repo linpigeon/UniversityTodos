@@ -86,7 +86,7 @@ public static class ChaoxingDirectLoginService
         {
             return DirectLoginResult.Fallback("学习通返回了验证页面，请改用网页登录完成验证");
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             return DirectLoginResult.Error($"静默登录网络请求失败：{ex.Message}，可改用网页登录");
         }

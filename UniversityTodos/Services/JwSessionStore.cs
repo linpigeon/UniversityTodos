@@ -44,59 +44,22 @@ public sealed class JwSessionStore
 
     public async Task<JwSessionFile?> LoadAsync(CancellationToken ct = default)
     {
-        if (!File.Exists(_path) || !CredentialStore.SupportsSecureStorage) return null;
-        try
-        {
-            var text = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
-            using var doc = JsonDocument.Parse(text);
-            var root = doc.RootElement;
-            if (!root.TryGetProperty("protected", out var flag) || flag.ValueKind != JsonValueKind.True
-                || !root.TryGetProperty("data", out var dataElement))
-                return null;
-            var base64 = dataElement.GetString();
-            if (string.IsNullOrWhiteSpace(base64)) return null;
-            var protectedBytes = Convert.FromBase64String(base64);
-            var plain = OperatingSystem.IsWindows()
-                ? Dpapi.Unprotect(protectedBytes)
-                : CredentialStore.UnprotectOverride!(protectedBytes);
-            var file = JsonSerializer.Deserialize(
-                Encoding.UTF8.GetString(plain), AppJsonContext.Default.JwSessionFile);
-            if (file is null) return null;
-            DataCompatibility.Observe(file.SchemaVersion, _path);
-            return file.Cookies.Any(cookie => cookie.Name == "JSESSIONID") ? file : null;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
-                                   or FormatException or Win32Exception or ExternalException or CryptographicException)
-        {
-            return null;
-        }
+        var file = await ProtectedJsonStore.LoadAsync(
+            _path, AppJsonContext.Default.JwSessionFile, allowPlaintext: false, ct: ct).ConfigureAwait(false);
+        if (file is null) return null;
+        DataCompatibility.Observe(file.SchemaVersion, _path);
+        return file.Cookies.Any(cookie => cookie.Name == "JSESSIONID") ? file : null;
     }
 
     public async Task SaveAsync(JwSessionFile file, CancellationToken ct = default)
     {
-        if (!CredentialStore.SupportsSecureStorage)
-            throw new PlatformNotSupportedException("当前平台不支持加密会话保存");
-
         file.SavedAt = DateTimeOffset.Now;
-        var payload = JsonSerializer.Serialize(file, AppJsonContext.Default.JwSessionFile);
-        var plain = Encoding.UTF8.GetBytes(payload);
-        var protectedBytes = OperatingSystem.IsWindows()
-            ? Dpapi.Protect(plain)
-            : CredentialStore.ProtectOverride!(plain);
-        var text = JsonSerializer.Serialize(
-            new SessionStore.ProtectedEnvelope { Data = Convert.ToBase64String(protectedBytes) },
-            AppJsonContext.Default.ProtectedEnvelope);
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, text, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        await ProtectedJsonStore.SaveAsync(
+            _path, file, AppJsonContext.Default.JwSessionFile, allowPlaintextFallback: false, ct: ct).ConfigureAwait(false);
     }
 
-    public Task ClearAsync(CancellationToken ct = default)
-    {
-        if (File.Exists(_path)) File.Delete(_path);
-        return Task.CompletedTask;
-    }
+    public Task ClearAsync(CancellationToken ct = default) =>
+        ProtectedJsonStore.ClearAsync(_path, swallowIoError: false, ct: ct);
 }
 
 public static class JwSessionService

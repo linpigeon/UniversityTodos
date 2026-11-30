@@ -62,6 +62,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private static readonly System.Net.Http.HttpClient s_http = new() { Timeout = TimeSpan.FromSeconds(30) };
 
     private YktSession? _session;
+    private SessionFile? _sessionFile;
     private IYktApi? _api;
     private LocalState _localState = new();
 
@@ -148,6 +149,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ];
 
         _selectedNav = NavItems[0];
+        UtilityUsage = new UtilityUsageViewModel(Electricity, Water);
 
         // CanShowCourseDetail 是跨对象合成属性，必须转发 List 上的变化才会重求值。
         List.PropertyChanged += OnListPropertyChanged;
@@ -227,7 +229,7 @@ public sealed partial class MainViewModel : ViewModelBase
             var api = _api;
             if (api is null && _chaoxingCookie is null && _pigaiCookie is null) return null;
 
-            var localStateVersion = _localStateVersion;
+            var localStateVersion = Volatile.Read(ref _localStateVersion);
             var localStateTask = _localStateStore.LoadAsync(ct);
             var syncTask = Task.Run(
                 () => SourceSyncCoordinator.SyncAsync(
@@ -238,12 +240,27 @@ public sealed partial class MainViewModel : ViewModelBase
             ct.ThrowIfCancellationRequested();
 
             // 自动同步没有 UI 同步上下文，账号状态与 ObservableCollection 统一回 UI 线程更新。
+            // 即便雨课堂 401 失效，学习通/批改网本轮拉回的新数据仍应正常合并落盘。
             await Dispatcher.UIThread.InvokeAsync(
                 () => ApplySyncResult(batch, localStateTask.Result, localStateVersion));
+            if (batch.YktAuthFailure is { } yktFailure)
+            {
+                await RecordSessionAuthFailureAsync(yktFailure).ConfigureAwait(false);
+                if (_chaoxingCookie is null && _pigaiCookie is null)
+                {
+                    _ = AutoSync.StopAsync();
+                    throw yktFailure;
+                }
+            }
+            else if (api is not null)
+            {
+                await RecordSessionValidatedAsync().ConfigureAwait(false);
+            }
             return batch.Result;
         }
-        catch (YktAuthExpiredException)
+        catch (YktAuthExpiredException ex)
         {
+            await RecordSessionAuthFailureAsync(ex).ConfigureAwait(false);
             // 与手动同步一致：登录态失效必须浮到界面，而不是只在循环日志里空转。
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
@@ -404,6 +421,8 @@ public sealed partial class MainViewModel : ViewModelBase
     public ElectricityViewModel Electricity { get; } = new();
 
     public WaterViewModel Water { get; } = new();
+
+    public UtilityUsageViewModel UtilityUsage { get; }
 
     public bool ShowWaterHistory
     {
@@ -602,21 +621,25 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(path))
         {
+            var previous = WallpaperImage;
             WallpaperImage = null;
             HasWallpaper = false;
+            previous?.Dispose();
             return true;
         }
         try
         {
-            WallpaperImage = new Bitmap(path);
+            var next = new Bitmap(path);
+            var previous = WallpaperImage;
+            WallpaperImage = next;
             HasWallpaper = true;
+            previous?.Dispose();
             return true;
         }
         catch (Exception)
         {
-            // 文件丢失/损坏/格式不支持都按「无壁纸」处理，不影响启动。
-            WallpaperImage = null;
-            HasWallpaper = false;
+            // 文件丢失/损坏/格式不支持：保留当前状态（初始化阶段本就为 null，
+            // 手动换壁纸失败时则按 SetWallpaper 契约保持原有壁纸不变）。
             return false;
         }
     }
@@ -2091,13 +2114,10 @@ public sealed partial class MainViewModel : ViewModelBase
 
         // 个人信息展示一律来自设置页的手动填写。
         ApplyCustomProfile();
-        // 必须 await：RestoreChaoxingAsync 要读盘 + DPAPI 解密，若与下面的 RefreshAsync
-        // 并发，首次同步会因 _chaoxingCookie 仍为 null 而整个跳过学习通
-        // （SourceSyncCoordinator 对 null cookie 会直接跳过该来源）。
-        // 症状：只登录学习通的用户冷启动后列表空白，且学习通作业要等下一次自动同步才出现。
-        await RestoreChaoxingAsync().ConfigureAwait(true);
-        // 同理必须 await 批改网：否则首次同步会因 _pigaiCookie 仍为 null 整个跳过。
-        await RestorePigaiAsync().ConfigureAwait(true);
+        // 必须 await：RestoreChaoxingAsync / RestorePigaiAsync 要读盘 + 解密，
+        // 若与下面的 RefreshAsync 并发，首次同步会因 cookie 仍为 null 而跳过该来源。
+        // 两者互不依赖，并发加载以缩短冷启动等待。
+        await Task.WhenAll(RestoreChaoxingAsync(), RestorePigaiAsync()).ConfigureAwait(true);
 
         if (App.ForceLoginPage)
         {
@@ -2107,17 +2127,29 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
-        _localState = await _localStateStore.LoadAsync().ConfigureAwait(true);
+        // 首屏所需的核心本地文件与其余子模块缓存并发发起 I/O，减少冷启动串行等待。
+        var localStateTask = _localStateStore.LoadAsync();
+        var manualTodoTask = _manualTodoCoordinator.LoadAsync();
+        var todoCacheTask = _todoCacheStore.LoadAsync();
+        var sessionLoadTask = _sessionStore.LoadAsync();
+        var scheduleTask = LoadScheduleSafeAsync();
+        var jwProfileTask = LoadJwProfileSafeAsync();
+        var jwSessionTask = new JwSessionStore().LoadAsync();
+        var examLoadTask = ExamInfo.LoadAsync();
+        var gradeLoadTask = GradeInfo.LoadAsync();
+        var electricityLoadTask = Electricity.LoadAsync();
+        var credentialsLoadTask = LoadCredentialsAsync();
+        var waterLoadTask = Water.LoadAsync();
 
-        // 自建事项与同步缓存分开加载；它不依赖任何登录态，先于平台数据就位。
-        await _manualTodoCoordinator.LoadAsync().ConfigureAwait(true);
+        await Task.WhenAll(localStateTask, manualTodoTask, todoCacheTask).ConfigureAwait(true);
+        _localState = localStateTask.Result;
 
         // 待办先上缓存：首屏列表秒开，网络同步在后台追平。
         // 缓存加载时已做合法性校验（坏条目在 TodoCacheStore 里被丢弃）。
         //
         // 刻意放在「是否有雨课堂会话」的判断之外：只登录学习通/批改网的用户同样有缓存，
         // 放在雨课堂分支里会让他们的冷启动永远是空列表。
-        _cacheFile = await _todoCacheStore.LoadAsync().ConfigureAwait(true);
+        _cacheFile = todoCacheTask.Result;
         if (_cacheFile is { } cachedFile
             && (cachedFile.Homework.Count > 0 || cachedFile.Chaoxing.Count > 0
                 || cachedFile.Pigai.Count > 0 || cachedFile.Announcements.Count > 0
@@ -2149,32 +2181,53 @@ public sealed partial class MainViewModel : ViewModelBase
             CacheNote = $"列表是 {cachedFile.SyncedAt:MM-dd HH:mm} 的本地缓存，正在后台同步…";
         }
 
-        // 课表：读一次即用（导入时才重写），失败按空课表处理。
-        try
+        // 等待其余子模块本地缓存并应用到 UI。
+        await Task.WhenAll(
+            scheduleTask,
+            jwProfileTask,
+            jwSessionTask,
+            examLoadTask,
+            gradeLoadTask,
+            electricityLoadTask,
+            credentialsLoadTask,
+            waterLoadTask,
+            sessionLoadTask).ConfigureAwait(true);
+
+        if (jwProfileTask.Result is { } loadedJwProfile)
         {
-            var loaded = await _scheduleStore.LoadAsync().ConfigureAwait(true);
-            _jwProfile = await _jwProfileStore.LoadAsync().ConfigureAwait(true);
+            _jwProfile = loadedJwProfile;
             JwLoginUrlInput = _jwProfile.LoginUrl;
-            // 先按当前周建好网格：这样用户点「课表」时不会看到一瞬间的空白。
-            // 走统一的写入口——它会一并刷新上课提醒的前提提示
-            //（漏了这一步就会出现「明明有课表，却说还没有课表」）。
-            SetScheduleFile(loaded);
         }
-        catch (Exception)
+        if (scheduleTask.Result is { } loadedSchedule)
         {
-            // 课表读不出来不该挡住其它功能（store 内部已做坏数据兜底，这里是最后一道）。
+            // 先按当前周建好网格：这样用户点「课表」时不会看到一瞬间的空白。
+            // 走统一的写入口——它会一并刷新上课提醒的前提提示。
+            SetScheduleFile(loadedSchedule);
         }
 
-        var jwSession = await new JwSessionStore().LoadAsync().ConfigureAwait(true);
+        var jwSession = jwSessionTask.Result;
         if (jwSession is not null)
             JwSessionStatus = "教务系统：登录状态已加密保存，点击获取时在后台恢复";
-        await ExamInfo.LoadAsync().ConfigureAwait(true);
-        await GradeInfo.LoadAsync().ConfigureAwait(true);
-        await Electricity.LoadAsync().ConfigureAwait(true);
-        await LoadCredentialsAsync().ConfigureAwait(true);
-        await Water.LoadAsync().ConfigureAwait(true);
 
-        var saved = await _sessionStore.LoadAsync().ConfigureAwait(true);
+        var saved = sessionLoadTask.Result;
+        SessionDiagnostics.Write("restore-read", saved);
+        if (saved is { HasValue: true }) _sessionFile = saved;
+
+        if (saved is { HasValue: true } && saved.ToSession().IsExpired)
+        {
+            SessionDiagnostics.Write("restore-skip-expired", saved);
+            LoginStatusText = $"登录已于 {saved.ExpiresAt?.ToLocalTime():yyyy-MM-dd HH:mm} 到期";
+            AuthWarning = "雨课堂登录态已到期，请到 设置 → 账号 重新登录。";
+            saved = null;
+        }
+        else if (saved is { HasValue: true, HasUnrecoveredAuthFailure: true })
+        {
+            SessionDiagnostics.Write("restore-skip-auth-failed", saved);
+            LoginStatusText = "登录已失效";
+            AuthWarning = "雨课堂上一次请求已返回登录失效，请到 设置 → 账号 重新登录。";
+            saved = null;
+        }
+
         if (saved is { HasValue: true })
         {
             // 启动时登录页会先显示，其「后台自动检测」轮询可能已在跑；
@@ -2182,7 +2235,7 @@ public sealed partial class MainViewModel : ViewModelBase
             _loginCts?.Cancel();
 
             _session = saved.ToSession();
-            _api = new YktApiClient(_session);
+            _api = CreateYktApi(_session);
             NotifyAccountChanged();
             State = AppState.Syncing;
             LoginStatusText = "已登录";
@@ -2201,7 +2254,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             // 没有雨课堂会话也直进主界面：登录入口在设置页。
             State = AppState.Ready;
-            LoginStatusText = "未登录";
+            if (string.IsNullOrEmpty(AuthWarning)) LoginStatusText = "未登录";
 
             // 但可能只登录了学习通/批改网：此时必须同步一次，否则列表永远停在缓存上
             // （RefreshAsync 开头就允许「只有附加数据源账号」这种情况）。
@@ -2233,6 +2286,38 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshDataCompatibilityState();
     }
 
+    private async Task<ScheduleFile?> LoadScheduleSafeAsync()
+    {
+        try
+        {
+            return await _scheduleStore.LoadAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task<JwProfile?> LoadJwProfileSafeAsync()
+    {
+        try
+        {
+            return await _jwProfileStore.LoadAsync().ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private void SetUserAvatar(Bitmap? next)
+    {
+        var previous = UserAvatar;
+        if (ReferenceEquals(previous, next)) return;
+        UserAvatar = next;
+        previous?.Dispose();
+    }
+
     /// <summary>
     /// 下载并解码头像（http(s) 链接或本地路径）。纯展示信息，任何失败都只是回落到姓名首字。
     /// </summary>
@@ -2240,7 +2325,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (string.IsNullOrWhiteSpace(url))
         {
-            UserAvatar = null;
+            SetUserAvatar(null);
             return;
         }
 
@@ -2249,16 +2334,16 @@ public sealed partial class MainViewModel : ViewModelBase
             if (File.Exists(url))
             {
                 await using var fs = File.OpenRead(url);
-                UserAvatar = new Avalonia.Media.Imaging.Bitmap(fs);
+                SetUserAvatar(new Avalonia.Media.Imaging.Bitmap(fs));
                 return;
             }
             var bytes = await s_http.GetByteArrayAsync(url).ConfigureAwait(true);
             using var ms = new MemoryStream(bytes);
-            UserAvatar = new Avalonia.Media.Imaging.Bitmap(ms);
+            SetUserAvatar(new Avalonia.Media.Imaging.Bitmap(ms));
         }
         catch (Exception)
         {
-            UserAvatar = null;
+            SetUserAvatar(null);
         }
     }
 
@@ -2386,6 +2471,87 @@ public sealed partial class MainViewModel : ViewModelBase
         }
     }
 
+    private YktApiClient CreateYktApi(YktSession session)
+    {
+        var api = new YktApiClient(session);
+        api.SessionRefreshed += OnYktSessionRefreshed;
+        return api;
+    }
+
+    private void OnYktSessionRefreshed(YktSession refreshed)
+    {
+        // Set-Cookie 回调来自网络线程池，统一回 UI 线程更新内存会话并落盘。
+        Dispatcher.UIThread.Post(async void () =>
+        {
+            try
+            {
+                if (_api is null || _session is null) return;
+                _session = refreshed;
+                await SaveSessionStateAsync("session-refreshed", validated: true).ConfigureAwait(true);
+            }
+            catch (Exception ex)
+            {
+                SessionDiagnostics.Write("session-refresh-save-failed", _sessionFile, ex.GetType().Name);
+            }
+        });
+    }
+
+    private async Task SaveSessionStateAsync(
+        string eventName,
+        bool newLogin = false,
+        bool validated = false,
+        YktAuthExpiredException? authFailure = null)
+    {
+        if (_session is null) return;
+
+        var previous = _sessionFile;
+        var now = DateTimeOffset.Now;
+        var file = SessionFile.From(_session);
+        file.SavedAt = newLogin ? now : previous?.SavedAt ?? now;
+        file.LastValidatedAt = newLogin || validated ? now : previous?.LastValidatedAt;
+        file.LastAuthFailureAt = newLogin || validated
+            ? null
+            : authFailure is not null ? now : previous?.LastAuthFailureAt;
+        file.LastAuthFailureCode = newLogin || validated
+            ? null
+            : authFailure?.ErrorCode ?? previous?.LastAuthFailureCode;
+
+        if (!newLogin && previous is not null)
+        {
+            file.UserName = previous.UserName;
+            file.UserSubtitle = previous.UserSubtitle;
+            file.UserAvatarUrl = previous.UserAvatarUrl;
+        }
+
+        _sessionFile = file;
+        await _sessionStore.SaveAsync(file).ConfigureAwait(true);
+        SessionDiagnostics.Write(eventName, file);
+    }
+
+    private async Task RecordSessionValidatedAsync()
+    {
+        try
+        {
+            await SaveSessionStateAsync("validated", validated: true).ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            SessionDiagnostics.Write("state-save-failed", _sessionFile, ex.GetType().Name);
+        }
+    }
+
+    private async Task RecordSessionAuthFailureAsync(YktAuthExpiredException ex)
+    {
+        try
+        {
+            await SaveSessionStateAsync("auth-failed", authFailure: ex).ConfigureAwait(true);
+        }
+        catch (Exception saveError)
+        {
+            SessionDiagnostics.Write("state-save-failed", _sessionFile, saveError.GetType().Name);
+        }
+    }
+
     private async Task<bool> AdoptSessionAsync(YktSession session)
     {
         // 登录页可能在「后台自动检测」轮询：会话一经接管，那套轮询就是僵尸循环，
@@ -2408,10 +2574,10 @@ public sealed partial class MainViewModel : ViewModelBase
         await WaitForSyncToStopAsync().ConfigureAwait(true);
 
         _api?.Dispose();
-        _api = new YktApiClient(session);
+        _api = CreateYktApi(session);
         NotifyAccountChanged();
 
-        await _sessionStore.SaveAsync(SessionFile.From(session)).ConfigureAwait(true);
+        await SaveSessionStateAsync("login-saved", newLogin: true).ConfigureAwait(true);
 
         ShowCookieInput = false;
         ErrorMessage = string.Empty;
@@ -2507,6 +2673,22 @@ public sealed partial class MainViewModel : ViewModelBase
     /// 契约：始终在 UI 线程触发，订阅方可以直接操作窗口与控件。
     /// </summary>
     public event EventHandler? Synced;
+
+    /// <summary>
+    /// 桌面端请求在应用内浏览器窗口打开平台 URL（由 MainWindow 订阅并管理 InAppWebWindow）。
+    /// </summary>
+    public event Action<string, string?>? InAppWebRequested;
+
+    /// <summary>桌面端是否在应用内窗口打开三源页面（自动复用并续期登录态）。</summary>
+    [ObservableProperty]
+    private bool _openLinksInApp = AppSettings.Current.OpenLinksInApp;
+
+    partial void OnOpenLinksInAppChanged(bool value)
+    {
+        AppSettings.Current.OpenLinksInApp = value;
+        AppSettings.Current.Save();
+        OnPropertyChanged(nameof(OpenSourceTooltip));
+    }
 
     /// <summary>
     /// 用户切换了「显示桌面小组件」。由桌面头订阅并负责真正的显示/隐藏——
@@ -2755,9 +2937,9 @@ public sealed partial class MainViewModel : ViewModelBase
             Term = term,
         };
         _api?.Dispose();
-        _api = new YktApiClient(_session);
+        _api = CreateYktApi(_session);
         NotifyAccountChanged();
-        await _sessionStore.SaveAsync(SessionFile.From(_session)).ConfigureAwait(true);
+        await SaveSessionStateAsync("term-changed").ConfigureAwait(true);
 
         // 清掉增量同步基准：旧学期的签名与按课全量时间戳对新学期无意义。
         _cacheFile = null;
@@ -2941,12 +3123,15 @@ public sealed partial class MainViewModel : ViewModelBase
             return false;
         }
 
+        var applyDescription = OperatingSystem.IsAndroid()
+            ? "更新过程会：下载 APK → 校验完整性 → 调起系统安装器，由你确认安装。\n"
+            : "更新过程会：下载新版本 → 校验完整性 → 自动重启应用。\n";
         var confirmed = ConfirmUpdateRequested is { } confirm
             && await confirm(
                 "发现新版本",
                 $"发现新版本 {tag}（来自 {source}），当前版本 {AppVersionText}。\n\n"
                 + "现在下载并更新吗？\n"
-                + "更新过程会：下载新版本 → 校验完整性 → 自动重启应用。\n"
+                + applyDescription
                 + "你的待办数据与各平台登录状态都会保留。").ConfigureAwait(true);
 
         if (!confirmed)
@@ -3067,10 +3252,18 @@ public sealed partial class MainViewModel : ViewModelBase
             PlatformServices?.OpenFolder(dir);
     }
 
-    /// <summary>下载 → 校验 → 解包 → 启动替换器（多个源时按序回退）。</summary>
+    /// <summary>下载并校验更新包，再按平台启动 Windows 替换器或 Android 系统安装器。</summary>
     private async Task<bool> DownloadAndApplyAsync(string? targetExeOverride = null)
     {
         if (IsDownloadingUpdate || _updatePackages.Count == 0) return false;
+
+        // 用户从「安装未知应用」系统设置返回后，直接复用已校验的 APK。
+        if (OperatingSystem.IsAndroid()
+            && _downloaded is { FilePath: { Length: > 0 } previousApk }
+            && File.Exists(previousApk))
+        {
+            return OpenDownloadedApk(previousApk);
+        }
 
         IsDownloadingUpdate = true;
         UpdateDownloadProgress = "开始下载…";
@@ -3079,14 +3272,10 @@ public sealed partial class MainViewModel : ViewModelBase
             Exception? lastError = null;
             string? lastReason = null;
 
-            // 按序尝试每个源：两个镜像常有同一版本，而 GitHub 的 releases/download
-            // 在国内经常连不通（api.github.com 却正常）。只试第一个源会让「检查更新」
-            // 成功、下载必然失败，尽管另一个源完全可用。
             foreach (var package in _updatePackages.ToList())
             {
                 try
                 {
-                    // 每次尝试前清掉上次的残留（半截文件、旧包）。
                     UpdateApplier.CleanDownloadDirectory();
 
                     UpdateStatus = $"正在从 {package.Source} 下载…";
@@ -3100,7 +3289,9 @@ public sealed partial class MainViewModel : ViewModelBase
                     _downloaded = await UpdateService.DownloadAsync(
                         package, UpdateApplier.DownloadDirectory, progress).ConfigureAwait(true);
 
-                    // 解出 exe 并做防降级校验（比较基准是当前版本，不是 tag）。
+                    if (OperatingSystem.IsAndroid())
+                        return OpenDownloadedApk(_downloaded.FilePath);
+
                     UpdateDownloadProgress = "正在校验更新包…";
                     var staged = await UpdateApplier.StageAsync(_downloaded.FilePath).ConfigureAwait(true);
 
@@ -3111,9 +3302,6 @@ public sealed partial class MainViewModel : ViewModelBase
                             : "无清单，未校验哈希";
                     UpdateDownloadProgress = $"已下载并校验完成（{shaNote}）。";
 
-                    // 替换必须在 UI 线程外决定、很快返回；随后应用会退出。
-                    // 注意第二个参数必须是**解出的 exe** 的哈希，不能传 zip 的哈希——
-                    // 更新器替换后校验的是 exe，传 zip 哈希会让校验必然失败。
                     var plan = UpdateApplier.StartReplacement(
                         staged.ExePath,
                         staged.Sha256,
@@ -3121,7 +3309,6 @@ public sealed partial class MainViewModel : ViewModelBase
                         targetExeOverride: targetExeOverride);
                     if (!plan.Ready)
                     {
-                        // 开发态 / 目标目录不可写 / 替换器起不来：换源也没用，如实说明后收场。
                         UpdateStatus = plan.Message;
                         UpdateDownloadProgress = string.Empty;
                         return false;
@@ -3129,15 +3316,12 @@ public sealed partial class MainViewModel : ViewModelBase
 
                     UpdateStatus = plan.Message;
                     UpdateDownloadProgress = "即将退出以完成替换…";
-                    // 给界面一点时间把提示画出来，再退出（替换器正在等本进程结束）。
                     await Task.Delay(600).ConfigureAwait(true);
-                    // 走平台头的正常退出路径：桌面头会先持久化小组件位置再关停。
                     PlatformServices?.RequestExitForUpdate();
                     return true;
                 }
                 catch (Exception ex)
                 {
-                    // 这个源下不动 / 包坏了：记下原因，换下一个源。
                     lastError = ex;
                     lastReason = $"{package.Source}：{UpdateService.DescribeFailure(ex)}";
                     _downloaded = null;
@@ -3155,6 +3339,23 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             IsDownloadingUpdate = false;
         }
+    }
+
+    private bool OpenDownloadedApk(string filePath)
+    {
+        UpdateDownloadProgress = $"下载路径：{filePath}";
+        var error = PlatformServices?.InstallApk(filePath)
+            ?? "当前平台没有提供 APK 安装能力";
+        if (error is not null)
+        {
+            UpdateStatus = error;
+            return false;
+        }
+
+        UpdateStatus = _downloaded?.HashVerified == true
+            ? "APK 已下载并通过 SHA256 校验，已调起系统安装器。请按系统提示确认安装。"
+            : "APK 已下载并调起系统安装器；该 release 未提供可用的 Android 哈希，未能校验完整性。";
+        return true;
     }
 
     /// <summary>取消下载/放弃本次更新：清掉临时文件，回到「检查更新」状态。</summary>
@@ -3220,7 +3421,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 // 为这个 tag 收集**所有源**的包：下载失败时按序换源。
                 // 只取 Outcome.Best 一条时，两个源同版本会永远选 GitHub，
                 // 而 github.com 的 releases/download 在部分网络下不可达 → 更新永远失败。
-                var choices = UpdateService.ChoosePackages(outcome, tag);
+                var choices = UpdateService.ChoosePackages(outcome, tag, OperatingSystem.IsAndroid());
                 if (choices.Count > 0)
                 {
                     _updatePackages.Clear();
@@ -3309,7 +3510,9 @@ public sealed partial class MainViewModel : ViewModelBase
         await WaitForSyncToStopAsync().ConfigureAwait(true);
         _api?.Dispose();
         _api = null;
+        SessionDiagnostics.Write("logout", _sessionFile);
         _session = null;
+        _sessionFile = null;
         NotifyAccountChanged();
         _cache.Clear();
         List.Replace([]);
@@ -3414,14 +3617,19 @@ public sealed partial class MainViewModel : ViewModelBase
 
             var localStateVersion = _localStateVersion;
             var localStateTask = _localStateStore.LoadAsync(ct);
+            var yktApi = _api;
             var syncTask = Task.Run(
                 () => SourceSyncCoordinator.SyncAsync(
-                    _api, _cacheFile, _chaoxingCookie, _pigaiCookie, progress, ct), ct);
+                    yktApi, _cacheFile, _chaoxingCookie, _pigaiCookie, progress, ct), ct);
             await Task.WhenAll(syncTask, localStateTask).ConfigureAwait(true);
 
             var batch = syncTask.Result;
             ct.ThrowIfCancellationRequested();
             ApplySyncResult(batch, localStateTask.Result, localStateVersion);
+            if (batch.YktAuthFailure is { } yktFailure)
+                await RecordSessionAuthFailureAsync(yktFailure).ConfigureAwait(true);
+            else if (yktApi is not null)
+                await RecordSessionValidatedAsync().ConfigureAwait(true);
 
             // 手动同步也要喂给「新作业」基线：否则启动后、首次自动同步之前
             // 手动刷出的新作业会被那次同步的「首次只建基线」静默吞掉，永远收不到通知。
@@ -3441,8 +3649,9 @@ public sealed partial class MainViewModel : ViewModelBase
             SyncStatus = "同步已取消";
             State = AppState.Ready;
         }
-        catch (YktAuthExpiredException)
+        catch (YktAuthExpiredException ex)
         {
+            await RecordSessionAuthFailureAsync(ex).ConfigureAwait(true);
             LoginStatusText = "登录已过期";
             AuthWarning = "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
             ErrorMessage = string.Empty;
@@ -3513,8 +3722,21 @@ public sealed partial class MainViewModel : ViewModelBase
         // 否则勾选会回退，且下一次勾选会把旧集合写回磁盘，造成永久丢失。
         if (localStateVersionAtLoad == _localStateVersion)
             _localState = localState;
-        // 同步成功说明会话有效：清掉「登录已过期」横幅。
-        AuthWarning = string.Empty;
+
+        if (batch.YktAuthFailure is not null)
+        {
+            LoginStatusText = "登录已过期";
+            AuthWarning = "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
+            ErrorMessage = string.Empty;
+            _api?.Dispose();
+            _api = null;
+            NotifyAccountChanged();
+        }
+        else if (_api is not null)
+        {
+            // 雨课堂同步成功说明会话有效：清掉「登录已过期」横幅。
+            AuthWarning = string.Empty;
+        }
 
         // 落盘待办缓存：下次启动秒开列表 + 作为下次增量同步的比对基准。
         // 注意用合并前（HomeworkForCache）的列表：合并会丢课堂归属，被并掉的课程下次无法增量复用。
@@ -4067,10 +4289,12 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ListSubtitle));
     }
 
-    /// <summary>「打开」按钮的提示文案：Android 优先拉起雨课堂 App。</summary>
+    /// <summary>「打开」按钮的提示文案。</summary>
     public string OpenSourceTooltip => OperatingSystem.IsAndroid()
         ? "在雨课堂 App 中打开（未安装则回落浏览器）"
-        : "在浏览器中打开：作业直达答题页，公告直达公告详情页";
+        : OpenLinksInApp
+            ? "在应用内窗口打开（自动复用本应用登录态，免重复登录）"
+            : "在浏览器中打开：作业直达答题页，公告直达公告详情页";
 
     /// <summary>应用内 WebView 打开的答题页地址（Android；null = 不显示 WebView 页）。</summary>
     [ObservableProperty]
@@ -4079,12 +4303,84 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>关闭应用内答题页。</summary>
     public void CloseExamWeb() => ExamWebUrl = null;
 
-    /// <summary>在系统浏览器中打开雨课堂原页面。</summary>
+    /// <summary>打开前将当前三源会话 Cookie 写入桌面应用内 WebView2。</summary>
+    public Task<int> SyncSessionCookiesToWebViewAsync(Avalonia.Controls.NativeWebView webView, string url) =>
+        InAppWebSessionBridge.InjectForUrlAsync(webView, url, _session, _chaoxingCookie, _pigaiCookie);
+
+    /// <summary>
+    /// 从应用内 WebView 回读可能已被服务端续期/轮换的 Cookie，回写到本地加密会话文件。
+    /// 若用户原本会话已过期但在应用内页面完成了重新登录，也会一并自动恢复应用登录态。
+    /// </summary>
+    public async Task CaptureSessionFromWebViewAsync(Avalonia.Controls.NativeWebView webView, string currentUrl)
+    {
+        try
+        {
+            var platform = InAppWebSessionBridge.DetectPlatform(currentUrl);
+            if (platform == InAppWebPlatform.Yuketang)
+            {
+                var fresh = await YktLoginService.ReadSessionAsync(
+                    webView,
+                    _session?.UniversityId ?? AppSettings.Current.UniversityId,
+                    _session?.Term ?? AppSettings.Current.Term).ConfigureAwait(true);
+                if (fresh is null || !InAppWebSessionBridge.ShouldUpdateYktSession(_session, fresh))
+                    return;
+
+                var sessionChanged = _session is null
+                    || !string.Equals(_session.SessionId, fresh.SessionId, StringComparison.Ordinal);
+                _session = fresh;
+                if (_api is null || sessionChanged)
+                {
+                    await WaitForSyncToStopAsync().ConfigureAwait(true);
+                    _api?.Dispose();
+                    _api = CreateYktApi(fresh);
+                    LoginStatusText = "已登录";
+                    AuthWarning = string.Empty;
+                    NotifyAccountChanged();
+                }
+                await SaveSessionStateAsync("inapp-webview-refreshed", validated: true).ConfigureAwait(true);
+            }
+            else if (platform == InAppWebPlatform.Chaoxing)
+            {
+                var fresh = await ChaoxingLoginService.CaptureAsync(webView).ConfigureAwait(true);
+                if (fresh is { HasValue: true }
+                    && !string.Equals(fresh.CookieHeader, _chaoxingCookie, StringComparison.Ordinal))
+                {
+                    _chaoxingCookie = fresh.CookieHeader;
+                    HasChaoxingSession = true;
+                    ChaoxingStatusText = $"已登录（uid {fresh.Uid}）";
+                    await _chaoxingStore.SaveAsync(fresh).ConfigureAwait(true);
+                    NotifyAccountChanged();
+                }
+            }
+            else if (platform == InAppWebPlatform.Pigai)
+            {
+                var fresh = await PigaiLoginService.CaptureAsync(webView).ConfigureAwait(true);
+                if (fresh is { HasValue: true }
+                    && !string.Equals(fresh.CookieHeader, _pigaiCookie, StringComparison.Ordinal))
+                {
+                    _pigaiCookie = fresh.CookieHeader;
+                    HasPigaiSession = true;
+                    PigaiStatusText = string.IsNullOrWhiteSpace(fresh.Account)
+                        ? "已登录"
+                        : $"已登录（{fresh.Account}）";
+                    await _pigaiStore.SaveAsync(fresh).ConfigureAwait(true);
+                    NotifyAccountChanged();
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // 应用内浏览回写是尽力而为的保活手段，失败不干扰页面交互。
+        }
+    }
+
+    private string ResolveSourceUrl(TodoItemViewModel item) =>
+        item.SourceUrl ?? YktUrls.CourseLog(item.ClassroomId, _session?.UniversityId ?? AppSettings.Current.UniversityId);
+
+    /// <summary>打开待办事项对应的平台原页面（桌面默认走应用内免登窗口，可在设置切换回外部浏览器）。</summary>
     public void OpenSource(TodoItemViewModel item)
     {
-        // 优先用同步时生成的链接；缺失时按课程回落到课程日志页。
-        var url = item.SourceUrl
-                  ?? YktUrls.CourseLog(item.ClassroomId, _session?.UniversityId ?? AppSettings.Current.UniversityId);
+        var url = ResolveSourceUrl(item);
 
         // Android：试卷类作业在应用内 WebView 打开移动答题页（cookie 全局共享、
         // 直接带着登录态），比拉起雨课堂 App 首页的体验好得多。
@@ -4094,19 +4390,31 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
-        // 打开 URL 是平台相关操作，转发给平台头注入的实现（Desktop 用 Process.Start），
-        // 共享项目不直接依赖平台 API；实现内部自行吞掉异常。
-        // Android 优先拉起雨课堂 App（未安装则回落浏览器）。
+        // 桌面端：开启「应用内打开」且属于三源平台时，直接复用 App WebView2 免登打开。
+        if (!OperatingSystem.IsAndroid()
+            && OpenLinksInApp
+            && InAppWebSessionBridge.IsSupportedPlatformUrl(url)
+            && InAppWebRequested is { } openInApp)
+        {
+            openInApp(url, item.Title);
+            return;
+        }
+
         if (PlatformServices is { } ps)
         {
             if (!ps.OpenInYktApp(url)) ps.OpenUrl(url);
         }
     }
 
+    /// <summary>强制使用系统默认浏览器打开待办原页面。</summary>
+    public void OpenSourceExternal(TodoItemViewModel item)
+    {
+        PlatformServices?.OpenUrl(ResolveSourceUrl(item));
+    }
+
     /// <summary>
     /// 打开学习通课程首页。
-    /// Android 沿用作业/考试的内嵌 WebView（与学习通登录页共享 cookie），
-    /// 桌面则交给平台实现打开系统浏览器；不拉起雨课堂 App。
+    /// 桌面端开启「应用内打开」时走应用内免登窗口；Android 沿用内嵌 WebView。
     /// </summary>
     public void OpenChaoxingCourse(ChaoxingCourseViewModel course)
     {
@@ -4118,7 +4426,22 @@ public sealed partial class MainViewModel : ViewModelBase
             return;
         }
 
+        if (!OperatingSystem.IsAndroid()
+            && OpenLinksInApp
+            && InAppWebSessionBridge.IsSupportedPlatformUrl(url)
+            && InAppWebRequested is { } openInApp)
+        {
+            openInApp(url, course.CourseName);
+            return;
+        }
+
         PlatformServices?.OpenUrl(url);
+    }
+
+    /// <summary>强制使用系统默认浏览器打开学习通课程首页。</summary>
+    public void OpenChaoxingCourseExternal(ChaoxingCourseViewModel course)
+    {
+        if (course.CourseUrl is { } url) PlatformServices?.OpenUrl(url);
     }
 
     /// <summary>

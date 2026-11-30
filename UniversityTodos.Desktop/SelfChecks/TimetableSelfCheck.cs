@@ -186,7 +186,7 @@ internal static class TimetableSelfCheck
                     var size = new PixelSize((int)window.Width, (int)window.Height);
                     using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
                     bitmap.Render(window);
-                    bitmap.Save(renderPath);
+                    bitmap.Save(renderPath, PngBitmapEncoderOptions.Default);
                     Trace("  已按滚动后的状态重新截图");
                 }
             }
@@ -220,7 +220,7 @@ internal static class TimetableSelfCheck
             var size = new PixelSize((int)window.Width, (int)window.Height);
             using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
             bitmap.Render(window);
-            bitmap.Save(renderPath);
+            bitmap.Save(renderPath, PngBitmapEncoderOptions.Default);
             Trace("  已按空状态重新截图");
         }
 

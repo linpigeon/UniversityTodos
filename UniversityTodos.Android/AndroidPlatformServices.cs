@@ -17,9 +17,10 @@ internal sealed class AndroidPlatformServices : IPlatformServices
 
     public void OpenUrl(string url)
     {
+        if (!PlatformUrlValidator.TryGetSafeWebUri(url, out var safeUri)) return;
         try
         {
-            var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(url));
+            var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(safeUri.AbsoluteUri));
             intent.AddFlags(ActivityFlags.NewTask);
             Ctx.StartActivity(intent);
         }
@@ -91,6 +92,39 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         {
             // 未安装雨课堂 / 其它异常：调用方回落浏览器。
             return false;
+        }
+    }
+
+    public string? InstallApk(string filePath)
+    {
+        try
+        {
+            if (!System.IO.File.Exists(filePath)) return "找不到已下载的 APK，请重新下载";
+
+            if (OperatingSystem.IsAndroidVersionAtLeast(26)
+                && Ctx.PackageManager is { } packageManager
+                && !packageManager.CanRequestPackageInstalls())
+            {
+                var settings = new Intent(
+                    global::Android.Provider.Settings.ActionManageUnknownAppSources,
+                    global::Android.Net.Uri.Parse($"package:{Ctx.PackageName}"));
+                settings.AddFlags(ActivityFlags.NewTask);
+                Ctx.StartActivity(settings);
+                return "请允许「大学事项综合待办」安装未知应用，然后返回并再次点击「下载并更新」；已下载的 APK 会继续保留";
+            }
+
+            var apkUri = global::AndroidX.Core.Content.FileProvider.GetUriForFile(
+                Ctx, $"{Ctx.PackageName}.fileprovider", new Java.IO.File(filePath));
+            var install = new Intent(Intent.ActionView);
+            install.SetDataAndType(apkUri, "application/vnd.android.package-archive");
+            install.ClipData = ClipData.NewRawUri("APK", apkUri);
+            install.AddFlags(ActivityFlags.NewTask | ActivityFlags.GrantReadUriPermission);
+            Ctx.StartActivity(install);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"无法调起系统安装器：{ex.Message}";
         }
     }
 }

@@ -71,6 +71,7 @@ internal static class Dpapi
         }
         finally
         {
+            if (plain.Length > 0) ZeroUnmanaged(inputPtr, plain.Length);
             Marshal.FreeHGlobal(inputPtr);
         }
     }
@@ -115,8 +116,15 @@ internal static class Dpapi
         }
         finally
         {
-            // DPAPI 的输出缓冲区由系统分配，必须用 LocalFree 释放。
+            // DPAPI 的输出缓冲区由系统分配，先清零再 LocalFree 释放，减少明文滞留内存。
+            if (blob.cbData > 0 && blob.pbData != IntPtr.Zero) ZeroUnmanaged(blob.pbData, blob.cbData);
             LocalFree(blob.pbData);
         }
+    }
+
+    private static void ZeroUnmanaged(IntPtr ptr, int length)
+    {
+        if (ptr == IntPtr.Zero || length <= 0) return;
+        for (var i = 0; i < length; i++) Marshal.WriteByte(ptr, i, 0);
     }
 }

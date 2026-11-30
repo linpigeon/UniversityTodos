@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading;
@@ -14,6 +15,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
     private readonly IElectricityApi _api;
     private readonly ElectricityCacheStore _store;
     private readonly SemaphoreSlim _queryGate = new(1, 1);
+    private List<ElectricityUsageSnapshot> _usageSnapshots = [];
 
     private const double DefaultLowBalanceThreshold = 20;
 
@@ -27,6 +29,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
     }
 
     public event Action<bool>? SettingsChanged;
+    public event Action? UsageHistoryChanged;
 
     [ObservableProperty]
     private string _account;
@@ -63,7 +66,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         ? $"更新于 {time:MM-dd HH:mm}"
         : "尚未更新";
     public string EmptyMessage => string.IsNullOrWhiteSpace(Account)
-        ? "请先在上方输入并保存完美校园学号。"
+        ? "请先在配置区输入并保存完美校园学号。"
         : "还没有电费数据，点击右上角「刷新」查询。";
     public string SelectedRoomName => SelectedRoom?.RoomName ?? string.Empty;
     public string SelectedRoomOverviewName => SelectedRoom?.RoomName ?? "暂无电费数据";
@@ -77,11 +80,17 @@ public sealed partial class ElectricityViewModel : ViewModelBase
     public async Task LoadAsync(CancellationToken ct = default)
     {
         var cache = await _store.LoadAsync(ct).ConfigureAwait(true);
+        _usageSnapshots = cache.UsageSnapshots.Count > 0
+            ? CaptureUsageSnapshots(cache.UsageSnapshots, [], DateTimeOffset.Now)
+            : cache.SyncedAt is { } syncedAt
+                ? CaptureUsageSnapshots([], cache.Rooms, syncedAt)
+                : [];
         Rooms = new ObservableCollection<ElectricityRoom>(cache.Rooms);
         LastUpdated = cache.SyncedAt;
         SelectedRoom = Rooms.FirstOrDefault();
         StatusMessage = HasRooms ? "显示本地电费缓存，可点击刷新更新" : "输入学号后查询宿舍电费";
         OnPropertyChanged(nameof(HasRooms));
+        UsageHistoryChanged?.Invoke();
     }
 
     public async Task<bool> RefreshAsync(CancellationToken ct = default)
@@ -113,18 +122,22 @@ public sealed partial class ElectricityViewModel : ViewModelBase
             }
 
             var now = DateTimeOffset.Now;
+            var snapshots = CaptureUsageSnapshots(_usageSnapshots, rooms, now);
             await _store.SaveAsync(new ElectricityCacheFile
             {
                 Rooms = rooms,
+                UsageSnapshots = snapshots,
                 SyncedAt = now
             }, ct).ConfigureAwait(true);
 
             var selectedId = SelectedRoom?.RoomVerify;
+            _usageSnapshots = snapshots;
             Rooms = new ObservableCollection<ElectricityRoom>(rooms);
             SelectedRoom = Rooms.FirstOrDefault(r => r.RoomVerify == selectedId) ?? Rooms[0];
             LastUpdated = now;
             StatusMessage = $"已更新 {rooms.Count} 个宿舍的电费";
             OnPropertyChanged(nameof(HasRooms));
+            UsageHistoryChanged?.Invoke();
             return true;
         }
         catch (OperationCanceledException)
@@ -144,6 +157,50 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         }
     }
 
+    internal static List<ElectricityUsageSnapshot> CaptureUsageSnapshots(
+        IEnumerable<ElectricityUsageSnapshot> previous,
+        IEnumerable<ElectricityRoom> rooms,
+        DateTimeOffset now)
+    {
+        var current = rooms.Select(room => new ElectricityUsageSnapshot
+        {
+            RoomVerify = room.RoomVerify,
+            RecordedAt = now,
+            Use = room.Use,
+        });
+        var cutoff = now.Date.AddDays(-90);
+        return previous.Concat(current)
+            .Where(s => !string.IsNullOrWhiteSpace(s.RoomVerify)
+                && double.IsFinite(s.Use) && s.RecordedAt >= cutoff)
+            .GroupBy(s => (s.RoomVerify, s.RecordedAt.LocalDateTime.Date))
+            .Select(group => group.OrderByDescending(s => s.RecordedAt).First())
+            .OrderBy(s => s.RecordedAt)
+            .ToList();
+    }
+
+    internal double? GetDailyUsage(DateTime date)
+    {
+        if (SelectedRoom is not { } room) return null;
+        var snapshots = _usageSnapshots
+            .Where(s => s.RoomVerify == room.RoomVerify)
+            .OrderBy(s => s.RecordedAt)
+            .ToList();
+        var previous = snapshots.LastOrDefault(s => s.RecordedAt.LocalDateTime.Date < date.Date);
+        var current = snapshots.FirstOrDefault(s => s.RecordedAt.LocalDateTime.Date >= date.Date);
+        if (current is null || previous is null) return null;
+
+        var days = (current.RecordedAt.LocalDateTime.Date - previous.RecordedAt.LocalDateTime.Date).Days;
+        var usage = current.Use - previous.Use;
+        if (days <= 0 || !double.IsFinite(usage) || usage < -0.0001) return null;
+        return Math.Max(0, usage) / days;
+    }
+
+    public void ApplyUsageSnapshotsForCheck(IEnumerable<ElectricityUsageSnapshot> snapshots)
+    {
+        _usageSnapshots = snapshots.OrderBy(s => s.RecordedAt).ToList();
+        UsageHistoryChanged?.Invoke();
+    }
+
     public async Task SaveAccountAsync()
     {
         var account = Account.Trim();
@@ -161,11 +218,13 @@ public sealed partial class ElectricityViewModel : ViewModelBase
 
         if (changed)
         {
+            _usageSnapshots = [];
             Rooms.Clear();
             SelectedRoom = null;
             LastUpdated = null;
             await _store.SaveAsync(new ElectricityCacheFile()).ConfigureAwait(true);
             OnPropertyChanged(nameof(HasRooms));
+            UsageHistoryChanged?.Invoke();
         }
         SettingsChanged?.Invoke(changed);
     }
@@ -182,6 +241,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         OnPropertyChanged(nameof(SelectedRoomOddText));
         OnPropertyChanged(nameof(SelectedRoomUseText));
         OnPropertyChanged(nameof(SelectedRoomLowBalanceText));
+        UsageHistoryChanged?.Invoke();
     }
 
     partial void OnLowBalanceThresholdInputChanged(double? value)

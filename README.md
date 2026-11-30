@@ -100,8 +100,8 @@
 
 教务成功登录后，Windows 会把教务域的 `JSESSIONID` 与 `route` 用 DPAPI 加密保存到 `jw-session.json`，下次打开教务窗口前先恢复 Cookie。学校仍可使服务端会话过期，此时照常显示登录页，由用户手动登录；该文件不是永久登录保证，也不包含教务账密。
 
-侧栏的**水电费**是独立栏目，不需要登录上述平台：输入完美校园学号并保存，再点「刷新」即可查询。宽屏下电费与水费左右分栏，窄屏自动上下排列；「我的一天」也会并排显示今日课程和水电总览。
-页面可设置低电量阈值和系统通知；自动检查间隔沿用「自动同步」设置，查询失败时保留本地缓存。
+侧栏的**水电费**是独立栏目，不需要登录上述平台：在配置区输入完美校园学号并保存，再点「刷新」即可查询。宽屏按“水电费 / 配置”左右分栏，窄屏通过顶部页签切换；「我的一天」也会并排显示今日课程和水电总览。
+主页提供近 7 日用量图：电量按当前宿舍相邻查询的累计读数差计算，跨多天时按间隔天数均摊，避免把长间隔用量全部记到查询当天；同日多次查询只保留最新快照，快照随 `electricity.json` 缓存。水量按账单覆盖天数均摊，属于账期日均估算，不代表每日抄表值。配置区集中管理学号、宿舍选择、低电量阈值、系统通知、统一认证状态和往期水费开关；自动检查间隔沿用「自动同步」设置，查询失败时保留本地缓存。
 下方**宿舍水费**区域点「查询水费」后，Windows 才会等待 WebView Adapter 与 CookieManager 就绪，恢复 `water-session.json` 中加密保存的统一认证及水费站点 Cookie，再在后台读取账单；冷启动只恢复本地账单缓存，不自动查询或切换页面。统一认证状态在水电费页以横幅显示。只有会话失效或 45 秒未完成时，才在 设置 → 账号 显示同一认证页面，由用户手动登录。成功读取账单后会更新会话文件，清除统一认证凭据时也会清除它。
 账期按「学期第一周周一」划分，默认显示结束日期在该周一及之后的本学期冷热水用量、费用和合计，包括尚未到结束日的在途账期。开启「显示往期水费」后会逐页读取周一之前的历史账单并离线缓存，再次打开可直接查看；普通本学期查询不会清除历史缓存。账号区的「统一认证登录」也可直接打开认证页，无需先保存账密。
 
@@ -198,6 +198,9 @@
 | `exams.json` | 分学期考试信息缓存 |
 | `grades.json` | 分学期成绩与学分统计缓存 |
 | `startup.log` | 启动日志 |
+| `session-history.log` | 雨课堂会话时间线：保存、到期、最近验证成功、最近 401、平台与数据目录；不含 Cookie 或姓名 |
+
+雨课堂会话已在本地到期、或上次请求已明确返回认证失效时，冷启动不会再次把它当成有效会话使用；重新登录会覆盖旧状态。服务端仍可在 Cookie 声明的到期时间之前让会话失效，`session-history.log` 用于区分这类情况与本地保存/路径问题。日志超过 256 KB 时滚动为 `session-history.log.old`。
 
 数据目录可用环境变量 `UNIVERSITYTODOS_DATA_DIR` 覆盖（优先级最高）；
 改名前的 `HOMEWORKREMINDER_DATA_DIR` 仍然兼容，两个都设时以新名为准。
@@ -255,20 +258,20 @@
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
   /f D:\cert.pfx /p <密码> publish\trim\UniversityTodos.Desktop.exe
 
-.\tools\build-installer.ps1 -Version 1.5.0
+.\tools\build-installer.ps1 -Version 1.5.1
 
 # 2. 再签安装包
 signtool sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 `
-  /f D:\cert.pfx /p <密码> publish\UniversityTodos-Setup-1.5.0.exe
+  /f D:\cert.pfx /p <密码> publish\UniversityTodos-Setup-1.5.1.exe
 
 # 3. 校验签名
-signtool verify /pa /v publish\UniversityTodos-Setup-1.5.0.exe
+signtool verify /pa /v publish\UniversityTodos-Setup-1.5.1.exe
 ```
 
 > 注意：签名只能证明「发布者身份」与「文件未被篡改」；**新证书仍需要积累 SmartScreen 声誉**。
 > EV 证书通常能更快建立信任，OV 证书在下载量积累前仍可能被提示。
 > 签完 exe 后要重新打 zip / 安装包，否则发布产物里的 exe 还是未签名的那一份。
-> `release.ps1` 默认会重新 publish；签名版要么复用已签好的 `publish\UniversityTodos-<tag>-win-x64\` 并用 `-SkipBuild`，要么把签名步骤接进脚本。当前 v1.5.0 发布包仍是未签名版本。
+> `release.ps1` 默认会重新 publish；签名版要么复用已签好的 `publish\UniversityTodos-<tag>-win-x64\` 并用 `-SkipBuild`，要么把签名步骤接进脚本。当前 v1.5.1 发布包仍是未签名版本。
 ## 打包发布
 
 ```powershell
@@ -331,20 +334,20 @@ signtool verify /pa /v publish\UniversityTodos-Setup-1.5.0.exe
 
 # 2. 打包（安装包依赖 publish\trim）
 .\tools\publish.ps1 -Mode trim -NoPdb
-.\tools\build-installer.ps1 -Version 1.5.0
+.\tools\build-installer.ps1 -Version 1.5.1
 
 # 3. 一键发布：校验版本一致性 → 打包 → 生成 update-manifest.json → 上传
 $env:GITHUB_TOKEN='<GitHub 令牌>'; $env:GITEA_TOKEN='<Gitea 令牌>'
-.\tools\release.ps1 -Tag v1.5.0 -Upload `
-  -Installer .\publish\UniversityTodos-Setup-1.5.0.exe `
+.\tools\release.ps1 -Tag v1.5.1 -Upload `
+  -Installer .\publish\UniversityTodos-Setup-1.5.1.exe `
   -AndroidApk .\UniversityTodos.Android\bin\Release\net10.0-android\com.CompanyName.UniversityTodos-Signed.apk
 
 # 只校验并打包、不上传
-.\tools\release.ps1 -Tag v1.5.0
+.\tools\release.ps1 -Tag v1.5.1
 
 # 产物已生成、只想重传（例如补权限后）
-.\tools\release.ps1 -Tag v1.5.0 -SkipBuild -Upload `
-  -Installer .\publish\UniversityTodos-Setup-1.5.0.exe `
+.\tools\release.ps1 -Tag v1.5.1 -SkipBuild -Upload `
+  -Installer .\publish\UniversityTodos-Setup-1.5.1.exe `
   -AndroidApk .\UniversityTodos.Android\bin\Release\net10.0-android\com.CompanyName.UniversityTodos-Signed.apk
 ```
 
@@ -361,16 +364,18 @@ $env:GITHUB_TOKEN='<GitHub 令牌>'; $env:GITEA_TOKEN='<Gitea 令牌>'
 > 两个源的失败**互不阻断**：任一失败会记录并继续，最后汇总以非零码退出，
 > 并打印补传命令。所以可以先只配一个令牌、之后再补另一个。
 
-要在某个 release 上启用「应用内一键更新」，该 release 至少包含下面前两个资产（安装包与 APK 可选）：
+要在某个 release 上启用「应用内一键更新」，需包含更新清单及对应平台的安装资产：
 
 | 资产 | 作用 |
 |---|---|
 | `UniversityTodos-<tag>-Setup.exe` | Windows 安装包，首次安装用；不参与应用内自动更新 |
-| `UniversityTodos-<tag>-win-x64.zip` | 更新包，**内含单个 exe**（trim 模式，约 18 MB） |
-| `update-manifest.json` | 更新清单：确切文件名 + SHA256 + 大小（含 android / installer 字段） |
+| `UniversityTodos-<tag>-win-x64.zip` | Windows 更新包，**内含单个 exe**（trim 模式） |
+| `UniversityTodos-<tag>-android.apk` | Android 更新包，下载并校验后调起系统安装器 |
+| `update-manifest.json` | 更新清单：各平台确切文件名 + SHA256 + 大小（含 android / installer 字段） |
 
-Android APK（`UniversityTodos-<tag>-android.apk`）也放在同一个 release，
-但**不参与更新链路**——客户端自动更新只针对桌面端。
+Android 通过 `android` 清单条目选择 APK，与 Windows ZIP 分别校验。首次安装前，
+系统可能要求允许本应用「安装未知应用」；授权后返回并再次点击「下载并更新」，
+会直接复用已下载的 APK，不重复下载。
 
 > 打包需要联网还原：自包含发布依赖 runtime pack，而仓库根的 `NuGet.Config`
 > 把包源清成只剩本地文件夹源，因此 `publish.ps1` / `release.ps1` 会传 `-OnlineRestore`

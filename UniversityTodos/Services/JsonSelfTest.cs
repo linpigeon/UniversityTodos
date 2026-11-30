@@ -402,6 +402,7 @@ public static class JsonSelfTest
             Check("SessionStore 往返", () =>
             {
                 var store = new SessionStore(tempDir);
+                var savedAt = DateTimeOffset.Now;
                 var file = new SessionFile
                 {
                     SessionId = "sid-123",
@@ -409,14 +410,48 @@ public static class JsonSelfTest
                     UniversityId = 3214,
                     Term = 202601,
                     UserName = "张三",
+                    ExpiresAt = savedAt.AddDays(14),
+                    SavedAt = savedAt,
+                    LastValidatedAt = savedAt.AddMinutes(1),
                 };
                 store.SaveAsync(file).GetAwaiter().GetResult();
-                var loaded = store.LoadAsync().GetAwaiter().GetResult();
+                var loaded = store.LoadAsync().GetAwaiter().GetResult()
+                    ?? throw new InvalidOperationException("会话文件读取返回 null");
                 Assert(loaded is { HasValue: true }
                        && loaded.SessionId == "sid-123"
                        && loaded.CsrfToken == "csrf-abc"
-                       && loaded.UserName == "张三",
-                    "会话文件往返不符");
+                       && loaded.UserName == "张三"
+                       && loaded.ExpiresAt == file.ExpiresAt
+                       && loaded.SavedAt == savedAt
+                       && loaded.LastValidatedAt == file.LastValidatedAt,
+                    "会话文件或诊断时间戳往返不符");
+                Assert(!loaded.HasUnrecoveredAuthFailure && !loaded.ToSession().IsExpired,
+                    "新保存且尚未到期的会话不应被标记为失效");
+
+                loaded.LastAuthFailureAt = savedAt.AddMinutes(2);
+                loaded.LastAuthFailureCode = 401;
+                Assert(loaded.HasUnrecoveredAuthFailure, "最近成功之后的 401 应被标记为未恢复失效");
+                loaded.LastValidatedAt = savedAt.AddMinutes(3);
+                Assert(!loaded.HasUnrecoveredAuthFailure, "401 之后再次验证成功应清除未恢复状态");
+            });
+
+            Check("会话诊断日志不包含凭据或用户资料", () =>
+            {
+                var file = new SessionFile
+                {
+                    SessionId = "sid-123",
+                    CsrfToken = "csrf-abc",
+                    UserName = "张三",
+                    SavedAt = DateTimeOffset.Now,
+                    LastAuthFailureAt = DateTimeOffset.Now,
+                    LastAuthFailureCode = 401,
+                };
+                SessionDiagnostics.Write("selftest", file, "HTTP 401", tempDir);
+                var log = File.ReadAllText(Path.Combine(tempDir, "session-history.log"));
+                Assert(log.Contains("event=selftest") && log.Contains("auth-code=401"),
+                    "诊断日志缺少事件或认证错误码");
+                Assert(!log.Contains("sid-123") && !log.Contains("csrf-abc") && !log.Contains("张三"),
+                    "诊断日志不得包含 sessionid、csrftoken 或用户姓名");
             });
 
             Check("ElectricityCacheStore 往返", () =>
@@ -434,12 +469,92 @@ public static class JsonSelfTest
                             Odd = 8.5, Use = 126.3, Status = 1,
                         },
                     ],
+                    UsageSnapshots =
+                    [
+                        new ElectricityUsageSnapshot
+                        {
+                            RoomVerify = "room-1", RecordedAt = syncedAt, Use = 126.3,
+                        },
+                    ],
                 }).GetAwaiter().GetResult();
                 var loaded = store.LoadAsync().GetAwaiter().GetResult();
                 Assert(loaded.SyncedAt == syncedAt && loaded.Rooms.Count == 1
                        && loaded.Rooms[0].RoomVerify == "room-1"
-                       && loaded.Rooms[0].Odd == 8.5,
-                    "电费缓存往返不符");
+                       && loaded.Rooms[0].Odd == 8.5
+                       && loaded.UsageSnapshots.Count == 1
+                       && loaded.UsageSnapshots[0].Use == 126.3,
+                    "电费缓存或用量快照往返不符");
+            });
+
+            Check("周用量：电费读数差值与水费账期日均", () =>
+            {
+                var now = DateTimeOffset.Now;
+                var day = now.LocalDateTime.Date;
+                var room = new ElectricityRoom
+                {
+                    RoomName = "测试宿舍", RoomVerify = "room-1", Odd = 10, Use = 108, Status = 1,
+                };
+                var electricity = new ElectricityViewModel
+                {
+                    Rooms = [room], SelectedRoom = room,
+                };
+                electricity.ApplyUsageSnapshotsForCheck(
+                [
+                    new ElectricityUsageSnapshot { RoomVerify = "room-1", RecordedAt = day.AddDays(-2).AddHours(8), Use = 100 },
+                    new ElectricityUsageSnapshot { RoomVerify = "room-1", RecordedAt = day.AddDays(-1).AddHours(8), Use = 104 },
+                    new ElectricityUsageSnapshot { RoomVerify = "room-1", RecordedAt = day.AddHours(8), Use = 107 },
+                ]);
+                Assert(electricity.GetDailyUsage(day) == 3
+                       && electricity.GetDailyUsage(day.AddDays(-1)) == 4
+                       && electricity.GetDailyUsage(day.AddDays(-2)) is null,
+                    "电费应按当前宿舍的相邻每日快照计算差值");
+
+                var snapshots = ElectricityViewModel.CaptureUsageSnapshots(
+                [
+                    new ElectricityUsageSnapshot { RoomVerify = "room-1", RecordedAt = day.AddHours(8), Use = 107 },
+                ], [room], day.AddHours(18));
+                Assert(snapshots.Count == 1 && snapshots[0].Use == 108,
+                    "同一天多次查询只能保留最新累计读数");
+
+                var water = new WaterViewModel();
+                water.ApplyBills(
+                [
+                    new WaterBill { WaterType = "冷水", StartDate = day.AddDays(-6).ToString("yyyy/MM/dd"), EndDate = day.ToString("yyyy/MM/dd"), Usage = 14 },
+                    new WaterBill { WaterType = "热水", StartDate = day.AddDays(-6).ToString("yyyy/MM/dd"), EndDate = day.ToString("yyyy/MM/dd"), Usage = 7 },
+                ], now);
+                Assert(water.GetDailyUsage(day) == 3 && water.GetDailyUsage(day.AddDays(1)) is null,
+                    "水费应按账单覆盖天数均摊，账期外不得生成用量");
+
+                var weekly = new UtilityUsageViewModel(electricity, water);
+                Assert(weekly.WeeklyPoints.Count == 7
+                       && weekly.WeeklyPoints[^1].Electricity == 3
+                       && weekly.WeeklyPoints[^1].Water == 3,
+                    "周图表应组合最近七天的水电用量");
+            });
+
+            Check("周用量：长查询间隔按天数均摊", () =>
+            {
+                var day = DateTimeOffset.Now.LocalDateTime.Date;
+                var room = new ElectricityRoom
+                {
+                    RoomName = "测试宿舍", RoomVerify = "room-gap", Odd = 10, Use = 109.89, Status = 1,
+                };
+                var electricity = new ElectricityViewModel
+                {
+                    Rooms = [room], SelectedRoom = room,
+                };
+                electricity.ApplyUsageSnapshotsForCheck(
+                [
+                    new ElectricityUsageSnapshot { RoomVerify = "room-gap", RecordedAt = day.AddDays(-17).AddHours(10), Use = 0 },
+                    new ElectricityUsageSnapshot { RoomVerify = "room-gap", RecordedAt = day.AddHours(10), Use = 109.89 },
+                ]);
+                var expected = 109.89 / 17;
+                Assert(electricity.GetDailyUsage(day) is { } today
+                       && Math.Abs(today - expected) < 0.000001
+                       && electricity.GetDailyUsage(day.AddDays(-16)) is { } earlier
+                       && Math.Abs(earlier - expected) < 0.000001
+                       && electricity.GetDailyUsage(day.AddDays(-17)) is null,
+                    "17 天读数差必须均摊到间隔内每一天，不能全部计入查询当天");
             });
 
             Check("WaterCacheStore 往返", () =>
@@ -1787,7 +1902,31 @@ public static class JsonSelfTest
                     Assets = [new ReleaseAsset { Name = "UniversityTodos-v9.9.9-android.apk", Size = 1 }],
                 };
                 Assert(UpdateService.ChoosePackage(androidOnly, "测试源", null) is null,
-                    "只有 Android 资产时不应挑出包");
+                    "只有 Android 资产时不应挑出 Windows 包");
+                Assert(UpdateService.ChoosePackage(androidOnly, "测试源", null, android: true)
+                        ?.Asset.Name == "UniversityTodos-v9.9.9-android.apk",
+                    "Android 更新应能按 APK 文件名兜底挑包");
+
+                const string androidManifestJson = """
+                    {"version":"9.9.9","file":"UniversityTodos-v9.9.9-win-x64.zip","sha256":"WIN","size":2,
+                     "android":{"file":"UniversityTodos-v9.9.9-android.apk","sha256":"APK","size":1}}
+                    """;
+                var androidChosen = UpdateService.ChoosePackage(
+                    release, "测试源", androidManifestJson, android: true);
+                Assert(androidChosen?.Asset.Name == "UniversityTodos-v9.9.9-android.apk",
+                    "有清单时 Android 应选择 android 条目声明的 APK");
+                Assert(androidChosen?.Manifest?.Sha256 == "APK"
+                       && androidChosen.Manifest.Size == 1
+                       && androidChosen.Manifest.File == androidChosen.Asset.Name,
+                    "APK 必须使用 android 条目的哈希、大小和文件名，不能沿用 Windows 清单");
+                Assert(UpdateService.ChoosePackage(release, "测试源", androidManifestJson)
+                        ?.Manifest?.Sha256 == "WIN",
+                    "Android 条目不应改变 Windows 选包与哈希");
+                var windowsOnlyManifest = UpdateService.ChoosePackage(
+                    release, "测试源", manifestJson, android: true);
+                Assert(windowsOnlyManifest?.Asset.Name == "UniversityTodos-v9.9.9-android.apk"
+                       && windowsOnlyManifest.Manifest is null,
+                    "清单缺少 android 条目时，APK 兜底不能误用 Windows ZIP 哈希");
 
                 Assert(UpdateService.ChoosePackage(new ReleaseInfo { TagName = "v9.9.9", Assets = [] }, "测试源", null) is null,
                     "无资产时应返回 null");
@@ -3650,17 +3789,22 @@ public static class JsonSelfTest
             }
         });
 
-        Check("更新清单：installer 字段解析", () =>
+        Check("更新清单：installer 与 android 字段解析", () =>
         {
             const string json = """
                 {"version":"1.4.4","file":"a.zip","sha256":"x","size":1,
-                 "installer":{"file":"setup.exe","sha256":"y","size":2}}
+                 "installer":{"file":"setup.exe","sha256":"y","size":2},
+                 "android":{"file":"app.apk","sha256":"z","size":3}}
                 """;
             var manifest = JsonSerializer.Deserialize(json, AppJsonContext.Default.UpdateManifest);
             Assert(manifest?.Installer?.File == "setup.exe"
                    && manifest.Installer.Sha256 == "y"
                    && manifest.Installer.Size == 2,
                 "更新清单的 installer 字段没有被解析出来");
+            Assert(manifest?.Android?.File == "app.apk"
+                   && manifest.Android.Sha256 == "z"
+                   && manifest.Android.Size == 3,
+                "更新清单的 android 字段没有被解析出来");
         });
 
         Check("数据备份：导出与恢复", () =>
@@ -4297,6 +4441,235 @@ public static class JsonSelfTest
             Assert(threw, "含非法条目时应抛异常而不是部分写入");
         });
 
+        Check("UpdateService：BOM 清单解析与预发布版本号比较", () =>
+        {
+            var release = new ReleaseInfo
+            {
+                TagName = "v1.5.0",
+                Assets =
+                [
+                    new ReleaseAsset
+                    {
+                        Name = "UniversityTodos-v1.5.0-win-x64.zip",
+                        Size = 1024,
+                        BrowserDownloadUrl = "https://example.invalid/UniversityTodos-v1.5.0-win-x64.zip",
+                    },
+                ],
+            };
+            var bomManifest = "\uFEFF" + """{"version":"1.5.0","file":"UniversityTodos-v1.5.0-win-x64.zip","sha256":"ABCDEF123456","size":1024}""";
+            var chosen = UpdateService.ChoosePackage(release, "测试源", bomManifest);
+            Assert(chosen?.Manifest?.Sha256 == "ABCDEF123456", "带 UTF-8 BOM 的更新清单必须正常保留 SHA256");
+
+            Assert(UpdateService.IsNewer("v1.5.0", "1.5.0-pre"), "正式版 1.5.0 必须高于预发布版 1.5.0-pre");
+            Assert(!UpdateService.IsNewer("v1.5.0-pre", "1.5.0"), "预发布版 1.5.0-pre 不得高于正式版 1.5.0");
+            Assert(UpdateService.IsNewer("v1.5.0-rc.10", "1.5.0-rc.2"), "数字预发布段应按数值比较（10 > 2）");
+            Assert(UpdateService.IsNewer("v1.5.0-rc.1", "1.5.0-beta.9"), "rc 预发布段应高于 beta");
+
+            // 预发布版清单不得误挂到同主版本号的正式版 release
+            var preManifest = """{"version":"1.5.0-pre","file":"UniversityTodos-v1.5.0-win-x64.zip","sha256":"BADHASH","size":1024}""";
+            var mismatch = UpdateService.ChoosePackage(release, "测试源", preManifest);
+            Assert(mismatch?.Manifest is null, "1.5.0-pre 清单不应匹配 1.5.0 正式版 release");
+        });
+
+        Check("PlatformUrlValidator：仅放行 http/https 绝对地址", () =>
+        {
+            Assert(PlatformUrlValidator.TryGetSafeWebUri("https://changjiang.yuketang.cn/v2/web", out _), "https 应放行");
+            Assert(PlatformUrlValidator.TryGetSafeWebUri("http://example.com/a", out _), "http 应放行");
+            Assert(!PlatformUrlValidator.TryGetSafeWebUri("file:///C:/Windows/System32/calc.exe", out _), "file 协议应拒绝");
+            Assert(!PlatformUrlValidator.TryGetSafeWebUri(@"C:\Windows\System32\cmd.exe", out _), "本地路径应拒绝");
+            Assert(!PlatformUrlValidator.TryGetSafeWebUri("javascript:alert(1)", out _), "javascript 协议应拒绝");
+            Assert(!PlatformUrlValidator.TryGetSafeWebUri("ms-msdt:/id", out _), "自定义危险协议应拒绝");
+        });
+
+        Check("StartupLog：超限自动轮转为 startup.log.old", () =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ut-log-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                StartupLog.Write(new string('A', 200), dir, maxBytes: 128);
+                StartupLog.Write("second-line", dir, maxBytes: 128);
+                var current = Path.Combine(dir, StartupLog.FileName);
+                var rotated = current + ".old";
+                Assert(File.Exists(current) && File.Exists(rotated), "超过 maxBytes 后应生成 startup.log.old");
+                Assert(File.ReadAllText(current).Contains("second-line", StringComparison.Ordinal), "新日志应写入主文件");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        });
+
+        Check("ProtectedJsonStore：自定义加密后端往返与并发原子写", () =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), "ut-pstore-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var path = Path.Combine(dir, "session.json");
+                static byte[] FakeEncrypt(byte[] raw) => raw.Select(b => (byte)(b ^ 0x5A)).ToArray();
+                static byte[] FakeDecrypt(byte[] enc) => enc.Select(b => (byte)(b ^ 0x5A)).ToArray();
+
+                // 模拟非 Windows（如 AndroidKeyStore）加密写盘与读回
+                var input = new SessionFile { SessionId = "sid-android-encrypted", CsrfToken = "csrf-1" };
+                var (encrypted, _) = ProtectedJsonStore.SaveAsync(
+                    path, input, AppJsonContext.Default.SessionFile, allowPlaintextFallback: true, customProtect: FakeEncrypt)
+                    .GetAwaiter().GetResult();
+                Assert(encrypted, "提供自定义加密器时必须加密落盘");
+                Assert(!File.ReadAllText(path).Contains("sid-android-encrypted", StringComparison.Ordinal), "落盘文件不得含明文 sessionId");
+
+                var loaded = ProtectedJsonStore.LoadAsync(
+                    path, AppJsonContext.Default.SessionFile, allowPlaintext: true, customUnprotect: FakeDecrypt)
+                    .GetAwaiter().GetResult();
+                Assert(loaded?.SessionId == "sid-android-encrypted", "自定义加密器往返读取应还原完整内容");
+
+                // 并发写入测试：不应因 .tmp 文件名碰撞抛出 IOException
+                var tasks = Enumerable.Range(0, 8).Select(i =>
+                    ProtectedJsonStore.SaveAsync(
+                        path,
+                        new SessionFile { SessionId = $"sid-concurrent-{i}" },
+                        AppJsonContext.Default.SessionFile,
+                        allowPlaintextFallback: true,
+                        customProtect: FakeEncrypt));
+                Task.WhenAll(tasks).GetAwaiter().GetResult();
+                var afterConcurrent = ProtectedJsonStore.LoadAsync(
+                    path, AppJsonContext.Default.SessionFile, allowPlaintext: true, customUnprotect: FakeDecrypt)
+                    .GetAwaiter().GetResult();
+                Assert(afterConcurrent?.SessionId?.StartsWith("sid-concurrent-", StringComparison.Ordinal) == true,
+                    "并发原子写结束后文件必须保持完整可读");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        });
+
+        Check("SourceSyncCoordinator：雨课堂 401 时保留缓存且不丢弃学习通与批改网结果", () =>
+        {
+            var prev = new TodoCacheFile
+            {
+                Homework = [new TodoItem { Id = "ykt-cached-1", Kind = TodoKind.Homework, Title = "旧雨课堂缓存", CourseName = "高数", ClassroomId = 1 }],
+            };
+            var cxFresh = new TodoItem { Id = "cx:fresh-1", Kind = TodoKind.Homework, Title = "学习通新作业", CourseName = "线代", ClassroomId = 2 };
+            var pgFresh = new TodoItem { Id = "pg:fresh-1", Kind = TodoKind.Homework, Title = "批改网新作文", CourseName = "英语", ClassroomId = 3 };
+
+            var deps = new SourceSyncDependencies
+            {
+                Ykt = (_, _, _, _) => Task.FromException<SyncResult>(new YktAuthExpiredException("HTTP 401", 401)),
+                Chaoxing = (_, _, _, _) => Task.FromResult(new ChaoxingSyncOutcome([cxFresh], [cxFresh], [], ExtraSourceState.Success, false, [])),
+                Pigai = (_, _) => Task.FromResult(new PigaiSyncOutcome([pgFresh], ExtraSourceState.Success, false, [])),
+            };
+
+            var batch = SourceSyncCoordinator.SyncAsync(null, prev, "cx", "pg", null, CancellationToken.None, deps)
+                .GetAwaiter().GetResult();
+            Assert(batch.YktAuthFailure is { ErrorCode: 401 }, "应准确上报雨课堂 401 失效异常");
+            Assert(batch.Result.Homework.Any(h => h.Id == "ykt-cached-1"), "雨课堂 401 时应保留已有雨课堂缓存");
+            Assert(batch.Result.Homework.Any(h => h.Id == "cx:fresh-1"), "雨课堂 401 不得丢弃学习通本轮同步结果");
+            Assert(batch.Result.Homework.Any(h => h.Id == "pg:fresh-1"), "雨课堂 401 不得丢弃批改网本轮同步结果");
+        });
+
+        Check("AppJsonContext.Default.String：源生成字符串序列化与解壳往返", () =>
+        {
+            var raw = "学号\"123\\测试";
+            var json = JsonSerializer.Serialize(raw, AppJsonContext.Default.String);
+            var restored = JsonSerializer.Deserialize(json, AppJsonContext.Default.String);
+            Assert(restored == raw, "源生成 string 序列化/反序列化应无损往返");
+        });
+
+        Check("雨课堂 Cookie 捕获：过滤哨兵过期时间、无时区偏移且不被无关子域覆盖", () =>
+        {
+            Assert(YktSession.TryNormalizeCookieExpiry(new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)) is null,
+                "1970 哨兵时间应按会话级（null）处理");
+            Assert(YktSession.TryNormalizeCookieExpiry(new DateTime(1601, 1, 1, 0, 0, 0, DateTimeKind.Utc)) is null,
+                "1601 FILETIME 哨兵时间应按会话级（null）处理");
+
+            var unspec = new DateTime(2026, 12, 15, 12, 0, 0, DateTimeKind.Unspecified);
+            var norm = YktSession.TryNormalizeCookieExpiry(unspec);
+            Assert(norm == new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero),
+                $"Unspecified 应按 UTC 保留原时刻，实际：{norm:O}");
+
+            var cookies = new[]
+            {
+                new Cookie("sessionid", "wrong-pro", "/", "pro.yuketang.cn") { Expires = DateTime.UtcNow.AddDays(60) },
+                new Cookie("sessionid", "root-old", "/", ".yuketang.cn") { Expires = DateTime.UtcNow.AddDays(1) },
+                new Cookie("sessionid", "cj-valid", "/", "changjiang.yuketang.cn") { Expires = DateTime.UtcNow.AddDays(20) },
+                new Cookie("csrftoken", "cj-csrf", "/", "changjiang.yuketang.cn"),
+            };
+            var selected = YktLoginService.SelectSessionFromCookies(cookies, 3214, 202601);
+            Assert(selected?.SessionId == "cj-valid" && selected.CsrfToken == "cj-csrf",
+                $"应精准选择 changjiang.yuketang.cn 会话，实际：{selected?.SessionId}");
+        });
+
+        Check("YktApiClient：解析响应 Set-Cookie 实现 sessionid 轮换与滑动续期", () =>
+        {
+            var initial = new YktSession
+            {
+                SessionId = "old-sid",
+                CsrfToken = "old-csrf",
+                ExpiresAt = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero),
+                UniversityId = 3214,
+                Term = 202601,
+            };
+
+            // 仅延后 1 分钟不触发落盘防抖
+            var minor = initial.ApplySetCookies(
+                ["sessionid=old-sid; Max-Age=60; Path=/; HttpOnly"],
+                now: new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero));
+            Assert(minor is null, "不足 5 分钟的微小延后不应频繁触发写盘");
+
+            // Max-Age=0 清空指令不得覆盖有效会话
+            var cleared = initial.ApplySetCookies(["sessionid=; Max-Age=0; Path=/"]);
+            Assert(cleared is null, "服务端空值/Max-Age=0 不应把有效会话写空");
+
+            // 模拟真实 HTTP 响应带 Set-Cookie 续期与轮换
+            YktSession? refreshedEvent = null;
+            using var http = new HttpClient(new StubHandler((_, _) =>
+            {
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""{"errcode":0,"data":{"total_unread":3}}"""),
+                };
+                resp.Headers.TryAddWithoutValidation(
+                    "Set-Cookie", "sessionid=rotated-sid; Max-Age=2592000; Domain=changjiang.yuketang.cn; Path=/; HttpOnly");
+                resp.Headers.TryAddWithoutValidation(
+                    "Set-Cookie", "csrftoken=rotated-csrf; Path=/");
+                return resp;
+            }));
+            using var client = new YktApiClient(initial, http);
+            client.SessionRefreshed += s => refreshedEvent = s;
+
+            var unread = client.GetUnreadCountAsync().GetAwaiter().GetResult();
+            Assert(unread == 3, "接口正常结果不受 Set-Cookie 处理影响");
+            Assert(client.Session.SessionId == "rotated-sid" && client.Session.CsrfToken == "rotated-csrf",
+                "客户端内存会话应实时更新为最新 sessionid 与 csrftoken");
+            Assert(refreshedEvent?.SessionId == "rotated-sid" && refreshedEvent.ExpiresAt > initial.ExpiresAt,
+                "SessionRefreshed 事件应携带轮换与续期后的最新会话");
+        });
+
+        Check("InAppWebSessionBridge：三源识别、Cookie 注入构造与更新判定", () =>
+        {
+            Assert(InAppWebSessionBridge.DetectPlatform("https://changjiang.yuketang.cn/v2/web/exam/1/2") == InAppWebPlatform.Yuketang, "应识别雨课堂");
+            Assert(InAppWebSessionBridge.DetectPlatform("https://mooc1.chaoxing.com/mycourse/studentstudy") == InAppWebPlatform.Chaoxing, "应识别学习通");
+            Assert(InAppWebSessionBridge.DetectPlatform("https://www.pigai.org/index.php?c=v2&a=write&rid=1") == InAppWebPlatform.Pigai, "应识别批改网");
+            Assert(InAppWebSessionBridge.DetectPlatform("https://github.com/linpigeon/UniversityTodos") == InAppWebPlatform.None, "外部网站不应归入三源");
+            Assert(InAppWebSessionBridge.DetectPlatform("file:///C:/test.html") == InAppWebPlatform.None, "非 http/https 协议必须拒绝");
+
+            var yktCookies = InAppWebSessionBridge.BuildYktCookies(new YktSession { SessionId = "s1", CsrfToken = "c1" });
+            Assert(yktCookies.Any(c => c.Name == "sessionid" && c.Value == "s1" && c.Domain == "changjiang.yuketang.cn")
+                   && yktCookies.Any(c => c.Name == "csrftoken" && c.Value == "c1"),
+                "雨课堂 Cookie 构造应包含 sessionid 与 csrftoken");
+
+            var cxCookies = InAppWebSessionBridge.BuildCookiesFromHeader("_uid=100; vc3=abc", ".chaoxing.com");
+            Assert(cxCookies.Count == 2 && cxCookies.All(c => c.Domain == ".chaoxing.com"),
+                "学习通整条 Cookie 头应拆分为 .chaoxing.com 共享 Cookie");
+
+            var baseSession = new YktSession { SessionId = "s1", CsrfToken = "c1", ExpiresAt = new DateTimeOffset(2026, 12, 10, 0, 0, 0, TimeSpan.Zero) };
+            Assert(!InAppWebSessionBridge.ShouldUpdateYktSession(baseSession,
+                new YktSession { SessionId = "s1", CsrfToken = "c1", ExpiresAt = new DateTimeOffset(2026, 12, 10, 0, 2, 0, TimeSpan.Zero) }),
+                "无实质变化不应重复回写");
+            Assert(InAppWebSessionBridge.ShouldUpdateYktSession(baseSession,
+                new YktSession { SessionId = "s1", CsrfToken = "c1", ExpiresAt = new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero) }),
+                "过期时间显著延后应触发回写续期");
+        });
+
         await Task.CompletedTask.ConfigureAwait(false);
 
         Console.WriteLine();
@@ -4469,6 +4842,8 @@ public static class JsonSelfTest
             UniversityId = 1,
             Term = 202601,
         };
+
+        public event Action<YktSession>? SessionRefreshed { add { } remove { } }
 
         public Task<IReadOnlyList<YktCourse>> GetCoursesAsync(CancellationToken ct = default)
             => Task.FromResult(courses);

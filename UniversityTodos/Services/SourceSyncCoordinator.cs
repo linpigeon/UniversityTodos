@@ -17,7 +17,8 @@ internal enum ExtraSourceState
 internal sealed record SourceSyncBatch(
     SyncResult Result,
     bool ChaoxingAuthExpired,
-    bool PigaiAuthExpired);
+    bool PigaiAuthExpired,
+    YktAuthExpiredException? YktAuthFailure = null);
 
 internal sealed record ChaoxingSyncOutcome(
     IReadOnlyList<TodoItem> Items,
@@ -51,11 +52,7 @@ internal static class SourceSyncCoordinator
         CancellationToken ct,
         SourceSyncDependencies? dependencies = null)
     {
-        var yktTask = dependencies?.Ykt is { } ykt
-            ? ykt(api, previousCache, progress, ct)
-            : api is null
-                ? Task.FromResult(new SyncResult())
-                : new SyncService(api).SyncAsync(previousCache, progress, ct);
+        var yktTask = SyncYktAsync(api, previousCache, progress, ct, dependencies?.Ykt);
         var chaoxingTask = dependencies?.Chaoxing is { } chaoxingSync
             ? chaoxingSync(chaoxingCookie, previousCache, DateTimeOffset.Now, ct)
             : SyncChaoxingAsync(chaoxingCookie, previousCache, DateTimeOffset.Now, ct);
@@ -65,11 +62,12 @@ internal static class SourceSyncCoordinator
 
         await Task.WhenAll(yktTask, chaoxingTask, pigaiTask).ConfigureAwait(false);
 
+        var (yktResult, yktAuthFailure) = yktTask.Result;
         var chaoxing = chaoxingTask.Result;
         var pigai = pigaiTask.Result;
         var warnings = chaoxing.Warnings.Concat(pigai.Warnings).ToList();
         var result = MergeExtraSources(
-            yktTask.Result,
+            yktResult,
             previousCache,
             chaoxing.Items,
             chaoxing.ForCache,
@@ -79,7 +77,47 @@ internal static class SourceSyncCoordinator
             pigai.State,
             warnings);
 
-        return new SourceSyncBatch(result, chaoxing.AuthExpired, pigai.AuthExpired);
+        return new SourceSyncBatch(result, chaoxing.AuthExpired, pigai.AuthExpired, yktAuthFailure);
+    }
+
+    private static async Task<(SyncResult Result, YktAuthExpiredException? AuthFailure)> SyncYktAsync(
+        IYktApi? api,
+        TodoCacheFile? previousCache,
+        IProgress<string>? progress,
+        CancellationToken ct,
+        Func<IYktApi?, TodoCacheFile?, IProgress<string>?, CancellationToken, Task<SyncResult>>? overrideSync)
+    {
+        try
+        {
+            var result = overrideSync is not null
+                ? await overrideSync(api, previousCache, progress, ct).ConfigureAwait(false)
+                : api is null
+                    ? new SyncResult()
+                    : await new SyncService(api).SyncAsync(previousCache, progress, ct).ConfigureAwait(false);
+            return (result, null);
+        }
+        catch (YktAuthExpiredException ex)
+        {
+            // 雨课堂 401 时不中断另外两源的并发同步，并保留雨课堂既有缓存以免页面闪烁空白。
+            return (BuildCachedYktFallback(previousCache), ex);
+        }
+    }
+
+    private static SyncResult BuildCachedYktFallback(TodoCacheFile? previousCache)
+    {
+        if (previousCache is null) return new SyncResult();
+        return new SyncResult
+        {
+            Homework = previousCache.Homework.ToList(),
+            HomeworkForCache = previousCache.Homework.ToList(),
+            Announcements = previousCache.Announcements.ToList(),
+            CourseCount = previousCache.CourseCount,
+            ActivityCount = previousCache.ActivityCount,
+            UnreadNotificationCount = previousCache.UnreadNotificationCount,
+            SyncedAt = DateTimeOffset.Now,
+            CourseSignatures = new Dictionary<long, string>(previousCache.CourseSignatures),
+            CourseFullSyncedAt = new Dictionary<long, DateTimeOffset>(previousCache.CourseFullSyncedAt),
+        };
     }
 
     private static async Task<ChaoxingSyncOutcome> SyncChaoxingAsync(
@@ -109,6 +147,10 @@ internal static class SourceSyncCoordinator
         {
             return new([], [], [], ExtraSourceState.Failed, false, [$"学习通同步失败：{ex.Message}"]);
         }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return new([], [], [], ExtraSourceState.Failed, false, [$"学习通同步失败：{ex.Message}"]);
+        }
     }
 
     private static async Task<PigaiSyncOutcome> SyncPigaiAsync(string? cookie, CancellationToken ct)
@@ -129,6 +171,11 @@ internal static class SourceSyncCoordinator
         catch (PigaiApiException ex)
         {
             PigaiLoginService.Log($"sync: 批改网同步失败 {ex.Message}");
+            return new([], ExtraSourceState.Failed, false, [$"批改网同步失败：{ex.Message}"]);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            PigaiLoginService.Log($"sync: 批改网同步异常 {ex.GetType().Name}: {ex.Message}");
             return new([], ExtraSourceState.Failed, false, [$"批改网同步失败：{ex.Message}"]);
         }
     }

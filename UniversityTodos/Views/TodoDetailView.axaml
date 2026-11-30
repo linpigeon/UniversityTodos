@@ -56,12 +56,19 @@
           必须显式 ShowOnDisabled：ToolTipService 默认只给 IsEffectivelyEnabled 的控件出提示，
           而这句提示恰恰只在按钮禁用时才需要（Avalonia 12 的 ShowOnDisabled 默认 false）。
         -->
-        <Button Classes="primary" Content="在学习通中打开该课程"
-                HorizontalAlignment="Left"
-                IsEnabled="{Binding CanOpenCourse}"
-                ToolTip.Tip="{Binding OpenCourseToolTip}"
-                ToolTip.ShowOnDisabled="True"
-                Click="OnOpenChaoxingCourseClick" />
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="primary" Content="在学习通中打开该课程"
+                  HorizontalAlignment="Left"
+                  IsEnabled="{Binding CanOpenCourse}"
+                  ToolTip.Tip="{Binding OpenCourseToolTip}"
+                  ToolTip.ShowOnDisabled="True"
+                  Click="OnOpenChaoxingCourseClick" />
+          <Button x:Name="ExternalCourseOpenButton" Classes="outline" Content="浏览器打开"
+                  Padding="10,5" FontSize="12"
+                  IsEnabled="{Binding CanOpenCourse}"
+                  ToolTip.Tip="使用系统默认浏览器打开该课程"
+                  Click="OnOpenChaoxingCourseExternalClick" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
 
@@ -146,10 +153,15 @@
           会把它藏掉，而同一条事项在列表栏的同一个按钮却是可点的——同一件事两个入口
           行为不一致。自建事项没有平台页面，所以按 ShowOpenButton 隐藏。
         -->
-        <Button Classes="primary" Content="{Binding OpenButtonText}"
-                HorizontalAlignment="Left"
-                IsVisible="{Binding ShowOpenButton}"
-                Click="OnOpenSourceClick" />
+        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowOpenButton}">
+          <Button Classes="primary" Content="{Binding OpenButtonText}"
+                  HorizontalAlignment="Left"
+                  Click="OnOpenSourceClick" />
+          <Button x:Name="ExternalOpenButton" Classes="outline" Content="浏览器打开"
+                  Padding="10,5" FontSize="12"
+                  ToolTip.Tip="使用系统默认浏览器打开该页面"
+                  Click="OnOpenSourceExternalClick" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
   </Panel>

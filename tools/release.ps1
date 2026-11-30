@@ -31,7 +31,7 @@ param(
     [switch]$Prerelease,
     # Android APK 路径（可选）。指定后会按 `UniversityTodos-<tag>-android.apk` 归档、
     # 登记进更新清单的 android 字段，并随 -Upload 一起上传到两个源。
-    # 历史 release 都带 APK，但客户端自动更新只针对桌面端，APK 不参与更新链路。
+    # Android 客户端检查更新时会读取该条目，下载并校验后调起系统安装器。
     [string]$AndroidApk = '',
     # Windows 安装包路径（可选）。不参与应用内更新链路（客户端仍用 zip），
     # 只作为 release 里的「首次安装」入口；按 `UniversityTodos-<tag>-Setup.exe` 归档并上传。
@@ -143,9 +143,8 @@ $manifest = [ordered]@{
     entry   = $exeInPkg.Name
 }
 
-# Android APK（可选）：历史 release 都带一份，按同样命名归档并登记进清单。
-# 它单独一个文件，不属于「更新包」链路（客户端更新只针对桌面端），
-# 因此只在清单里加一个 android 字段供下载页/脚本使用。
+# Android APK（可选）：按统一命名归档并登记进清单。
+# android 字段供 Android 客户端选包、校验并调起系统安装器，也供下载页/脚本使用。
 $apkPath = $null
 $apkName = $null
 if ($AndroidApk) {

@@ -7,6 +7,32 @@
 >
 > 历史版本：v1.2.0（基线，双端）→ v1.1.0（桌面）→ v1.0.0（桌面）。
 
+## v1.5.1（2026-11-30）· 应用内免登浏览、雨课堂会话续期与双端安全加固
+
+### 新增
+
+- **桌面端应用内浏览器窗口**：点击雨课堂、学习通或批改网的作业、考试、公告与课程页时，默认在内置 WebView 窗口打开（支持后退/前进/刷新、一键「在浏览器打开」与拦截新窗口跳转；可在「设置」中随时切换，详情页同时保留「浏览器打开」次级按钮）。打开前自动把 App 当前三源会话 Cookie（扫码、静默账密直登、粘贴 Cookie 均适用）注入 WebView2，免去重复登录；浏览与关闭时自动回读刷新过的 Cookie 回写本地加密会话，实现持续保活。
+- **Android 应用内 APK 更新**：`update-manifest.json` 完整支持 `android` 条目与 SHA256 校验，Android 端通过 `FileProvider` 调起系统安装器并在授权「安装未知应用」后直接复用已下载 APK。
+- **水电费近 7 日用量图与会话诊断**：新增电量相邻查询读数差（跨天均摊）与水费账期日均图，同步优化水电费双栏与「我的一天」总览；新增 `session-history.log` 非敏感雨课堂会话诊断时间线（256 KB 轮转）。
+
+### 修复与安全加固
+
+- **雨课堂 Cookie 持久化时间短根因修复**：
+  - `YktApiClient` 新增解析响应头 `Set-Cookie`，自动同步服务端下发的 `sessionid` 轮换、`csrftoken` 刷新与滑动续期并落盘；
+  - `YktLoginService` 精准按 `changjiang.yuketang.cn > .yuketang.cn` 匹配会话，避免无关子域覆盖，并过滤 `1970`/`1601` 哨兵过期时间与 `Unspecified` 时区 8 小时偏移。
+- **统一加密与原子落盘**：抽象 `ProtectedJsonStore` 接管全部 6 个会话与凭据存储；Android 端雨课堂、学习通与批改网会话升级为 `AndroidKeyStore` AES-GCM 加密（兼容旧明文读取与自动升级），统一并发加锁、随机临时文件原子替换与敏感缓冲清零。
+- **更新与链接安全**：修复 `UpdateService.ChoosePackage` 未剥离 UTF-8 BOM 导致清单解析失败并跳过 SHA256 校验的缺陷；支持 SemVer 预发布版本号比较（`1.5.0 > 1.5.0-pre`、`rc.10 > rc.2`）；桌面与 Android `OpenUrl` 严格限制仅允许 `http`/`https` 协议。
+- **稳定性、性能与资源修复**：
+  - 修复 `SourceSyncCoordinator` 中雨课堂 401 失效时中断并丢弃学习通/批改网本轮同步结果的问题；
+  - `ElectricityApiClient` 复用静态 `SocketsHttpHandler`，修复两个 `DirectLoginService` 取消误判及 `YktApiClient.Dispose` 竞态；
+  - 修复壁纸与头像切换时的 `Bitmap` 非托管内存泄漏、壁纸加载失败误清原图、`WaterService` `JsonDocument` 泄漏与凭据高频重复注入；
+  - 全仓剩余 4 处反射 `JsonSerializer` 全部迁入源生成 `AppJsonContext.Default.String`；`startup.log` 增加 256 KB 自动轮转；`InitializeAsync` 改为并发加载本地文件缩短冷启动耗时；清理全部 6 个 `CS0618` 过时 API 警告。
+
+### 验证
+
+- 桌面端 Debug/Release 裁剪单文件、NSIS 安装包与 Android Release APK 构建通过（桌面端 0 警告 0 错误）；
+- 完整离线回归测试 `--jsoncheck` 共 **118 / 118 项全部通过**。
+
 ## v1.5.0（2026-11-12）· 教务与水电费、登录态持久化及统一时间控件
 
 ### 新增

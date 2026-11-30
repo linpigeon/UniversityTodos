@@ -27,10 +27,11 @@ public sealed class ElectricityApiClient : IElectricityApi
         { "SERVERID", "7abd666da76fadf6bd7f0a8acd3e2ff1|1725968099|1725968080" }
     };
 
+    private static readonly HttpClient SharedHttp = CreateHttpClient();
+
     public async Task<List<ElectricityRoom>?> GetBoundRoomsAsync(
         string account, CancellationToken ct = default)
     {
-        using var httpClient = CreateHttpClient();
         var paramJson = JsonSerializer.Serialize(new ElectricityBindRoomRequest
         {
             Cmd = "getbindroom",
@@ -47,7 +48,7 @@ public sealed class ElectricityApiClient : IElectricityApi
 
         LastError = null;
         using var content = new FormUrlEncodedContent(formData);
-        using var response = await httpClient.PostAsync(Url, content, ct).ConfigureAwait(false);
+        using var response = await SharedHttp.PostAsync(Url, content, ct).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
         if (!response.IsSuccessStatusCode)
         {
@@ -72,10 +73,11 @@ public sealed class ElectricityApiClient : IElectricityApi
         foreach (var pair in InitialCookies)
             cookieContainer.Add(uri, new Cookie(pair.Key, pair.Value));
 
-        var client = new HttpClient(new HttpClientHandler
+        var client = new HttpClient(new SocketsHttpHandler
         {
             CookieContainer = cookieContainer,
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
         })
         {
             Timeout = TimeSpan.FromSeconds(30)

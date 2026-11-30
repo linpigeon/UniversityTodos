@@ -80,9 +80,12 @@ public sealed class UpdateManifest
     /// 有哈希就校验，没有则退回按资产名下载。
     /// </summary>
     [JsonPropertyName("installer")] public UpdateManifestInstaller? Installer { get; set; }
+
+    /// <summary>Android APK 信息（可选），字段含义与 Windows 安装包条目相同。</summary>
+    [JsonPropertyName("android")] public UpdateManifestInstaller? Android { get; set; }
 }
 
-/// <summary>更新清单里的安装包条目。</summary>
+/// <summary>更新清单里的平台安装包条目。</summary>
 public sealed class UpdateManifestInstaller
 {
     [JsonPropertyName("file")] public string? File { get; set; }
@@ -110,7 +113,7 @@ public static class UpdateService
     /// <summary>更新清单在 release 里的资产名。</summary>
     public const string ManifestAssetName = "update-manifest.json";
 
-    /// <summary>本平台更新包的文件名特征（用于在没有 manifest 时兜底挑包）。</summary>
+    /// <summary>Windows 更新包的文件名特征（用于在没有 manifest 时兜底挑包）。</summary>
     private static readonly string[] PlatformAssetMarkers = ["win-x64", ".zip"];
 
     // GitHub API 要求带 User-Agent，否则 403。
@@ -223,7 +226,7 @@ public static class UpdateService
         public SourceResult? Best =>
             Results
                 .Where(r => r.Release?.TagName is not null && TryParseVersion(r.Release.TagName, out _))
-                .OrderByDescending(r => ParseVersion(r.Release!.TagName!))
+                .OrderByDescending(r => ParseComparableVersion(r.Release!.TagName!))
                 .FirstOrDefault();
 
         /// <summary>各源的失败原因（「源：原因」）。</summary>
@@ -316,7 +319,7 @@ public static class UpdateService
         }
 
         return choices
-            .OrderByDescending(c => ParseVersion(c.Version))
+            .OrderByDescending(c => ParseComparableVersion(c.Version))
             .ThenByDescending(c => c.Manifest?.Installer?.Sha256 is { Length: > 0 })
             .ThenBy(c => string.Equals(c.Source, "Gitea", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ToList();
@@ -397,7 +400,7 @@ public static class UpdateService
                 .ToList();
 
             var release = candidates
-                .OrderByDescending(r => ParseVersion(r.TagName!))
+                .OrderByDescending(r => ParseComparableVersion(r.TagName!))
                 .FirstOrDefault();
             if (release is null)
             {
@@ -431,28 +434,90 @@ public static class UpdateService
         }
     }
 
-    /// <summary>解析「v1.2.6」形式的 tag（忽略预发布后缀）。</summary>
+    /// <summary>解析「v1.2.6」形式的 tag（忽略预发布后缀，仅取主版本号）。</summary>
     public static bool TryParseVersion(string tag, out Version version)
     {
-        var text = tag.TrimStart('v', 'V');
-        var dash = text.IndexOf('-');
-        if (dash >= 0) text = text[..dash];
-        return Version.TryParse(text, out version!);
+        if (TryParseComparableVersion(tag, out var parsed))
+        {
+            version = parsed.Core;
+            return true;
+        }
+        version = null!;
+        return false;
     }
 
-    private static Version ParseVersion(string tag) =>
-        TryParseVersion(tag, out var v) ? v : new Version(0, 0, 0);
-
-    /// <summary>tag 是否比当前版本新（解析不出来的一律不算新）。</summary>
-    public static bool IsNewer(string tag)
+    internal readonly record struct ComparableVersion(Version Core, string? Prerelease) : IComparable<ComparableVersion>
     {
-        if (!TryParseVersion(tag, out var remote)) return false;
-        if (!TryParseVersion(CurrentVersion, out var local)) return false;
-        // 版本号可能一边三位一边四位（1.2.6 vs 1.2.6.0），补齐到等长再比。
-        static Version Normalize(Version v) => new(
-            v.Major, v.Minor,
-            Math.Max(0, v.Build), Math.Max(0, v.Revision));
-        return Normalize(remote) > Normalize(local);
+        public int CompareTo(ComparableVersion other)
+        {
+            var coreCmp = NormalizeCore(Core).CompareTo(NormalizeCore(other.Core));
+            if (coreCmp != 0) return coreCmp;
+
+            // SemVer 2.0：相同主版本号下，正式版 > 预发布版。
+            var leftPre = Prerelease;
+            var rightPre = other.Prerelease;
+            if (string.IsNullOrEmpty(leftPre) && string.IsNullOrEmpty(rightPre)) return 0;
+            if (string.IsNullOrEmpty(leftPre)) return 1;
+            if (string.IsNullOrEmpty(rightPre)) return -1;
+
+            var leftParts = leftPre.Split('.', StringSplitOptions.RemoveEmptyEntries);
+            var rightParts = rightPre.Split('.', StringSplitOptions.RemoveEmptyEntries);
+            var count = Math.Min(leftParts.Length, rightParts.Length);
+            for (var i = 0; i < count; i++)
+            {
+                var lp = leftParts[i];
+                var rp = rightParts[i];
+                var lNum = long.TryParse(lp, out var li);
+                var rNum = long.TryParse(rp, out var ri);
+                int cmp;
+                if (lNum && rNum) cmp = li.CompareTo(ri);
+                else if (lNum) cmp = -1;
+                else if (rNum) cmp = 1;
+                else cmp = StringComparer.OrdinalIgnoreCase.Compare(lp, rp);
+                if (cmp != 0) return cmp;
+            }
+            return leftParts.Length.CompareTo(rightParts.Length);
+        }
+
+        private static Version NormalizeCore(Version v) => new(
+            v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+    }
+
+    internal static bool TryParseComparableVersion(string? tag, out ComparableVersion parsed)
+    {
+        parsed = default;
+        if (string.IsNullOrWhiteSpace(tag)) return false;
+
+        var text = tag.Trim().TrimStart('v', 'V');
+        var plus = text.IndexOf('+');
+        if (plus >= 0) text = text[..plus];
+
+        string? prerelease = null;
+        var dash = text.IndexOf('-');
+        if (dash >= 0)
+        {
+            prerelease = text[(dash + 1)..].Trim();
+            if (prerelease.Length == 0) prerelease = null;
+            text = text[..dash];
+        }
+
+        if (!Version.TryParse(text, out var core)) return false;
+        parsed = new ComparableVersion(core, prerelease);
+        return true;
+    }
+
+    private static ComparableVersion ParseComparableVersion(string tag) =>
+        TryParseComparableVersion(tag, out var v) ? v : new ComparableVersion(new Version(0, 0, 0), null);
+
+    /// <summary>tag 是否比当前版本新（解析不出来的一律不算新；支持 SemVer 预发布版比较）。</summary>
+    public static bool IsNewer(string tag) => IsNewer(tag, CurrentVersion);
+
+    /// <summary>比较两个版本字符串：<paramref name="remoteTag"/> 是否严格高于 <paramref name="localVersion"/>。</summary>
+    public static bool IsNewer(string remoteTag, string localVersion)
+    {
+        if (!TryParseComparableVersion(remoteTag, out var remote)) return false;
+        if (!TryParseComparableVersion(localVersion, out var local)) return false;
+        return remote.CompareTo(local) > 0;
     }
 
     // ---------------- 资产挑选与下载 ----------------
@@ -468,38 +533,28 @@ public static class UpdateService
         ReleaseAsset Asset, UpdateManifest? Manifest, string Source, bool ManifestFetchFailed = false);
 
     /// <summary>
-    /// 在 release 的资产里挑出适用于本平台的更新包。
+    /// 在 release 的资产里挑出适用于指定平台的更新包。
     /// <para>
-    /// 优先看有没有 <c>update-manifest.json</c>：它给出确切文件名与 SHA256，
-    /// 让客户端不必猜命名。没有清单时按「文件名同时含平台特征」兜底挑，
-    /// 此时**无法校验哈希**，调用方应据此降低信任（见 <see cref="DownloadAsync"/> 的说明）。
+    /// 优先看有没有 <c>update-manifest.json</c>：Windows 使用根字段，Android 使用
+    /// <c>android</c> 条目。返回的清单会收敛为当前包的文件名、大小与 SHA256，
+    /// 因此 APK 不会误用 Windows ZIP 的哈希。没有清单时按平台文件名兜底。
     /// </para>
     /// </summary>
     /// <param name="release">已查询到的 release。</param>
     /// <param name="sourceName">来源名（用于结果标注）。</param>
     /// <param name="manifestJson">清单内容；null 表示没有清单。</param>
+    /// <param name="android">true 选择 APK；false 保持 Windows ZIP 行为。</param>
     public static PackageChoice? ChoosePackage(
-        ReleaseInfo release, string sourceName, string? manifestJson)
+        ReleaseInfo release, string sourceName, string? manifestJson, bool android = false)
     {
         var assets = release.Assets;
         if (assets is null || assets.Count == 0) return null;
 
-        UpdateManifest? manifest = null;
-        if (!string.IsNullOrWhiteSpace(manifestJson))
-        {
-            try
-            {
-                manifest = JsonSerializer.Deserialize(manifestJson, AppJsonContext.Default.UpdateManifest);
-            }
-            catch (JsonException)
-            {
-                // 清单坏了就退回按名字挑，不要因此完全不能更新。
-                manifest = null;
-            }
-        }
+        // 统一走 ParseManifest，自动剥离发布脚本可能带入的 UTF-8 BOM，
+        // 避免带 BOM 的清单在应用内更新路径被 JsonException 静默降级为无哈希校验。
+        var manifest = ParseManifest(manifestJson);
 
-        // 清单的版本必须与 release tag 对得上：对不上说明这是旧清单（release 里残留的资产），
-        // 拿它的哈希去校验新包必然不符，等于把更新打死。
+        // 清单版本与 release 不一致时，其哈希可能属于残留旧包，不能用于本次下载。
         if (manifest is not null
             && !string.IsNullOrWhiteSpace(manifest.Version)
             && !SameVersion(manifest.Version, release.TagName))
@@ -507,23 +562,36 @@ public static class UpdateService
             manifest = null;
         }
 
-        // ① 有清单：按清单里的文件名精确匹配
-        if (manifest?.File is { Length: > 0 } wanted)
+        var wanted = android ? manifest?.Android?.File : manifest?.File;
+        if (wanted is { Length: > 0 })
         {
             var hit = assets.FirstOrDefault(a =>
                 string.Equals(a.Name, wanted, StringComparison.OrdinalIgnoreCase));
-            if (hit is not null) return new PackageChoice(hit, manifest, sourceName, release.ManifestFetchFailed);
+            if (hit is not null)
+            {
+                if (android && manifest?.Android is { } androidPackage)
+                {
+                    manifest = new UpdateManifest
+                    {
+                        Version = manifest.Version,
+                        File = androidPackage.File,
+                        Sha256 = androidPackage.Sha256,
+                        Size = androidPackage.Size,
+                    };
+                }
+                return new PackageChoice(hit, manifest, sourceName, release.ManifestFetchFailed);
+            }
 
-            // 清单点名了不存在的文件 → 清单已过期/上传不全。
-            // **不能把这份清单继续挂到兜底包上**：兜底包的哈希几乎必然对不上清单，
-            // 更新会以「校验失败」告终，所谓降级路径根本不成立。
+            // 清单点名了不存在的文件，不能把它的哈希挂到另一个兜底包上。
             manifest = null;
         }
 
-        // ② 没清单（或清单里的文件不在资产里）：按平台特征兜底
+        // Android 清单没有 android 条目时，同样丢弃根字段里的 Windows 哈希。
+        if (android) manifest = null;
+        string[] markers = android ? [".apk"] : PlatformAssetMarkers;
         var fallback = assets.FirstOrDefault(a =>
             a.Name is { Length: > 0 } name &&
-            PlatformAssetMarkers.All(m => name.Contains(m, StringComparison.OrdinalIgnoreCase)));
+            markers.All(m => name.Contains(m, StringComparison.OrdinalIgnoreCase)));
         return fallback is null
             ? null
             : new PackageChoice(fallback, manifest, sourceName, release.ManifestFetchFailed);
@@ -532,31 +600,28 @@ public static class UpdateService
     /// <summary>
     /// 为某个 tag 收集**所有源**的可用包，供下载失败时按序换源。
     /// <para>
-    /// 背景：两个源常有同一版本，原先只取 <see cref="Outcome.Best"/> 一条，
-    /// 而 GitHub 在 <see cref="Sources"/> 里排第一 —— 国内 github.com 的
-    /// releases/download 经常连不通（api.github.com 却正常），于是检查更新成功、
-    /// 下载必然失败，而 Gitea 镜像明明可用。这里把同版本的包都列出来，
-    /// 清单可校验的优先，其余保持源顺序。
+    /// 两个镜像常有同一版本；只取 Outcome.Best 一条会让首选源网络失败时，
+    /// 即使另一个源完全可用也无法更新。这里保留同版本的所有源。
     /// </para>
     /// </summary>
-    public static List<PackageChoice> ChoosePackages(Outcome outcome, string tag)
+    public static List<PackageChoice> ChoosePackages(
+        Outcome outcome, string tag, bool android = false)
     {
         var choices = new List<PackageChoice>();
         foreach (var result in outcome.Results)
         {
             if (result.Release is not { TagName: var resultTag } release) continue;
             if (!SameVersion(resultTag, tag)) continue;
-            if (ChoosePackage(release, result.Source, release.ManifestJson) is { } choice)
+            if (ChoosePackage(release, result.Source, release.ManifestJson, android) is { } choice)
                 choices.Add(choice);
         }
 
-        // 有清单（能校验哈希）的优先；清单拉取失败的排最后。OrderBy 稳定，其余保持源顺序。
         return choices
             .OrderBy(c => c.Manifest is not null ? 0 : c.ManifestFetchFailed ? 2 : 1)
             .ToList();
     }
 
-    /// <summary>两个版本串是否指同一版本（容忍 v 前缀、构建元数据与预发布后缀）。</summary>
+    /// <summary>两个版本串是否指同一版本（容忍 v 前缀与 +sha 构建元数据，保留预发布后缀区分）。</summary>
     private static bool SameVersion(string? a, string? b)
     {
         static string Normalize(string? raw)
@@ -565,8 +630,6 @@ public static class UpdateService
             if (text.StartsWith('v') || text.StartsWith('V')) text = text[1..];
             var plus = text.IndexOf('+');
             if (plus >= 0) text = text[..plus];
-            var dash = text.IndexOf('-');
-            if (dash >= 0) text = text[..dash];
             return text;
         }
 
@@ -588,9 +651,9 @@ public static class UpdateService
     /// 下载更新包到指定目录，并计算 SHA256。
     /// <para>
     /// <b>校验口径</b>：清单里给了 <c>sha256</c> 就必须匹配，不匹配直接抛异常并删除文件
-    /// （半个包或错包绝不能进入替换流程）。没有清单时无法校验，
+    /// （半个包或错包绝不能进入安装流程）。没有清单时无法校验，
     /// 此时 <see cref="DownloadResult.HashVerified"/> 为 false，由调用方决定是否继续——
-    /// 替换前还有一道「解出的 exe 版本号」兜底检查（见 <see cref="UpdateApplier"/>）。
+    /// Windows 替换前还有一道「解出的 exe 版本号」兜底检查（见 <see cref="UpdateApplier"/>）。
     /// </para>
     /// </summary>
     /// <param name="choice">挑中的包。</param>
@@ -612,7 +675,7 @@ public static class UpdateService
         var fileName = SafeFileName(choice.Asset.Name);
 
         Directory.CreateDirectory(targetDirectory);
-        // 先下到 .part，成功后再改名——中断时不会留一个看起来完整的 zip。
+        // 先下到 .part，成功后再改名——中断时不会留一个看起来完整的安装包。
         var finalPath = Path.Combine(targetDirectory, fileName);
         var partPath = finalPath + ".part";
 
@@ -760,7 +823,7 @@ public static class UpdateService
             if (entry is null) return null;
 
             // FileVersionInfo 需要一个真实路径，所以先落到临时文件。
-            var temp = Path.Combine(Path.GetTempPath(), $"hr-ver-{Guid.NewGuid():N}.exe");
+            var temp = Path.Combine(Path.GetTempPath(), $"ut-ver-{Guid.NewGuid():N}.exe");
             try
             {
                 entry.ExtractToFile(temp, overwrite: true);

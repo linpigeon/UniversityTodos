@@ -13,8 +13,6 @@ namespace UniversityTodos.Desktop;
 
 sealed class Program
 {
-    private static string LogPath => Path.Combine(AppPaths.DataDirectory, "startup.log");
-
     private static void ConfigurePortablePaths()
     {
         if (!AppPaths.IsPortable) return;
@@ -326,16 +324,7 @@ sealed class Program
             .WithInterFont()
             .LogToTrace();
 
-    private static void Log(string message)
-    {
-        try
-        {
-            File.AppendAllText(LogPath, message + Environment.NewLine, Encoding.UTF8);
-        }
-        catch (Exception)
-        {
-        }
-    }
+    private static void Log(string message) => StartupLog.Write(message);
 
     private static string RedactArgs(IReadOnlyList<string> args)
     {

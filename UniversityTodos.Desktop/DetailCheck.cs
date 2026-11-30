@@ -227,7 +227,7 @@ internal static class DetailCheck
                 using var bmp = new Avalonia.Media.Imaging.RenderTargetBitmap(
                     new PixelSize((int)window.Width, (int)window.Height), new Vector(96, 96));
                 bmp.Render(window);
-                bmp.Save(renderPath);
+                bmp.Save(renderPath, Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
                 note($"已渲染 {renderPath}");
             }
             catch (Exception ex)

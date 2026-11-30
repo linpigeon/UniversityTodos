@@ -266,7 +266,7 @@ public static class JwCaptureService
         "(() => { try { return document.documentElement.outerHTML; } catch (e) { return ''; } })()";
 
     private static string JsonStr(string value) =>
-        System.Text.Json.JsonSerializer.Serialize(value);
+        System.Text.Json.JsonSerializer.Serialize(value, AppJsonContext.Default.String);
 
     internal static string BuildCredentialLoginScript(string account, string password) =>
         "(()=>{" +
@@ -373,7 +373,7 @@ public static class JwCaptureService
             string? decoded;
             try
             {
-                decoded = System.Text.Json.JsonSerializer.Deserialize<string>(value);
+                decoded = System.Text.Json.JsonSerializer.Deserialize(value, AppJsonContext.Default.String);
             }
             catch (System.Text.Json.JsonException)
             {

@@ -53,84 +53,24 @@ public sealed class PigaiSessionStore
 
     public async Task<PigaiSessionFile?> LoadAsync(CancellationToken ct = default)
     {
-        if (!File.Exists(_path)) return null;
-        try
-        {
-            var text = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
-            PigaiSessionFile? file;
-            using (var doc = JsonDocument.Parse(text))
-            {
-                var root = doc.RootElement;
-                if (root.ValueKind == JsonValueKind.Object
-                    && root.TryGetProperty("protected", out var flag)
-                    && flag.ValueKind == JsonValueKind.True)
-                {
-                    if (!OperatingSystem.IsWindows()) return null;
-                    var b64 = root.TryGetProperty("data", out var d) ? d.GetString() : null;
-                    if (string.IsNullOrEmpty(b64)) return null;
-                    var plain = Dpapi.Unprotect(Convert.FromBase64String(b64));
-                    file = JsonSerializer.Deserialize(
-                        Encoding.UTF8.GetString(plain), AppJsonContext.Default.PigaiSessionFile);
-                }
-                else
-                {
-                    file = JsonSerializer.Deserialize(text, AppJsonContext.Default.PigaiSessionFile);
-                }
-            }
-
-            return file is { HasValue: true } ? file : null;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
-                                       or FormatException or Win32Exception or ExternalException)
-        {
-            // 读不出来（换用户/换机器导致 DPAPI 解不开、文件损坏）时按「未登录」处理，
-            // 但必须留下痕迹，否则表现为「登录过却总是未登录」而查不出原因。
-            PigaiLoginService.Log($"store: 读取会话失败 {ex.GetType().Name}: {ex.Message}");
-            return null;
-        }
+        var file = await ProtectedJsonStore.LoadAsync(
+            _path,
+            AppJsonContext.Default.PigaiSessionFile,
+            allowPlaintext: true,
+            onError: ex => PigaiLoginService.Log($"store: 读取会话失败 {ex.GetType().Name}: {ex.Message}"),
+            ct: ct).ConfigureAwait(false);
+        return file is { HasValue: true } ? file : null;
     }
 
     public async Task SaveAsync(PigaiSessionFile file, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(_dir);
-        var payload = JsonSerializer.Serialize(file, AppJsonContext.Default.PigaiSessionFile);
-
-        string text;
-        if (OperatingSystem.IsWindows())
-        {
-            try
-            {
-                var blob = Dpapi.Protect(Encoding.UTF8.GetBytes(payload));
-                text = JsonSerializer.Serialize(
-                    new SessionStore.ProtectedEnvelope { Data = Convert.ToBase64String(blob) },
-                    AppJsonContext.Default.ProtectedEnvelope);
-            }
-            catch (Exception ex) when (ex is Win32Exception or ExternalException)
-            {
-                text = payload;
-            }
-        }
-        else
-        {
-            text = payload;
-        }
-
-        await File.WriteAllTextAsync(_path, text, ct).ConfigureAwait(false);
+        var (encrypted, length) = await ProtectedJsonStore.SaveAsync(
+            _path, file, AppJsonContext.Default.PigaiSessionFile, allowPlaintextFallback: true, ct: ct).ConfigureAwait(false);
         // 落盘与否直接决定「重启后是否还算已登录」，但它在界面上看不出来，
         // 因此在诊断日志里明确记一行（只记路径与长度，不记内容）。
-        PigaiLoginService.Log($"store: 已写入 {_path}（加密={text != payload}，{text.Length} 字符）");
+        PigaiLoginService.Log($"store: 已写入 {_path}（加密={encrypted}，{length} 字符）");
     }
 
-    public Task ClearAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            if (File.Exists(_path)) File.Delete(_path);
-        }
-        catch (IOException)
-        {
-            // 删除失败不影响本次运行。
-        }
-        return Task.CompletedTask;
-    }
+    public Task ClearAsync(CancellationToken ct = default) =>
+        ProtectedJsonStore.ClearAsync(_path, swallowIoError: true, ct: ct);
 }

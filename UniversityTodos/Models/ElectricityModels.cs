@@ -23,10 +23,18 @@ public sealed class ElectricityRoom
     public string StatusText => Status == 1 ? "正常" : "异常";
 }
 
+public sealed class ElectricityUsageSnapshot
+{
+    public string RoomVerify { get; set; } = string.Empty;
+    public DateTimeOffset RecordedAt { get; set; }
+    public double Use { get; set; }
+}
+
 public sealed class ElectricityCacheFile
 {
     public int SchemaVersion { get; set; } = Services.DataCompatibility.CurrentSchemaVersion;
     public List<ElectricityRoom> Rooms { get; set; } = [];
+    public List<ElectricityUsageSnapshot> UsageSnapshots { get; set; } = [];
     public DateTimeOffset? SyncedAt { get; set; }
 }
 

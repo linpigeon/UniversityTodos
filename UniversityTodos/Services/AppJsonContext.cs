@@ -62,6 +62,8 @@ namespace UniversityTodos.Services;
 [JsonSerializable(typeof(ElectricityReminderState))]
 [JsonSerializable(typeof(ElectricityBindRoomRequest))]
 [JsonSerializable(typeof(List<ElectricityRoom>))]
+[JsonSerializable(typeof(ElectricityUsageSnapshot))]
+[JsonSerializable(typeof(List<ElectricityUsageSnapshot>))]
 [JsonSerializable(typeof(WaterCacheFile))]
 [JsonSerializable(typeof(List<WaterBill>))]
 [JsonSerializable(typeof(WaterSessionFile))]
@@ -95,6 +97,8 @@ namespace UniversityTodos.Services;
 // 正方课表 JSON 直取路径（xskbcx_cxXsKb 的 kbList）。
 [JsonSerializable(typeof(ZhengfangKbRow))]
 [JsonSerializable(typeof(List<ZhengfangKbRow>))]
+// WebView 脚本参数转义 / 字符串解壳（避免零散处回落到反射序列化）。
+[JsonSerializable(typeof(string))]
 // internal：上下文包含 internal 的 SessionStore.ProtectedEnvelope，
 // public 上下文会导致生成代码的可访问性不一致（CS0053）。全部使用点都在本程序集内。
 internal partial class AppJsonContext : JsonSerializerContext;

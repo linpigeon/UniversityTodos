@@ -118,7 +118,7 @@ internal static class SelfCheck
                 var size = new PixelSize((int)window.Width, (int)window.Height);
                 using var bitmap = new RenderTargetBitmap(size, new Vector(96, 96));
                 bitmap.Render(window);
-                bitmap.Save(renderPath);
+                bitmap.Save(renderPath, PngBitmapEncoderOptions.Default);
 
                 var info = new System.IO.FileInfo(renderPath);
                 output.AppendLine();

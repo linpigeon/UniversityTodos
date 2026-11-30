@@ -24,6 +24,9 @@ public interface IYktApi : IDisposable
 {
     YktSession Session { get; }
 
+    /// <summary>服务端通过 <c>Set-Cookie</c> 刷新了 sessionid / csrftoken / 过期时间时触发。</summary>
+    event Action<YktSession>? SessionRefreshed;
+
     /// <summary>校验登录态。失效时抛 <see cref="YktAuthExpiredException"/>。</summary>
     Task<IReadOnlyList<YktCourse>> GetCoursesAsync(CancellationToken ct = default);
 
@@ -95,23 +98,31 @@ public sealed class YktApiClient : IYktApi, IDisposable
     private readonly bool _ownsHttp;
     private readonly SemaphoreSlim _gate = new(1, 1);
 
+    private YktSession _session;
+
     public YktApiClient(YktSession session, HttpClient? http = null)
     {
-        Session = session ?? throw new ArgumentNullException(nameof(session));
+        _session = session ?? throw new ArgumentNullException(nameof(session));
         _ownsHttp = http is null;
         // 用托管的 SocketsHttpHandler 而不是平台原生 handler：Android 上 HttpClientHandler
         // 走 Java HttpURLConnection，雨课堂的 /api/v3 与 /v/ 端点（Envoy 网关）对它一律
         // 返回 UNAUTHENTICATED/web_redirect，v2 系却正常；托管栈与桌面行为一致，没有这个问题。
+        // 显式关闭 UseCookies：Cookie 由本类手工从 Session 拼装并解析 Set-Cookie 写回，
+        // 避免底层 CookieContainer 与手工 Cookie 头双重叠加。
         _http = http ?? new HttpClient(new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
+            UseCookies = false,
+            PooledConnectionLifetime = TimeSpan.FromMinutes(10),
         })
         {
             Timeout = TimeSpan.FromSeconds(45),
         };
     }
 
-    public YktSession Session { get; }
+    public YktSession Session => Volatile.Read(ref _session);
+
+    public event Action<YktSession>? SessionRefreshed;
 
     public async Task<IReadOnlyList<YktCourse>> GetCoursesAsync(CancellationToken ct = default)
     {
@@ -310,7 +321,6 @@ public sealed class YktApiClient : IYktApi, IDisposable
                 Content = JsonContent.Create(body, bodyType),
             };
             ApplyHeaders(req);
-            req.Headers.TryAddWithoutValidation("Content-Type", "application/json");
             if (!string.IsNullOrEmpty(Session.CsrfToken))
                 req.Headers.TryAddWithoutValidation("X-CSRFToken", Session.CsrfToken);
 
@@ -353,6 +363,17 @@ public sealed class YktApiClient : IYktApi, IDisposable
 
         using (resp)
         {
+            if (resp.StatusCode != HttpStatusCode.Unauthorized
+                && resp.Headers.TryGetValues("Set-Cookie", out var setCookies))
+            {
+                var updated = Session.ApplySetCookies(setCookies);
+                if (updated is not null)
+                {
+                    Volatile.Write(ref _session, updated);
+                    try { SessionRefreshed?.Invoke(updated); } catch { /* 回调异常不影响接口解析 */ }
+                }
+            }
+
             var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
             // 只有 401 才是「会话失效」。403 在雨课堂有别的来源：
@@ -445,7 +466,8 @@ public sealed class YktApiClient : IYktApi, IDisposable
 
     public void Dispose()
     {
-        _gate.Dispose();
+        // 不主动 Dispose _gate：未访问 AvailableWaitHandle 时它不持有 OS 内核句柄，
+        // 避免与在途请求的 finally { _gate.Release(); } 竞争抛出 ObjectDisposedException。
         if (_ownsHttp) _http.Dispose();
     }
 }

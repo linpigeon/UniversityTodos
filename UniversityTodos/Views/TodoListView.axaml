@@ -107,7 +107,7 @@
           </Button>
         </Grid>
 
-        <!-- 今日课程与水电总览：共享视图 1/4 高度，左右两栏分别滚动。 -->
+        <!-- 桌面端限制为视图 1/4 高度并分别滚动；移动端关闭内层滚动，与待办共用外层滚动区。 -->
         <Grid Name="TodayOverviewPanel" ColumnDefinitions="*,*"
               IsVisible="{Binding ShowTodayClasses}">
           <Grid Grid.Column="0" RowDefinitions="Auto,*,Auto" RowSpacing="4">
@@ -226,11 +226,17 @@
                   IsVisible="{Binding ShowHideDoneToggle}" />
       </StackPanel>
 
-      <!-- 列表。空列表时整块折叠，否则「隐藏已勾选」的复选框会以未初始化状态
-           渲染在空状态文案旁边，看起来像个孤立的对勾。 -->
-      <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled"
-                    IsVisible="{Binding List.HasItems}">
-        <ItemsControl ItemsSource="{Binding List.VisibleItems}">
+      <!-- 移动端由我的一天代码把总览与这组待办移入同一个滚动容器；
+           桌面端仍保留下方独立列表，不改变原有三栏布局。 -->
+      <ScrollViewer Name="MobileMergedScrollViewer" Grid.Row="2"
+                    HorizontalScrollBarVisibility="Disabled" IsVisible="False">
+        <StackPanel Name="MobileMergedContent" />
+      </ScrollViewer>
+
+      <ScrollViewer Name="TodoListScrollViewer" Grid.Row="2"
+                    HorizontalScrollBarVisibility="Disabled">
+        <ItemsControl Name="TodoItemsControl" ItemsSource="{Binding List.VisibleItems}"
+                      IsVisible="{Binding List.HasItems}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel />

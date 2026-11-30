@@ -129,16 +129,7 @@ public partial class App : Application
     /// </summary>
     private static void LogUnhandled(Exception ex)
     {
-        try
-        {
-            System.IO.File.AppendAllText(
-                System.IO.Path.Combine(Services.AppPaths.DataDirectory, "startup.log"),
-                $"{DateTimeOffset.Now:O} UI-UNHANDLED: {ex}{Environment.NewLine}");
-        }
-        catch (Exception)
-        {
-            // 日志写不进去也不能再抛，否则就绕回原点。
-        }
+        Services.StartupLog.Write($"{DateTimeOffset.Now:O} UI-UNHANDLED: {ex}");
     }
 
     public override void OnFrameworkInitializationCompleted()

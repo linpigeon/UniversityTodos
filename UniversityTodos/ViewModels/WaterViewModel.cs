@@ -14,6 +14,8 @@ public sealed partial class WaterViewModel : ViewModelBase
 {
     private readonly WaterCacheStore _store;
 
+    public event Action? BillsChanged;
+
     public WaterViewModel(WaterCacheStore? store = null)
     {
         _store = store ?? new WaterCacheStore();
@@ -95,6 +97,7 @@ public sealed partial class WaterViewModel : ViewModelBase
         OnPropertyChanged(nameof(RoomText));
         OnPropertyChanged(nameof(TotalFee));
         OnPropertyChanged(nameof(TotalUsage));
+        BillsChanged?.Invoke();
     }
 
     public void ApplyHistoryBills(IReadOnlyList<WaterBill> bills, DateTimeOffset? updated)
@@ -104,6 +107,25 @@ public sealed partial class WaterViewModel : ViewModelBase
         OnPropertyChanged(nameof(HasHistoryBills));
         OnPropertyChanged(nameof(ShowHistoryBills));
         OnPropertyChanged(nameof(HistoryCountText));
+        BillsChanged?.Invoke();
+    }
+
+    internal double? GetDailyUsage(DateTime date)
+    {
+        var day = DateOnly.FromDateTime(date);
+        double total = 0;
+        var found = false;
+        foreach (var bill in LatestBills.Concat(HistoryBills))
+        {
+            if (!DateOnly.TryParse(bill.StartDate, out var start)
+                || !DateOnly.TryParse(bill.EndDate, out var end)
+                || day < start || day > end) continue;
+            var days = (end.DayNumber - start.DayNumber) + 1;
+            if (days <= 0 || !double.IsFinite(bill.Usage)) continue;
+            total += bill.Usage / days;
+            found = true;
+        }
+        return found ? total : null;
     }
 
     partial void OnShowHistoryChanged(bool value) => OnPropertyChanged(nameof(ShowHistoryBills));

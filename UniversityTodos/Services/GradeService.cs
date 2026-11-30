@@ -222,9 +222,9 @@ public static class GradeService
     internal static string BuildFetchScript(
         string queryPath, IReadOnlyDictionary<string, string> parameters, int page)
     {
-        var pathJson = JsonSerializer.Serialize(queryPath);
+        var pathJson = JsonSerializer.Serialize(queryPath, AppJsonContext.Default.String);
         var parametersJs = string.Join(string.Empty, parameters.Select(pair =>
-            $"p.set({JsonSerializer.Serialize(pair.Key)},{JsonSerializer.Serialize(pair.Value)});"));
+            $"p.set({JsonSerializer.Serialize(pair.Key, AppJsonContext.Default.String)},{JsonSerializer.Serialize(pair.Value, AppJsonContext.Default.String)});"));
         return $$"""
             (()=>{
               var p=new URLSearchParams();

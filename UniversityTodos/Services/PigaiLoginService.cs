@@ -37,7 +37,7 @@ public static class PigaiLoginService
         "(()=>{" +
         "var a=document.querySelector('#username'),p=document.querySelector('#password'),b=document.querySelector('#ulogin');" +
         "if(!a||!p||!b)return '';" +
-        $"a.value={System.Text.Json.JsonSerializer.Serialize(account)};p.value={System.Text.Json.JsonSerializer.Serialize(password)};" +
+        $"a.value={System.Text.Json.JsonSerializer.Serialize(account, AppJsonContext.Default.String)};p.value={System.Text.Json.JsonSerializer.Serialize(password, AppJsonContext.Default.String)};" +
         "a.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('input',{bubbles:true}));" +
         "a.dispatchEvent(new Event('change',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));" +
         "b.click();return 'submitted';})()";

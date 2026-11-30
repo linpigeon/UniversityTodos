@@ -115,12 +115,11 @@ internal static class AndroidLayoutCheck
 
             if (includeDesktopShell)
             {
-                // 桌面外壳在同尺寸下不参与（MinWidth=960），但「窄屏该走哪套外壳」
-                // 是响应式方案的核心，所以单独量一遍 960 宽的最小桌面尺寸。
+                // 960 覆盖最小桌面尺寸，1440 额外覆盖水电费等宽屏双栏页面。
                 // 注意：审计里**直接构造 TodoShellView**，不走 MainView 的工厂——
                 // 工厂是应用启动时读一次的静态字段，同一进程里第二次审计拿到的
                 // 还是上一次那个外壳（实测这里踩过：桌面那轮量的是移动外壳）。
-                AuditShell(vm, mobile: false, [new Size(960, 760)], outDir, false, sheets, fatal);
+                AuditShell(vm, mobile: false, [new Size(960, 760), new Size(1440, 900)], outDir, false, sheets, fatal);
             }
 
             // 放在所有截图之后：这里会调用 OnNavChanged 改 EmptyMessage，
@@ -423,12 +422,58 @@ internal static class AndroidLayoutCheck
             Pump(state.NeedsWebView ? 40 : 6);
             Pump(3);
 
-            if (state.Name == "water")
+            if (state.Name is "electricity" or "water")
             {
-                var scroller = view.GetVisualDescendants()
-                    .OfType<ScrollViewer>()
-                    .FirstOrDefault(sv => sv.Content is StackPanel);
-                scroller?.ScrollToEnd();
+                var descendants = view.GetVisualDescendants().ToArray();
+                var scroller = descendants.OfType<ScrollViewer>()
+                    .FirstOrDefault(sv => sv.Name == "UtilityScrollViewer")
+                    ?? throw new InvalidOperationException("水电费页缺少统一滚动容器");
+                if (state.Name == "water")
+                {
+                    var configButton = descendants.OfType<Button>()
+                        .FirstOrDefault(button => button.Name == "ConfigViewButton");
+                    if (configButton?.IsVisible == true)
+                        configButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    else
+                        scroller.ScrollToEnd();
+                }
+                else
+                {
+                    scroller.Offset = new Vector(0, 0);
+                }
+                Pump(3);
+            }
+
+            if (state.Name == "myday" && view is MainView)
+            {
+                var descendants = view.GetVisualDescendants().ToArray();
+                var merged = descendants.OfType<ScrollViewer>()
+                    .FirstOrDefault(sv => sv.Name == "MobileMergedScrollViewer")
+                    ?? throw new InvalidOperationException("我的一天缺少移动端统一滚动容器");
+                var overview = descendants.OfType<Grid>()
+                    .FirstOrDefault(g => g.Name == "TodayOverviewPanel")
+                    ?? throw new InvalidOperationException("我的一天缺少今日课程与水电总览");
+                var todos = descendants.OfType<ItemsControl>()
+                    .FirstOrDefault(items => items.Name == "TodoItemsControl")
+                    ?? throw new InvalidOperationException("我的一天缺少待办列表");
+                if (merged.Content is not StackPanel content
+                    || !content.Children.Contains(overview)
+                    || !content.Children.Contains(todos))
+                {
+                    throw new InvalidOperationException("今日课程、水电总览与待办不在同一个滚动层级");
+                }
+                if (overview.GetVisualDescendants().OfType<ScrollViewer>()
+                    .Any(sv => sv.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled))
+                {
+                    throw new InvalidOperationException("移动端总览仍保留独立滚动区");
+                }
+                if (merged.Extent.Height <= merged.Viewport.Height)
+                    throw new InvalidOperationException("审计样本未形成可滚动的总览与待办内容");
+                merged.ScrollToEnd();
+                Pump(3);
+                if (merged.Offset.Y <= 0)
+                    throw new InvalidOperationException("统一滚动容器无法滑动到今日待办");
+                merged.Offset = new Vector(0, 0);
                 Pump(3);
             }
 
@@ -444,7 +489,7 @@ internal static class AndroidLayoutCheck
             using (var bitmap = new RenderTargetBitmap(pixel, new Vector(96, 96)))
             {
                 bitmap.Render(frame);
-                bitmap.Save(file);
+                bitmap.Save(file, PngBitmapEncoderOptions.Default);
             }
 
             return new Sheet((int)size.Width, (int)size.Height, state.Name, file, defects);
@@ -495,11 +540,24 @@ internal static class AndroidLayoutCheck
             new ElectricityRoom { RoomName = "榕园 3 栋 208", RoomVerify = "room-2", Odd = 36.8, Use = 89.4, Status = 1 },
         ];
         vm.Electricity.SelectedRoom = vm.Electricity.Rooms[0];
+        vm.Electricity.ApplyUsageSnapshotsForCheck(
+        [
+            new ElectricityUsageSnapshot
+            {
+                RoomVerify = "room-1",
+                RecordedAt = DateTimeOffset.Now.LocalDateTime.Date.AddDays(-17).AddHours(9),
+                Use = 16.41,
+            },
+            new ElectricityUsageSnapshot
+            {
+                RoomVerify = "room-1", RecordedAt = DateTimeOffset.Now.LocalDateTime.Date.AddHours(9), Use = 126.3,
+            },
+        ]);
         vm.Electricity.LastUpdated = new DateTimeOffset(2026, 11, 7, 10, 30, 0, TimeSpan.FromHours(8));
         vm.Water.ApplyBills(
         [
-            new WaterBill { Sequence = 105, RoomNumber = "313", WaterType = "冷水", StartDate = "2026/06/25", EndDate = "2026/09/29", Usage = 17, Fee = 46.75 },
-            new WaterBill { Sequence = 106, RoomNumber = "313", WaterType = "热水", StartDate = "2026/06/25", EndDate = "2026/09/29", Usage = 9, Fee = 214.20 },
+            new WaterBill { Sequence = 105, RoomNumber = "313", WaterType = "冷水", StartDate = DateTimeOffset.Now.AddDays(-7).ToString("yyyy/MM/dd"), EndDate = DateTimeOffset.Now.ToString("yyyy/MM/dd"), Usage = 17, Fee = 46.75 },
+            new WaterBill { Sequence = 106, RoomNumber = "313", WaterType = "热水", StartDate = DateTimeOffset.Now.AddDays(-7).ToString("yyyy/MM/dd"), EndDate = DateTimeOffset.Now.ToString("yyyy/MM/dd"), Usage = 9, Fee = 214.20 },
         ], vm.Electricity.LastUpdated);
         vm.Water.ApplyHistoryBills(
         [
@@ -561,11 +619,14 @@ internal static class AndroidLayoutCheck
         {
             new("list", "待办列表（有内容：长标题 / 逾期 / 进度徽标 / 已完成）",
                 _ => { }),
-            new("myday", "我的一天（今日课程双列列表 + 待办）",
+            new("myday", "我的一天（今日课程、水电总览与今日待办统一滚动）",
                 vm =>
                 {
                     vm.SelectedNav = vm.NavItems.Single(item => item.Key == "myday");
                     vm.OnNavChanged();
+                    vm.List.Replace(Enumerable.Range(0, 5).Select(i => Make(
+                        $"今日课程 {i + 1}", $"需要在今天完成的待办 {i + 1}",
+                        TodoStatus.NotStarted, 0, 0, DateTimeOffset.Now.AddHours(i + 1))).ToList());
                 }),
             new("list-empty", "待办列表（空状态文案）",
                 vm => vm.List.Replace([])),

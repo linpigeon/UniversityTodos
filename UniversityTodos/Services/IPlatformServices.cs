@@ -64,8 +64,33 @@ public interface IPlatformServices
     void OpenFolder(string path) { }
 
     /// <summary>
+    /// 用系统安装器打开已下载并校验的 APK。返回 null 表示已调起安装器，
+    /// 否则是给用户看的原因；文件路径由平台实现转换为可授权读取的 URI。
+    /// </summary>
+    string? InstallApk(string filePath) => "当前平台不支持 APK 安装";
+
+    /// <summary>
     /// 设置/取消开机自启。返回 null 表示成功，否则是给用户看的原因。
     /// <para>默认空实现：不支持该能力的平台不应被调用（调用方先看 <see cref="SupportsAutoLaunch"/>）。</para>
     /// </summary>
     string? SetAutoLaunch(bool enabled) => null;
+}
+
+/// <summary>
+/// 外部链接安全校验：仅允许 <c>http</c> / <c>https</c> 绝对地址进入系统浏览器或 Shell 执行，
+/// 防止来自外部接口的 <c>file://</c>、本地可执行文件路径或危险自定义协议被 <c>UseShellExecute</c> 拉起。
+/// </summary>
+public static class PlatformUrlValidator
+{
+    public static bool TryGetSafeWebUri(string? url, out System.Uri uri)
+    {
+        uri = null!;
+        if (string.IsNullOrWhiteSpace(url)) return false;
+        if (!System.Uri.TryCreate(url.Trim(), System.UriKind.Absolute, out var parsed)) return false;
+        if (!string.Equals(parsed.Scheme, System.Uri.UriSchemeHttp, System.StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(parsed.Scheme, System.Uri.UriSchemeHttps, System.StringComparison.OrdinalIgnoreCase))
+            return false;
+        uri = parsed;
+        return true;
+    }
 }

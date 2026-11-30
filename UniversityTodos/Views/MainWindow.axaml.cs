@@ -29,6 +29,9 @@ public partial class MainWindow : Window
     /// <summary>桌面小组件窗口。按需创建（用户从不开启就不必付出初始化成本）。</summary>
     private WidgetWindow? _widget;
 
+    /// <summary>应用内浏览器窗口（复用同一实例，避免连续打开作业时创建过多 WebView2）。</summary>
+    private InAppWebWindow? _inAppWebWindow;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -77,6 +80,7 @@ public partial class MainWindow : Window
         {
             _vm.Synced -= OnSynced;
             _vm.WidgetVisibilityRequested -= OnWidgetVisibilityRequested;
+            _vm.InAppWebRequested -= OnInAppWebRequested;
         }
 
         _vm = vm;
@@ -84,8 +88,24 @@ public partial class MainWindow : Window
 
         _vm.Synced += OnSynced;
         _vm.WidgetVisibilityRequested += OnWidgetVisibilityRequested;
+        _vm.InAppWebRequested += OnInAppWebRequested;
 
         SyncWidgetWithSetting();
+    }
+
+    private void OnInAppWebRequested(string url, string? title)
+    {
+        if (_vm is null) return;
+        if (_inAppWebWindow is null)
+        {
+            var win = new InAppWebWindow(_vm);
+            win.Closed += (_, _) =>
+            {
+                if (ReferenceEquals(_inAppWebWindow, win)) _inAppWebWindow = null;
+            };
+            _inAppWebWindow = win;
+        }
+        _inAppWebWindow.Open(url, title);
     }
 
     /// <summary>同步完成后刷新小组件内容（数据复用主界面缓存，不额外请求）。</summary>

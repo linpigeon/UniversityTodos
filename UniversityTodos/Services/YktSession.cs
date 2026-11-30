@@ -45,6 +45,142 @@ public sealed class YktSession
     }
 
     /// <summary>
+    /// 规范化 WebView / <see cref="Cookie.Expires"/> 的过期时间。
+    /// <para>
+    /// 解决两个导致「刚登录一重启就判过期」的隐患：
+    /// ① Chromium/WebView2 对 Session Cookie 常返回 <c>1970-01-01</c> / <c>1601-01-01</c>
+    /// 等哨兵值（不是 <see cref="DateTime.MinValue"/>），直接存下来会被 <see cref="IsExpired"/>
+    /// 立刻判为过期；这里把 2000 年以前的哨兵值一律归为 <c>null</c>（会话级，交给服务端判定）；
+    /// ② <see cref="DateTimeKind.Unspecified"/> 在 .NET Cookie 里通常是 UTC，直接调
+    /// <c>ToUniversalTime()</c> 会在 UTC+8 机器上把有效期白白减掉 8 小时。
+    /// </para>
+    /// </summary>
+    public static DateTimeOffset? TryNormalizeCookieExpiry(DateTime expires)
+    {
+        if (expires == DateTime.MinValue || expires.Year <= 2000) return null;
+        var utc = expires.Kind switch
+        {
+            DateTimeKind.Utc => expires,
+            DateTimeKind.Local => expires.ToUniversalTime(),
+            _ => DateTime.SpecifyKind(expires, DateTimeKind.Utc),
+        };
+        return new DateTimeOffset(utc, TimeSpan.Zero);
+    }
+
+    /// <summary>
+    /// 将服务端响应的 <c>Set-Cookie</c> 合并到当前会话（处理滑动续期、sessionid 轮换与 csrftoken 刷新）。
+    /// 仅当 <see cref="SessionId"/>、<see cref="CsrfToken"/> 变化，或新过期时间延后至少 5 分钟时返回新实例；
+    /// 否则返回 <c>null</c>，避免每次请求都反复写盘。
+    /// </summary>
+    public YktSession? ApplySetCookies(IEnumerable<string> setCookieHeaders, DateTimeOffset? now = null)
+    {
+        var currentTime = now ?? DateTimeOffset.UtcNow;
+        var nextSessionId = SessionId;
+        var nextCsrf = CsrfToken;
+        var nextLoginType = LoginType;
+        var nextExpires = ExpiresAt;
+        var changed = false;
+
+        foreach (var header in setCookieHeaders)
+        {
+            if (string.IsNullOrWhiteSpace(header)) continue;
+            var segments = header.Split(';');
+            var first = segments[0];
+            var eq = first.IndexOf('=');
+            if (eq <= 0) continue;
+
+            var name = first[..eq].Trim();
+            var value = first[(eq + 1)..].Trim().Trim('"');
+            if (!name.Equals("sessionid", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("csrftoken", StringComparison.OrdinalIgnoreCase)
+                && !name.Equals("login_type", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string? domain = null;
+            long? maxAge = null;
+            DateTimeOffset? parsedExpires = null;
+            for (var i = 1; i < segments.Length; i++)
+            {
+                var attr = segments[i].Trim();
+                if (attr.Length == 0) continue;
+                var aEq = attr.IndexOf('=');
+                if (aEq <= 0) continue;
+                var attrName = attr[..aEq].Trim();
+                var attrVal = attr[(aEq + 1)..].Trim().Trim('"');
+                if (attrName.Equals("Domain", StringComparison.OrdinalIgnoreCase))
+                    domain = attrVal;
+                else if (attrName.Equals("Max-Age", StringComparison.OrdinalIgnoreCase)
+                         && long.TryParse(attrVal, System.Globalization.NumberStyles.Integer,
+                             System.Globalization.CultureInfo.InvariantCulture, out var seconds))
+                    maxAge = seconds;
+                else if (attrName.Equals("Expires", StringComparison.OrdinalIgnoreCase)
+                         && DateTimeOffset.TryParse(attrVal, System.Globalization.CultureInfo.InvariantCulture,
+                             System.Globalization.DateTimeStyles.AssumeUniversal | System.Globalization.DateTimeStyles.AdjustToUniversal,
+                             out var dt))
+                    parsedExpires = dt;
+            }
+
+            if (domain is { Length: > 0 } && !MatchesYktHost(domain)) continue;
+
+            // Max-Age <= 0 或空值代表删除 Cookie，这里不把有效会话覆写成空。
+            if (string.IsNullOrWhiteSpace(value) || maxAge is <= 0) continue;
+
+            if (name.Equals("sessionid", StringComparison.OrdinalIgnoreCase))
+            {
+                var candidateExpires = maxAge is > 0
+                    ? currentTime.AddSeconds(maxAge.Value)
+                    : parsedExpires is { Year: > 2000 } validExp
+                        ? validExp
+                        : (DateTimeOffset?)null;
+
+                if (!string.Equals(value, nextSessionId, StringComparison.Ordinal))
+                {
+                    nextSessionId = value;
+                    if (candidateExpires is not null) nextExpires = candidateExpires;
+                    changed = true;
+                }
+                else if (candidateExpires is { } later
+                         && (nextExpires is null || later - nextExpires.Value >= TimeSpan.FromMinutes(5)))
+                {
+                    nextExpires = later;
+                    changed = true;
+                }
+            }
+            else if (name.Equals("csrftoken", StringComparison.OrdinalIgnoreCase)
+                     && !string.Equals(value, nextCsrf, StringComparison.Ordinal))
+            {
+                nextCsrf = value;
+                changed = true;
+            }
+            else if (name.Equals("login_type", StringComparison.OrdinalIgnoreCase)
+                     && !string.Equals(value, nextLoginType, StringComparison.Ordinal))
+            {
+                nextLoginType = value;
+                changed = true;
+            }
+        }
+
+        if (!changed) return null;
+
+        return new YktSession
+        {
+            SessionId = nextSessionId,
+            CsrfToken = nextCsrf,
+            LoginType = nextLoginType,
+            ExpiresAt = nextExpires,
+            UniversityId = UniversityId,
+            Term = Term,
+        };
+    }
+
+    internal static bool MatchesYktHost(string cookieDomain)
+    {
+        var d = cookieDomain.Trim().TrimStart('.');
+        return d.Equals("changjiang.yuketang.cn", StringComparison.OrdinalIgnoreCase)
+            || d.Equals("yuketang.cn", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
     /// 从浏览器 F12 里复制的一整条 cookie 字符串中解析出所需字段。
     /// 兼容 "a=1; b=2" 与 "a=1;\nb=2" 两种粘贴形态。
     /// </summary>
@@ -96,6 +232,16 @@ public sealed class SessionFile
     public DateTimeOffset? ExpiresAt { get; set; }
     public int UniversityId { get; set; } = AppSettings.Current.UniversityId;
     public int Term { get; set; } = AppSettings.Current.Term;
+
+    /// <summary>以下字段仅用于诊断，不参与认证，也不记录任何 Cookie 内容。</summary>
+    public DateTimeOffset? SavedAt { get; set; }
+    public DateTimeOffset? LastValidatedAt { get; set; }
+    public DateTimeOffset? LastAuthFailureAt { get; set; }
+    public int? LastAuthFailureCode { get; set; }
+
+    [JsonIgnore]
+    public bool HasUnrecoveredAuthFailure => LastAuthFailureAt is { } failed
+        && (LastValidatedAt is null || failed > LastValidatedAt);
 
     // ---- 用户资料缓存 ----
     // 仅用于下次启动时立刻显示姓名/头像，不参与认证；每次同步成功后会刷新。

@@ -368,35 +368,52 @@ public sealed class YktLoginService
         var cookies = await manager.GetCookiesAsync().ConfigureAwait(true);
         if (cookies is null) return null;
 
-        string? sessionId = null, csrf = null, loginType = null;
-        DateTimeOffset? expires = null;
+        return SelectSessionFromCookies(cookies.Cast<Cookie>(), universityId, term);
+    }
 
-        foreach (Cookie c in cookies)
+    /// <summary>
+    /// 从一组 Cookie 中精准挑选适用于 <c>changjiang.yuketang.cn</c> 的雨课堂会话。
+    /// <para>
+    /// 优先级：精确主机 <c>changjiang.yuketang.cn</c> &gt; 根域 <c>.yuketang.cn</c>；
+    /// 拒绝 <c>pro.yuketang.cn</c> / <c>www.yuketang.cn</c> 等其它子域，避免被旧子域 Cookie 覆盖。
+    /// 同优先级存在多条时，优先取过期时间更晚的一条。
+    /// </para>
+    /// </summary>
+    internal static YktSession? SelectSessionFromCookies(
+        IEnumerable<Cookie> cookies, int universityId = 0, int term = 0)
+    {
+        if (universityId == 0) universityId = AppSettings.Current.UniversityId;
+        if (term == 0) term = AppSettings.Current.Term;
+
+        static int DomainPriority(string? domain)
         {
-            if (!c.Domain.EndsWith("yuketang.cn", StringComparison.OrdinalIgnoreCase)) continue;
-            switch (c.Name)
-            {
-                case "sessionid":
-                    sessionId = c.Value;
-                    if (c.Expires != DateTime.MinValue)
-                        expires = new DateTimeOffset(c.Expires.ToUniversalTime());
-                    break;
-                case "csrftoken":
-                    csrf = c.Value;
-                    break;
-                case "login_type":
-                    loginType = c.Value;
-                    break;
-            }
+            var d = (domain ?? string.Empty).Trim().TrimStart('.');
+            if (d.Equals("changjiang.yuketang.cn", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (d.Equals("yuketang.cn", StringComparison.OrdinalIgnoreCase)) return 1;
+            return 0;
         }
 
-        if (string.IsNullOrWhiteSpace(sessionId)) return null;
+        static Cookie? PickBest(IEnumerable<Cookie> list, string name) =>
+            list.Where(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
+                            && !string.IsNullOrWhiteSpace(c.Value)
+                            && DomainPriority(c.Domain) > 0)
+                .OrderByDescending(c => DomainPriority(c.Domain))
+                .ThenByDescending(c => YktSession.TryNormalizeCookieExpiry(c.Expires) ?? DateTimeOffset.MaxValue)
+                .FirstOrDefault();
+
+        var all = cookies.ToList();
+        var sid = PickBest(all, "sessionid");
+        if (sid is null) return null;
+
+        var csrf = PickBest(all, "csrftoken");
+        var loginType = PickBest(all, "login_type");
+        var expires = YktSession.TryNormalizeCookieExpiry(sid.Expires);
 
         return new YktSession
         {
-            SessionId = sessionId,
-            CsrfToken = csrf,
-            LoginType = loginType,
+            SessionId = sid.Value,
+            CsrfToken = csrf?.Value,
+            LoginType = loginType?.Value,
             ExpiresAt = expires,
             UniversityId = universityId,
             Term = term,

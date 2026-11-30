@@ -74,7 +74,7 @@ public static class PigaiDirectLoginService
             await new PigaiSessionStore().SaveAsync(session, ct).ConfigureAwait(false);
             return DirectLoginResult.Ok("静默登录成功，已保存会话");
         }
-        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        catch (Exception ex) when (ex is HttpRequestException || (ex is TaskCanceledException && !ct.IsCancellationRequested))
         {
             return DirectLoginResult.Error($"静默登录网络请求失败：{ex.Message}，可改用网页登录");
         }

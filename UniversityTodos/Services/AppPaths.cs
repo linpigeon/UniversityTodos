@@ -136,3 +136,36 @@ public static class AppPaths
         }
     }
 }
+
+/// <summary>
+/// 启动与未处理异常日志（<c>startup.log</c>），带 256 KB 轮转上限（滚动为 <c>startup.log.old</c>），
+/// 防止长期运行或异常循环导致日志文件无限膨胀。
+/// </summary>
+public static class StartupLog
+{
+    public const string FileName = "startup.log";
+    public const long DefaultMaxBytes = 256 * 1024;
+    private static readonly object Gate = new();
+
+    public static string LogPath => Path.Combine(AppPaths.DataDirectory, FileName);
+
+    public static void Write(string message, string? directory = null, long maxBytes = DefaultMaxBytes)
+    {
+        try
+        {
+            var dir = directory ?? AppPaths.DataDirectory;
+            var path = Path.Combine(dir, FileName);
+            lock (Gate)
+            {
+                Directory.CreateDirectory(dir);
+                if (File.Exists(path) && new FileInfo(path).Length >= maxBytes)
+                    File.Move(path, path + ".old", overwrite: true);
+                File.AppendAllText(path, message + Environment.NewLine, System.Text.Encoding.UTF8);
+            }
+        }
+        catch (Exception)
+        {
+            // 日志通道绝不能反过来抛出异常破坏主流程。
+        }
+    }
+}

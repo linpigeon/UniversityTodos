@@ -45,78 +45,17 @@ public sealed class ChaoxingSessionStore
 
     public async Task<ChaoxingSessionFile?> LoadAsync(CancellationToken ct = default)
     {
-        if (!File.Exists(_path)) return null;
-        try
-        {
-            var text = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
-            ChaoxingSessionFile? file;
-            using (var doc = JsonDocument.Parse(text))
-            {
-                var root = doc.RootElement;
-                if (root.ValueKind == JsonValueKind.Object
-                    && root.TryGetProperty("protected", out var flag)
-                    && flag.ValueKind == JsonValueKind.True)
-                {
-                    if (!OperatingSystem.IsWindows()) return null;
-                    var b64 = root.TryGetProperty("data", out var d) ? d.GetString() : null;
-                    if (string.IsNullOrEmpty(b64)) return null;
-                    var plain = Dpapi.Unprotect(Convert.FromBase64String(b64));
-                    file = JsonSerializer.Deserialize(
-                        Encoding.UTF8.GetString(plain), AppJsonContext.Default.ChaoxingSessionFile);
-                }
-                else
-                {
-                    file = JsonSerializer.Deserialize(text, AppJsonContext.Default.ChaoxingSessionFile);
-                }
-            }
-
-            return file is { HasValue: true } ? file : null;
-        }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
-                                       or FormatException or Win32Exception or ExternalException)
-        {
-            return null;
-        }
+        var file = await ProtectedJsonStore.LoadAsync(
+            _path, AppJsonContext.Default.ChaoxingSessionFile, allowPlaintext: true, ct: ct).ConfigureAwait(false);
+        return file is { HasValue: true } ? file : null;
     }
 
     public async Task SaveAsync(ChaoxingSessionFile file, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(_dir);
-        var payload = JsonSerializer.Serialize(file, AppJsonContext.Default.ChaoxingSessionFile);
-
-        string text;
-        if (OperatingSystem.IsWindows())
-        {
-            try
-            {
-                var blob = Dpapi.Protect(Encoding.UTF8.GetBytes(payload));
-                text = JsonSerializer.Serialize(
-                    new SessionStore.ProtectedEnvelope { Data = Convert.ToBase64String(blob) },
-                    AppJsonContext.Default.ProtectedEnvelope);
-            }
-            catch (Exception ex) when (ex is Win32Exception or ExternalException)
-            {
-                text = payload;
-            }
-        }
-        else
-        {
-            text = payload;
-        }
-
-        await File.WriteAllTextAsync(_path, text, ct).ConfigureAwait(false);
+        await ProtectedJsonStore.SaveAsync(
+            _path, file, AppJsonContext.Default.ChaoxingSessionFile, allowPlaintextFallback: true, ct: ct).ConfigureAwait(false);
     }
 
-    public Task ClearAsync(CancellationToken ct = default)
-    {
-        try
-        {
-            if (File.Exists(_path)) File.Delete(_path);
-        }
-        catch (IOException)
-        {
-            // 删除失败不影响本次运行。
-        }
-        return Task.CompletedTask;
-    }
+    public Task ClearAsync(CancellationToken ct = default) =>
+        ProtectedJsonStore.ClearAsync(_path, swallowIoError: true, ct: ct);
 }

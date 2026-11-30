@@ -1,8 +1,11 @@
 using System;
+using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using UniversityTodos.ViewModels;
 
@@ -11,14 +14,65 @@ namespace UniversityTodos.Views;
 /// <summary>待办列表（桌面中栏与移动端全屏列表共用）的交互。</summary>
 public partial class TodoListView : UserControl
 {
+    private readonly StackPanel? _overviewDesktopParent;
+    private readonly int _overviewDesktopIndex;
+
     public TodoListView()
     {
         InitializeComponent();
+        _overviewDesktopParent = TodayOverviewPanel.Parent as StackPanel;
+        _overviewDesktopIndex = _overviewDesktopParent?.Children.IndexOf(TodayOverviewPanel) ?? -1;
+        UpdateScrollLayout();
         SizeChanged += (_, _) => UpdateTodayClassesHeight();
+    }
+
+    private void UpdateScrollLayout()
+    {
+        if (_overviewDesktopParent is null || _overviewDesktopIndex < 0) return;
+
+        if (DrawerMode)
+        {
+            _overviewDesktopParent.Children.Remove(TodayOverviewPanel);
+            TodoListScrollViewer.Content = null;
+            if (!MobileMergedContent.Children.Contains(TodayOverviewPanel))
+                MobileMergedContent.Children.Add(TodayOverviewPanel);
+            if (!MobileMergedContent.Children.Contains(TodoItemsControl))
+                MobileMergedContent.Children.Add(TodoItemsControl);
+        }
+        else
+        {
+            MobileMergedContent.Children.Remove(TodayOverviewPanel);
+            MobileMergedContent.Children.Remove(TodoItemsControl);
+            if (!ReferenceEquals(TodayOverviewPanel.Parent, _overviewDesktopParent))
+            {
+                _overviewDesktopParent.Children.Insert(
+                    Math.Min(_overviewDesktopIndex, _overviewDesktopParent.Children.Count), TodayOverviewPanel);
+            }
+            if (!ReferenceEquals(TodoListScrollViewer.Content, TodoItemsControl))
+                TodoListScrollViewer.Content = TodoItemsControl;
+        }
+
+        MobileMergedScrollViewer.IsVisible = DrawerMode;
+        TodoListScrollViewer.IsVisible = !DrawerMode;
+        UpdateTodayClassesHeight();
     }
 
     private void UpdateTodayClassesHeight()
     {
+        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(16, 0, 16, 8) : new Thickness(0);
+        foreach (var scroller in TodayOverviewPanel.GetLogicalDescendants().OfType<ScrollViewer>())
+        {
+            scroller.VerticalScrollBarVisibility = DrawerMode
+                ? ScrollBarVisibility.Disabled
+                : ScrollBarVisibility.Auto;
+        }
+
+        if (DrawerMode)
+        {
+            TodayOverviewPanel.MaxHeight = double.PositiveInfinity;
+            return;
+        }
+
         var maxHeight = Bounds.Height / 4;
         if (maxHeight > 0 && Math.Abs(TodayOverviewPanel.MaxHeight - maxHeight) > 0.5)
             TodayOverviewPanel.MaxHeight = maxHeight;
@@ -35,6 +89,12 @@ public partial class TodoListView : UserControl
     {
         get => GetValue(DrawerModeProperty);
         set => SetValue(DrawerModeProperty, value);
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == DrawerModeProperty) UpdateScrollLayout();
     }
 
     public event EventHandler? AddTodoRequested;

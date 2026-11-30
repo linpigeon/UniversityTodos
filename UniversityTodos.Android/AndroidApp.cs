@@ -24,7 +24,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         App.MobileShellFactory = () => new UniversityTodos.Views.MobileShellView();
         // Material 主题：只在 Android 头挂上，桌面端该钩子保持 null（仍用 Fluent）。
         App.MobileThemeHook = UniversityTodos.Views.MobileMaterialTheme.Apply;
-        // 平台服务：浏览器打开 + 雨课堂 App 跳转。
+        // 平台服务：浏览器、雨课堂 App 跳转与 APK 系统安装器。
         ViewModels.MainViewModel.PlatformServices = new AndroidPlatformServices();
         // 系统通知：Android 原生通知通道；权限由 MainActivity 在 Android 13+ 请求。
         ViewModels.MainViewModel.Notifier = new AndroidNotifier();

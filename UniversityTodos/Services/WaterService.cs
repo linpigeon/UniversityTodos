@@ -17,8 +17,8 @@ public static class WaterService
 
     private static string BuildLatestPageScript(string? account, string? password)
     {
-        var accountJson = JsonSerializer.Serialize(account ?? string.Empty);
-        var passwordJson = JsonSerializer.Serialize(password ?? string.Empty);
+        var accountJson = JsonSerializer.Serialize(account ?? string.Empty, AppJsonContext.Default.String);
+        var passwordJson = JsonSerializer.Serialize(password ?? string.Empty, AppJsonContext.Default.String);
         return $$"""
             (()=>{
               if(location.host==='sos.zcst.edu.cn' && {{accountJson}}.length>0 && !window.__utWaterCredentialSubmitted){
@@ -94,6 +94,8 @@ public static class WaterService
             }
         }
 
+        var pendingAccount = account;
+        var pendingPassword = password;
         var loginHintShown = false;
         var firstPoll = true;
         var pollInterval = TimeSpan.FromMilliseconds(250);
@@ -106,7 +108,7 @@ public static class WaterService
             string? state;
             try
             {
-                state = await webView.InvokeScript(BuildLatestPageScript(account, password)).ConfigureAwait(true);
+                state = await webView.InvokeScript(BuildLatestPageScript(pendingAccount, pendingPassword)).ConfigureAwait(true);
             }
             catch (Exception)
             {
@@ -114,6 +116,14 @@ public static class WaterService
             }
 
             var normalized = state?.Trim().Trim('"');
+            if (normalized == "credentials")
+            {
+                // 凭据已提交后立即清空，后续轮询不再把明文密码反复拼进 JS 跨进程传递。
+                pendingAccount = null;
+                pendingPassword = null;
+                progress?.Report("正在提交统一身份认证…");
+                continue;
+            }
             if (string.IsNullOrEmpty(normalized))
             {
                 if (!loginHintShown)
@@ -245,7 +255,10 @@ public static class WaterService
         if (string.IsNullOrWhiteSpace(scriptResult)) return [];
         var json = scriptResult;
         if (json.StartsWith('"'))
-            json = JsonDocument.Parse(json).RootElement.GetString() ?? string.Empty;
+        {
+            using var unwrapDoc = JsonDocument.Parse(json);
+            json = unwrapDoc.RootElement.GetString() ?? string.Empty;
+        }
         if (string.IsNullOrWhiteSpace(json)) return [];
 
         using var doc = JsonDocument.Parse(json);

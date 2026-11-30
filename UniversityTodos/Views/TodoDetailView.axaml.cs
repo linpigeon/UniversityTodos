@@ -12,6 +12,9 @@ public partial class TodoDetailView : UserControl
     public TodoDetailView()
     {
         InitializeComponent();
+        var isDesktop = !OperatingSystem.IsAndroid();
+        ExternalOpenButton.IsVisible = isDesktop;
+        ExternalCourseOpenButton.IsVisible = isDesktop;
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
@@ -102,6 +105,14 @@ public partial class TodoDetailView : UserControl
         if (item is not null) vm.OpenSource(item);
     }
 
+    private void OnOpenSourceExternalClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+
+        var item = (sender as Control)?.DataContext as TodoItemViewModel ?? vm.SelectedItem;
+        if (item is not null) vm.OpenSourceExternal(item);
+    }
+
     private void OnOpenChaoxingCourseClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
@@ -109,5 +120,14 @@ public partial class TodoDetailView : UserControl
         var course = (sender as Control)?.DataContext as ChaoxingCourseViewModel
                      ?? vm.List.SelectedCourse;
         if (course is not null) vm.OpenChaoxingCourse(course);
+    }
+
+    private void OnOpenChaoxingCourseExternalClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+
+        var course = (sender as Control)?.DataContext as ChaoxingCourseViewModel
+                     ?? vm.List.SelectedCourse;
+        if (course is not null) vm.OpenChaoxingCourseExternal(course);
     }
 }
