@@ -56,17 +56,15 @@
     <!-- 顶部：标题 + 周次切换 + 操作 -->
     <!-- 手机竖屏放不下这一整行（1440px 宽 @3x = 480dip），所以按钮区可横向滚动：
          宁可让用户滑一下，也不能让「导入课表」被挤出屏幕外点不到。 -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="26,20,26,0"
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="24,18,24,0"
           IsVisible="{Binding !Timetable.CompactMode}">
       <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Text="课表" FontSize="20" FontWeight="SemiBold"
+          <TextBlock Text="课程表" FontSize="22" FontWeight="SemiBold"
                      Foreground="{DynamicResource TodoTextPrimary}" />
           <Border IsVisible="{Binding Timetable.IsCurrentWeekDisplayed}"
-                  Background="{DynamicResource TodoAccentSoft}" CornerRadius="3"
-                  Padding="6,1" VerticalAlignment="Center">
-            <TextBlock Text="本周" FontSize="10"
-                       Foreground="{DynamicResource TodoAccent}" />
+                  Classes="badge progress" VerticalAlignment="Center">
+            <TextBlock Text="本周" />
           </Border>
         </StackPanel>
         <TextBlock Text="{Binding Timetable.WeekLabel}" FontSize="12"
@@ -167,26 +165,26 @@
     <StackPanel Grid.Row="1" Classes="timetable-hints" Spacing="6"
                 IsVisible="{Binding !Timetable.CompactMode}">
       <Border IsVisible="{Binding Timetable.HasNextClass}"
-              Background="{DynamicResource TodoSurface}"
-              BorderBrush="{DynamicResource TodoAccent}"
-              BorderThickness="1" CornerRadius="4" Padding="10,7">
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Classes="icon" Text="&#xF017;" FontSize="12" VerticalAlignment="Center"
+              Classes="detail-card" Padding="12,8"
+              BorderBrush="{DynamicResource TodoAccent}">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <TextBlock Grid.Column="0" Classes="icon" Text="&#xF017;" FontSize="12" VerticalAlignment="Center"
                      Foreground="{DynamicResource TodoAccent}" />
-          <TextBlock Text="{Binding Timetable.NextClassText}" FontSize="12" TextWrapping="Wrap"
+          <TextBlock Grid.Column="1" Text="{Binding Timetable.NextClassText}" FontSize="12" TextWrapping="Wrap"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+        </Grid>
       </Border>
-      <Border IsVisible="{Binding Timetable.ShowTermHint}"
-              Background="{DynamicResource TodoAccentSoft}"
-              CornerRadius="4" Padding="10,8">
-        <TextBlock FontSize="12" TextWrapping="Wrap"
-                   Foreground="{DynamicResource TodoTextPrimary}"
-                   Text="未设置「学期第一周」：日期按「本周为第 1 周」估算，仅供预览。到 设置 → 通用 的「学期」里填写学期第一周周一后，日期与周次才会准确。" />
+      <Border IsVisible="{Binding Timetable.ShowTermHint}" Classes="infobar">
+        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+          <TextBlock Grid.Column="0" Classes="icon" Text="&#xF05A;" FontSize="12" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TodoWarningBorder}" />
+          <TextBlock Grid.Column="1" FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TodoTextPrimary}"
+                     Text="未设置「学期第一周」：日期按「本周为第 1 周」估算，仅供预览。到 设置 → 通用 的「学期」里填写学期第一周周一后，日期与周次才会准确。" />
+        </Grid>
       </Border>
       <Border IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
-              Background="{DynamicResource TodoAccentSoft}"
-              CornerRadius="4" Padding="10,8">
+              Classes="detail-card" Padding="12,8">
         <TextBlock Text="{Binding TimetableStatus}" FontSize="12" TextWrapping="Wrap"
                    Foreground="{DynamicResource TodoTextPrimary}" />
       </Border>

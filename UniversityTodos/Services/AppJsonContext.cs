@@ -55,6 +55,8 @@ namespace UniversityTodos.Services;
 [JsonSerializable(typeof(CredentialFile))]
 [JsonSerializable(typeof(LocalState))]
 [JsonSerializable(typeof(AppSettings))]
+[JsonSerializable(typeof(OverviewCardConfig))]
+[JsonSerializable(typeof(List<OverviewCardConfig>))]
 [JsonSerializable(typeof(TodoCacheFile))]
 [JsonSerializable(typeof(ManualTodoFile))]
 [JsonSerializable(typeof(ReminderState))]

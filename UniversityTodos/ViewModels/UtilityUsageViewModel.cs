@@ -1,11 +1,19 @@
 using System;
 using System.Collections.ObjectModel;
 using System.Linq;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace UniversityTodos.ViewModels;
 
-public sealed class UtilityUsageViewModel : ViewModelBase
+/// <summary>
+/// 宿舍水电用量统计：同时提供「近 7 天（日用量）」与「近 6 个月（月用量）」垂直柱状图数据。
+/// </summary>
+public sealed partial class UtilityUsageViewModel : ViewModelBase
 {
+    private const double MaxBarHeight = 112;
+    private const double MinPositiveBarHeight = 10;
+    private const double EmptyBarHeight = 4;
+
     private readonly ElectricityViewModel _electricity;
     private readonly WaterViewModel _water;
 
@@ -18,24 +26,120 @@ public sealed class UtilityUsageViewModel : ViewModelBase
         Rebuild();
     }
 
+    /// <summary>近 7 天日用量数据点（兼容历史测试与日柱状图）。</summary>
     public ObservableCollection<UtilityWeeklyUsagePoint> WeeklyPoints { get; } = [];
+
+    /// <summary>近 6 个月月用量数据点（月柱状图）。</summary>
+    public ObservableCollection<UtilityWeeklyUsagePoint> MonthlyPoints { get; } = [];
+
+    /// <summary>0 = 按天用量（近 7 天），1 = 按月用量（近 6 个月）。</summary>
+    [ObservableProperty]
+    private int _periodModeIndex;
+
+    public bool IsDailyMode => PeriodModeIndex == 0;
+    public bool IsMonthlyMode => PeriodModeIndex == 1;
+
+    [ObservableProperty]
+    private string _electricityDailySummary = "暂无数据";
+
+    [ObservableProperty]
+    private string _waterDailySummary = "暂无数据";
+
+    [ObservableProperty]
+    private string _electricityMonthlySummary = "暂无数据";
+
+    [ObservableProperty]
+    private string _waterMonthlySummary = "暂无数据";
+
+    public string CurrentElectricitySummary => IsDailyMode ? ElectricityDailySummary : ElectricityMonthlySummary;
+    public string CurrentWaterSummary => IsDailyMode ? WaterDailySummary : WaterMonthlySummary;
+    public string PeriodSubtitle => IsDailyMode
+        ? "近 7 天日均估算（电量按查询读数差均摊，水量按账期覆盖天数均摊）"
+        : "近 6 个月累计估算（按每月覆盖日用量汇总，可开启往期水费补充历史月份）";
+
+    partial void OnPeriodModeIndexChanged(int value)
+    {
+        OnPropertyChanged(nameof(IsDailyMode));
+        OnPropertyChanged(nameof(IsMonthlyMode));
+        OnPropertyChanged(nameof(CurrentElectricitySummary));
+        OnPropertyChanged(nameof(CurrentWaterSummary));
+        OnPropertyChanged(nameof(PeriodSubtitle));
+    }
+
+    public void SetDailyMode() => PeriodModeIndex = 0;
+    public void SetMonthlyMode() => PeriodModeIndex = 1;
 
     private void Rebuild()
     {
         var today = DateTimeOffset.Now.LocalDateTime.Date;
-        var values = Enumerable.Range(0, 7)
+
+        // ---- 1. 近 7 天日用量 ----
+        var dailyValues = Enumerable.Range(0, 7)
             .Select(offset => today.AddDays(offset - 6))
-            .Select(date => (Date: date, Electricity: _electricity.GetDailyUsage(date), Water: _water.GetDailyUsage(date)))
+            .Select(date => (
+                Label: date.ToString("MM-dd"),
+                FullLabel: date.ToString("yyyy-MM-dd"),
+                Electricity: _electricity.GetDailyUsage(date),
+                Water: _water.GetDailyUsage(date)))
             .ToList();
-        var electricityMax = values.Select(v => v.Electricity ?? 0).DefaultIfEmpty(0).Max();
-        var waterMax = values.Select(v => v.Water ?? 0).DefaultIfEmpty(0).Max();
+
+        var dailyElecMax = dailyValues.Select(v => v.Electricity ?? 0).DefaultIfEmpty(0).Max();
+        var dailyWaterMax = dailyValues.Select(v => v.Water ?? 0).DefaultIfEmpty(0).Max();
 
         WeeklyPoints.Clear();
-        foreach (var value in values)
+        foreach (var v in dailyValues)
         {
             WeeklyPoints.Add(new UtilityWeeklyUsagePoint(
-                value.Date, value.Electricity, value.Water, electricityMax, waterMax));
+                v.Label, v.FullLabel, v.Electricity, v.Water, dailyElecMax, dailyWaterMax, isMonthly: false));
         }
+
+        var dailyElecList = dailyValues.Where(v => v.Electricity.HasValue).Select(v => v.Electricity!.Value).ToList();
+        var dailyWaterList = dailyValues.Where(v => v.Water.HasValue).Select(v => v.Water!.Value).ToList();
+        ElectricityDailySummary = dailyElecList.Count > 0
+            ? $"7 日合计 {dailyElecList.Sum():0.##} 度 · 日均 {dailyElecList.Average():0.##} 度"
+            : "暂无足够读数差值";
+        WaterDailySummary = dailyWaterList.Count > 0
+            ? $"7 日合计 {dailyWaterList.Sum():0.##} m³ · 日均 {dailyWaterList.Average():0.##} m³"
+            : "近 7 日暂无水费账单覆盖";
+
+        // ---- 2. 近 6 个月月用量 ----
+        var thisMonth = new DateTime(today.Year, today.Month, 1);
+        var monthlyValues = Enumerable.Range(0, 6)
+            .Select(offset => thisMonth.AddMonths(offset - 5))
+            .Select(monthStart => (
+                Label: $"{monthStart.Month}月",
+                FullLabel: monthStart.ToString("yyyy年MM月"),
+                Electricity: _electricity.GetMonthlyUsage(monthStart.Year, monthStart.Month, today),
+                Water: _water.GetMonthlyUsage(monthStart.Year, monthStart.Month, today)))
+            .ToList();
+
+        var monthlyElecMax = monthlyValues.Select(v => v.Electricity ?? 0).DefaultIfEmpty(0).Max();
+        var monthlyWaterMax = monthlyValues.Select(v => v.Water ?? 0).DefaultIfEmpty(0).Max();
+
+        MonthlyPoints.Clear();
+        foreach (var v in monthlyValues)
+        {
+            MonthlyPoints.Add(new UtilityWeeklyUsagePoint(
+                v.Label, v.FullLabel, v.Electricity, v.Water, monthlyElecMax, monthlyWaterMax, isMonthly: true));
+        }
+
+        var monthlyElecList = monthlyValues.Where(v => v.Electricity.HasValue).Select(v => v.Electricity!.Value).ToList();
+        var monthlyWaterList = monthlyValues.Where(v => v.Water.HasValue).Select(v => v.Water!.Value).ToList();
+        ElectricityMonthlySummary = monthlyElecList.Count > 0
+            ? $"近 6 月合计 {monthlyElecList.Sum():0.##} 度 · 峰值 {monthlyElecMax:0.##} 度"
+            : "暂无月度电量记录";
+        WaterMonthlySummary = monthlyWaterList.Count > 0
+            ? $"近 6 月合计 {monthlyWaterList.Sum():0.##} m³ · 峰值 {monthlyWaterMax:0.##} m³"
+            : "暂无月度水费账单记录";
+
+        OnPropertyChanged(nameof(CurrentElectricitySummary));
+        OnPropertyChanged(nameof(CurrentWaterSummary));
+    }
+
+    internal static double ComputeBarHeight(double? value, double max)
+    {
+        if (value is not { } v || v <= 0 || max <= 0) return EmptyBarHeight;
+        return Math.Clamp(v / max * MaxBarHeight, MinPositiveBarHeight, MaxBarHeight);
     }
 }
 
@@ -43,21 +147,53 @@ public sealed class UtilityWeeklyUsagePoint
 {
     public UtilityWeeklyUsagePoint(
         DateTime date, double? electricity, double? water, double electricityMax, double waterMax)
+        : this(date.ToString("MM-dd"), date.ToString("yyyy-MM-dd"), electricity, water, electricityMax, waterMax, isMonthly: false)
     {
-        DayLabel = date.ToString("MM-dd");
+    }
+
+    public UtilityWeeklyUsagePoint(
+        string label,
+        string fullLabel,
+        double? electricity,
+        double? water,
+        double electricityMax,
+        double waterMax,
+        bool isMonthly)
+    {
+        DayLabel = label;
+        FullLabel = fullLabel;
         Electricity = electricity;
         Water = water;
         ElectricityPercent = electricity is { } e && electricityMax > 0 ? e / electricityMax * 100 : 0;
         WaterPercent = water is { } w && waterMax > 0 ? w / waterMax * 100 : 0;
+        ElectricityBarHeight = UtilityUsageViewModel.ComputeBarHeight(electricity, electricityMax);
+        WaterBarHeight = UtilityUsageViewModel.ComputeBarHeight(water, waterMax);
+        HasElectricity = electricity is > 0;
+        HasWater = water is > 0;
+        IsElectricityPeak = electricity is { } ev && ev > 0 && electricityMax > 0 && Math.Abs(ev - electricityMax) < 0.0001;
+        IsWaterPeak = water is { } wv && wv > 0 && waterMax > 0 && Math.Abs(wv - waterMax) < 0.0001;
+        IsMonthly = isMonthly;
     }
 
     public string DayLabel { get; }
+    public string FullLabel { get; }
+    public bool IsMonthly { get; }
     public double? Electricity { get; }
     public double? Water { get; }
     public double ElectricityPercent { get; }
     public double WaterPercent { get; }
-    public string ElectricityText => Electricity is { } value ? value.ToString("0.##") : "—";
-    public string WaterText => Water is { } value ? value.ToString("0.##") : "—";
-    public string ElectricityTip => Electricity is { } value ? $"电 {value:0.##} 度" : "暂无可计算的电量差值";
-    public string WaterTip => Water is { } value ? $"水 {value:0.##} m³（账期日均估算）" : "当天没有账单覆盖";
+    public double ElectricityBarHeight { get; }
+    public double WaterBarHeight { get; }
+    public bool HasElectricity { get; }
+    public bool HasWater { get; }
+    public bool IsElectricityPeak { get; }
+    public bool IsWaterPeak { get; }
+    public string ElectricityText => Electricity is { } value ? (value >= 100 ? value.ToString("0.#") : value.ToString("0.##")) : "—";
+    public string WaterText => Water is { } value ? (value >= 100 ? value.ToString("0.#") : value.ToString("0.##")) : "—";
+    public string ElectricityTip => Electricity is { } value
+        ? $"{FullLabel} · 用电 {value:0.##} 度"
+        : $"{FullLabel} · 暂无可计算的电量差值";
+    public string WaterTip => Water is { } value
+        ? $"{FullLabel} · 用水 {value:0.##} m³（{(IsMonthly ? "月累计估算" : "账期日均估算")}）"
+        : $"{FullLabel} · 暂无水费账单覆盖";
 }

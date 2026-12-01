@@ -7,7 +7,12 @@ using UniversityTodos.Models;
 namespace UniversityTodos.ViewModels;
 
 /// <summary>左侧导航项。</summary>
-public sealed partial class NavItem(string key, string label, string glyph, string description) : ViewModelBase
+public sealed partial class NavItem(
+    string key,
+    string label,
+    string glyph,
+    string description,
+    string groupHeader = "") : ViewModelBase
 {
     public string Key { get; } = key;
     public string Label { get; } = label;
@@ -15,6 +20,10 @@ public sealed partial class NavItem(string key, string label, string glyph, stri
     /// <summary>Segoe Fluent Icons / Segoe MDL2 Assets 字形。</summary>
     public string Glyph { get; } = glyph;
     public string Description { get; } = description;
+
+    /// <summary>分组小标题（仅每组第一项非空，用于在侧边栏呈现 Fluent 2 分组间距）。</summary>
+    public string GroupHeader { get; } = groupHeader;
+    public bool HasGroupHeader => !string.IsNullOrEmpty(GroupHeader);
 
     /// <summary>是否是当前选中的导航项（由 MainViewModel 维护）。</summary>
     [ObservableProperty]
@@ -271,7 +280,7 @@ public sealed partial class TodoListViewModel : ViewModelBase
         },
         TodoGroupMode.Course => item.IsManual
             ? "自建待办"
-            : (string.IsNullOrWhiteSpace(item.DisplaySubject) ? "未分类课程" : item.DisplaySubject),
+            : (string.IsNullOrWhiteSpace(item.SimplifiedSubject) ? "未分类科目" : item.SimplifiedSubject),
         _ => string.Empty,
     };
 

@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using UniversityTodos.Models;
 
 namespace UniversityTodos.Services;
 
@@ -50,10 +52,19 @@ public sealed class AppSettings
     public bool OpenLinksInApp { get; set; } = true;
 
     /// <summary>桌面三栏：侧边栏宽度（DIP，GridSplitter 拖动后记忆）。</summary>
-    public double SidebarWidth { get; set; } = 252;
+    public double SidebarWidth { get; set; } = 240;
 
-    /// <summary>桌面三栏：待办列表栏宽度（DIP）。详情栏吃剩余空间，无需记忆。</summary>
+    /// <summary>桌面三栏：待办列表栏宽度（DIP）。详情栏按需展开时参考该宽度或自身宽度。</summary>
     public double ListWidth { get; set; } = 400;
+
+    /// <summary>桌面右侧按需详情面板的宽度（DIP，拖动后记忆）。</summary>
+    public double DetailWidth { get; set; } = 360;
+
+    /// <summary>
+    /// 「我的一天」顶部可自定义 Bento 卡片列表。
+    /// <c>null</c> 表示尚未自定义，首次加载自动填充默认 3 张卡片；空集合表示用户主动全部移除。
+    /// </summary>
+    public List<OverviewCardConfig>? OverviewCards { get; set; }
 
     // ---------------- 列表视图偏好 ----------------
 

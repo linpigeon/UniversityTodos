@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:models="using:UniversityTodos.Models"
              xmlns:views="using:UniversityTodos.Views"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -25,11 +26,11 @@
   <Border Background="{DynamicResource TodoDialogBackground}">
     <Grid RowDefinitions="Auto,Auto,*">
 
-      <TextBlock Grid.Row="0" Classes="sectionHeader" Text="设置"
-                 Margin="26,20,26,0" />
+      <TextBlock Grid.Row="0" Classes="sectionHeader" Text="设置与账号" FontSize="22"
+                 Margin="24,18,24,0" />
 
       <!-- 二级选项卡 -->
-      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="4" Margin="26,10,26,0">
+      <StackPanel Grid.Row="1" Orientation="Horizontal" Spacing="6" Margin="24,10,24,0">
         <Button Classes="settab" Classes.active="{Binding SettingsTab0Active}"
                 Content="通用" Click="OnShowSettingsTabClick" />
         <Button Classes="settab" Classes.active="{Binding SettingsTab1Active}"
@@ -47,13 +48,23 @@
         <ScrollViewer x:Name="SettingsTabScroller" IsVisible="{Binding SettingsTab0Active}"
                       Classes.pagefadein="{Binding SettingsTab0Active}"
                       HorizontalScrollBarVisibility="Disabled">
-          <StackPanel HorizontalAlignment="Left" Spacing="22"
+          <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SettingsTabScroller}">
 
             <!-- 外观 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="12">
-              <TextBlock Text="外观" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF53F;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="外观与材质" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="切换深浅主题、Windows 11 原生 Mica 或自定义壁纸透底" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
 
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="主题" FontSize="13" VerticalAlignment="Center"
@@ -81,16 +92,27 @@
               <StackPanel Spacing="2">
                 <TextBlock FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource TodoTextTertiary}"
-                           Text="背景透明度：越大越透——有壁纸时透出壁纸，没有壁纸时透出桌面磨砂。" />
+                           Text="背景透明度：越大越透——有壁纸时透出壁纸，没有壁纸时透出 Windows 11 Mica 材质。" />
                 <Slider Minimum="0" Maximum="85" TickFrequency="5"
                         Value="{Binding WallpaperOpacityPercent, Mode=TwoWay}" />
               </StackPanel>
             </StackPanel>
+            </Border>
 
             <!-- 同步 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="12">
-              <TextBlock Text="同步" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF021;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="同步与上课提醒" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="定时静默拉取三平台作业并在课前弹出系统提醒" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="自动同步" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource TodoTextSecondary}" />
@@ -125,11 +147,22 @@
                          Foreground="{DynamicResource TodoWarningBorder}"
                          Text="{Binding ClassReminderHint}" />
             </StackPanel>
+            </Border>
 
             <!-- 学期 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="12">
-              <TextBlock Text="学期" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF133;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="学期与教学周基准" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="决定课程过滤范围、课表周次换算与今日课程概览" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
               <!-- 手机竖排：窄屏上一行放不下三个控件 -->
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <NumericUpDown Minimum="2020" Maximum="2035" FormatString="0" Width="130"
@@ -165,11 +198,22 @@
                            Text="通过日历选择学期第一周周一。课表用周次表示，没有这个基准就只显示周次、不显示日期。" />
               </StackPanel>
             </StackPanel>
+            </Border>
 
-            <!-- 关闭行为（仅桌面） -->
-            <StackPanel Spacing="12" IsVisible="{Binding ShowDesktopSettings}">
-              <TextBlock Text="关闭窗口" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
+            <!-- 关闭行为与内嵌浏览器（仅桌面） -->
+            <Border Classes="settings-card" IsVisible="{Binding ShowDesktopSettings}">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF2D0;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="窗口与链接行为" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="配置托盘常驻与应用内免登录 WebView 打开体验" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
               <ComboBox SelectedIndex="{Binding CloseBehaviorIndex, Mode=TwoWay}"
                         HorizontalAlignment="Left" MinWidth="240">
                 <ComboBoxItem>最小化到托盘，后台继续同步</ComboBoxItem>
@@ -185,10 +229,12 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="开启后点击雨课堂、学习通或批改网条目时会在内置浏览器窗口打开，自动复用并续期登录态；关闭后改用系统浏览器。" />
             </StackPanel>
+            </Border>
 
-            <!-- 开机自启（仅桌面 Windows） -->
-            <StackPanel Spacing="12" IsVisible="{Binding ShowDesktopSettings}">
-              <TextBlock Text="启动" FontSize="14" FontWeight="SemiBold"
+            <!-- 开机自启与小组件（仅桌面 Windows） -->
+            <Border Classes="settings-card" IsVisible="{Binding ShowDesktopSettings}">
+            <StackPanel Spacing="12">
+              <TextBlock Text="启动与桌面小组件" FontSize="14" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoTextPrimary}" />
               <ToggleSwitch Content="随 Windows 登录自动启动"
                             OnContent="开" OffContent="关"
@@ -198,23 +244,28 @@
               <TextBlock FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="写入当前用户的启动项（不需要管理员权限）；换目录后启动时会自动改写为新路径。" />
-            </StackPanel>
-
-            <!-- 桌面小组件（仅桌面） -->
-            <StackPanel Spacing="12" IsVisible="{Binding ShowDesktopSettings}">
-              <TextBlock Text="桌面小组件" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
               <ToggleSwitch Content="显示桌面小组件"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding WidgetEnabled, Mode=TwoWay}"
                             FontSize="13"
                             Foreground="{DynamicResource TodoTextSecondary}" />
             </StackPanel>
+            </Border>
 
             <!-- 通知 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="12">
-              <TextBlock Text="通知" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF0F3;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="通知中心" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="按需开启新作业推送、临近截止预警与每日逾期汇总" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
               <ToggleSwitch Content="发现新作业时发送系统通知"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding NotifyOnNewHomework, Mode=TwoWay}"
@@ -257,191 +308,435 @@
               </Grid>
               <TextBlock FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="每天过了这个时间，若存在已逾期事项，发一条汇总通知（每天最多一条）。上课提醒在上面的「同步」里单独设置。" />
+                         Text="每天过了这个时间，若存在已逾期事项，发一条汇总通知（每天最多一条）。上课提醒在上面的「同步与上课提醒」里单独设置。" />
             </StackPanel>
+            </Border>
+
+            <!-- 宿舍水电费配置（从水电费页面迁入） -->
+            <Border x:Name="UtilitySettingsCard" Classes="settings-card">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF0E7;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="宿舍水电费" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="配置完美校园学号、默认宿舍、低电量预警与往期水费账单" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="完美校园学号" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" MaxWidth="340" HorizontalAlignment="Left">
+                  <TextBox Grid.Column="0" MinWidth="120"
+                           Text="{Binding Electricity.Account, Mode=TwoWay}"
+                           PlaceholderText="请输入学号" />
+                  <Button Grid.Column="1" Classes="primary" Content="保存学号" Padding="12,5" FontSize="12"
+                          Command="{Binding SaveElectricityAccountCommand}" />
+                </Grid>
+                <TextBlock Text="{Binding Electricity.StatusMessage}" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+
+              <StackPanel Spacing="6" IsVisible="{Binding Electricity.HasRooms}">
+                <TextBlock Text="默认宿舍" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <ComboBox ItemsSource="{Binding Electricity.Rooms}"
+                          SelectedItem="{Binding Electricity.SelectedRoom, Mode=TwoWay}"
+                          HorizontalAlignment="Stretch">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="models:ElectricityRoom">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <TextBlock Grid.Column="0" Text="{Binding RoomName}" FontSize="12"
+                                   TextTrimming="CharacterEllipsis" />
+                        <TextBlock Grid.Column="1" Text="{Binding Odd, StringFormat='{}{0:F2} 度'}"
+                                   FontSize="12" Foreground="{DynamicResource TodoAccent}" />
+                      </Grid>
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
+              </StackPanel>
+
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <TextBlock Grid.Column="0" Text="低电量阈值" FontSize="13" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                  <NumericUpDown Minimum="0" Maximum="100000" Increment="1"
+                                 FormatString="0.##" Width="120"
+                                 Value="{Binding Electricity.LowBalanceThresholdInput, Mode=TwoWay}" />
+                  <TextBlock Text="度" FontSize="12" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+              </Grid>
+
+              <ToggleSwitch Content="低于阈值时发送系统通知" OnContent="开" OffContent="关"
+                            IsChecked="{Binding Electricity.NotifyLowBalance, Mode=TwoWay}"
+                            FontSize="13" Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         Text="首次查询只建立提醒基线；之后新低于阈值的宿舍会提醒一次，充值恢复后再次变低可重新提醒。" />
+
+              <Border Height="1" Background="{DynamicResource TodoBorder}" />
+
+              <ToggleSwitch Content="显示往期水费" OnContent="开" OffContent="关"
+                            IsChecked="{Binding ShowWaterHistory, Mode=TwoWay}"
+                            IsEnabled="{Binding !Water.IsLoading}"
+                            FontSize="13" Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock Text="开启后逐页读取并缓存历史账单，可补充按月柱状图的历史月份数据，首次查询可能稍慢。"
+                         FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextTertiary}" />
+
+              <Border Background="{DynamicResource TodoAccentSoft}" CornerRadius="6" Padding="10,8">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0" Text="统一认证" FontSize="11.5" FontWeight="SemiBold"
+                             VerticalAlignment="Center" Foreground="{DynamicResource TodoAccent}" />
+                  <TextBlock Grid.Column="1" Text="{Binding WaterCredentialStatus}" FontSize="11.5"
+                             TextWrapping="Wrap" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </Grid>
+              </Border>
+              <Button Classes="outline" Content="前往「账号」管理统一身份认证" Padding="10,5" FontSize="12"
+                      HorizontalAlignment="Left" Click="OnShowAccountTabClick" />
+            </StackPanel>
+            </Border>
 
           </StackPanel>
         </ScrollViewer>
 
-        <!-- 账号 -->
+        <!-- 账号：按「个人资料 / 学习平台账号 / 校园服务账号」清晰分区，统一卡片排版 -->
         <ScrollViewer x:Name="AccountTabScroller" IsVisible="{Binding SettingsTab1Active}"
                       Classes.pagefadein="{Binding SettingsTab1Active}"
                       HorizontalScrollBarVisibility="Disabled">
-          <StackPanel HorizontalAlignment="Left" Spacing="22"
+          <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=AccountTabScroller}">
 
-            <!-- 个人信息（手动填写，不再从雨课堂拉取） -->
-            <StackPanel Spacing="12">
-              <TextBlock Text="个人信息" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" RowDefinitions="Auto,Auto,Auto" RowSpacing="10">
-                <TextBlock Grid.Row="0" Grid.Column="0" Text="姓名" FontSize="13" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Row="0" Grid.Column="1" MaxWidth="260" HorizontalAlignment="Left"
-                         Text="{Binding ProfileNameInput, Mode=TwoWay}"
-                         PlaceholderText="侧栏显示的名字" />
-                <TextBlock Grid.Row="1" Grid.Column="0" Text="学校·学号" FontSize="13" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Row="1" Grid.Column="1" MaxWidth="260" HorizontalAlignment="Left"
-                         Text="{Binding ProfileSubtitleInput, Mode=TwoWay}"
-                         PlaceholderText="例如：珠海科技学院 · 03251508" />
-                <TextBlock Grid.Row="2" Grid.Column="0" Text="头像地址" FontSize="13" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Row="2" Grid.Column="1" MaxWidth="260" HorizontalAlignment="Left"
-                         Text="{Binding ProfileAvatarInput, Mode=TwoWay}"
-                         PlaceholderText="http(s) 图片链接或本地路径，留空用首字" />
-              </Grid>
-              <Button Classes="outline" Content="保存个人信息" Padding="10,5" FontSize="12"
-                      HorizontalAlignment="Left" Click="OnSaveProfileClick" />
-            </StackPanel>
+            <!-- ============ 分组 1：个人资料 ============ -->
+            <TextBlock Classes="groupHeader" Text="个人资料" Margin="2,2,0,-4" />
 
-            <!-- 教务系统（课表导入用）：网址属于「账号/凭据」范畴，与其它登录入口放在一起 -->
-            <StackPanel Spacing="12">
-              <TextBlock Text="教务系统（课表导入）" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <StackPanel Spacing="6">
-                <TextBlock Text="教务系统登录页网址" FontSize="12"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Text="{Binding JwLoginUrlInput, Mode=TwoWay}" MinWidth="320"
-                         HorizontalAlignment="Left"
-                         PlaceholderText="https://jw.example.edu.cn/" />
-                <Button Classes="outline" Content="保存网址" Padding="10,5" FontSize="12"
-                        HorizontalAlignment="Left" Click="OnSaveJwUrlClick" />
-                <TextBlock Text="{Binding TimetableStatus}" FontSize="11"
-                           TextWrapping="Wrap" Foreground="{DynamicResource TodoTextTertiary}" />
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid x:Name="ProfileHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Classes="sc-icon">
+                      <TextBlock Classes="icon" Text="&#xF007;" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="个人信息" FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="自定义侧边栏显示的姓名、学校学号与头像" FontSize="11.5"
+                                 Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel x:Name="ProfileHeaderActions" Grid.Row="0" Grid.Column="1"
+                             Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                             VerticalAlignment="Center">
+                    <Button Classes="primary" Content="保存个人信息" Padding="12,5" FontSize="12"
+                            Click="OnSaveProfileClick" />
+                  </WrapPanel>
+                </Grid>
+
+                <Grid x:Name="ProfileFieldsGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <StackPanel x:Name="ProfileNameField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                    <TextBlock Text="姓名" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding ProfileNameInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="侧栏显示的名字" />
+                  </StackPanel>
+                  <StackPanel x:Name="ProfileSubtitleField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                    <TextBlock Text="学校 · 学号" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding ProfileSubtitleInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="例如：珠海科技学院 · 03251508" />
+                  </StackPanel>
+                  <StackPanel x:Name="ProfileAvatarField" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
+                    <TextBlock Text="头像地址（可选）" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding ProfileAvatarInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="http(s) 图片链接或本地路径，留空自动使用姓名首字" />
+                  </StackPanel>
+                </Grid>
               </StackPanel>
+            </Border>
 
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="导入时在弹出的教务系统 WebView 中手动登录，再进入课表查询页抓取；应用不保存或自动提交教务账密。" />
-            </StackPanel>
-
-            <StackPanel Spacing="12">
-              <TextBlock Text="统一身份认证（宿舍水费）" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <Grid ColumnDefinitions="60,180,60,180" ColumnSpacing="8" RowSpacing="8">
-                <TextBlock Grid.Column="0" Text="学号" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Column="1" Text="{Binding WaterAccountInput, Mode=TwoWay}" />
-                <TextBlock Grid.Column="2" Text="密码" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Column="3" Text="{Binding WaterPasswordInput, Mode=TwoWay}"
-                         PasswordChar="&#x25CF;" />
-              </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="outline" Content="加密保存凭据" Padding="10,5" FontSize="12"
-                        Command="{Binding SaveWaterCredentialsCommand}" />
-                <Button Classes="primary" Content="统一认证登录" Padding="10,5" FontSize="12"
-                        Command="{Binding OpenWaterLoginCommand}" />
-                <Button Classes="tool" Content="清除" Padding="10,5" FontSize="12"
-                        Command="{Binding ClearWaterCredentialsCommand}"
-                        IsVisible="{Binding HasWaterCredentials}" />
-              </StackPanel>
-              <TextBlock Text="{Binding WaterCredentialStatus}" FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="在此处完成一次登录后，认证会话会加密保存在本机；冷启动查询优先在后台恢复会话，失效时才打开此页面。" />
-            </StackPanel>
+            <!-- ============ 分组 2：学习平台账号 ============ -->
+            <TextBlock Classes="groupHeader" Text="学习平台账号" Margin="2,6,0,-4" />
 
             <!-- 雨课堂 -->
-            <StackPanel Spacing="12">
-              <TextBlock Text="雨课堂（长江雨课堂）" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <TextBlock Text="{Binding LoginStatusText}" FontSize="12" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock Text="{Binding LogoutCookieReport}" FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         IsVisible="{Binding LogoutCookieReport, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="outline" Content="扫码登录 / 重新登录" Padding="10,5" FontSize="12"
-                        Click="OnYktLoginClick" />
-                <Button Classes="tool" Content="退出登录" Padding="10,5" FontSize="12"
-                        Click="OnYktLogoutClick"
-                        IsVisible="{Binding !NoYktAccount}" />
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <Grid x:Name="YktHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Classes="sc-icon">
+                      <TextBlock Classes="icon" Text="&#xF19D;" Foreground="{DynamicResource TodoSourceYktForeground}" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="雨课堂（长江雨课堂）" FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding LoginStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel x:Name="YktHeaderActions" Grid.Row="0" Grid.Column="1"
+                             Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                             VerticalAlignment="Center">
+                    <Button Classes="primary" Content="扫码 / 重新登录" Padding="12,5" FontSize="12"
+                            Click="OnYktLoginClick" />
+                    <Button Classes="tool" Content="退出登录" Padding="10,5" FontSize="12"
+                            Click="OnYktLogoutClick"
+                            IsVisible="{Binding !NoYktAccount}" />
+                  </WrapPanel>
+                </Grid>
+
+                <TextBlock Text="{Binding LogoutCookieReport}" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           IsVisible="{Binding LogoutCookieReport, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="在 WebView 中手动登录（支持扫码、账密或粘贴 Cookie），应用不保存或自动提交雨课堂账密。" />
               </StackPanel>
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="在打开的 WebView 中手动登录；支持扫码、雨课堂账密或粘贴 Cookie，应用不保存或自动提交雨课堂账密。" />
-            </StackPanel>
+            </Border>
 
             <!-- 学习通 -->
-            <StackPanel Spacing="12">
-              <TextBlock Text="学习通（超星）" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <TextBlock Text="{Binding ChaoxingStatusText}" FontSize="12" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="outline" Content="登录学习通" Padding="10,5" FontSize="12"
-                        Click="OnChaoxingLoginClick" />
-                <Button Classes="tool" Content="退出" Padding="10,5" FontSize="12"
-                        Click="OnChaoxingLogoutClick"
-                        IsVisible="{Binding HasChaoxingSession}" />
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid x:Name="CxHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Classes="sc-icon cx">
+                      <TextBlock Classes="icon" Text="&#xF02D;" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="学习通（超星）" FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding ChaoxingStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel x:Name="CxHeaderActions" Grid.Row="0" Grid.Column="1"
+                             Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                             VerticalAlignment="Center">
+                    <Button Classes="outline" Content="WebView 登录" Padding="11,5" FontSize="12"
+                            Click="OnChaoxingLoginClick" />
+                    <Button Classes="tool" Content="退出" Padding="10,5" FontSize="12"
+                            Click="OnChaoxingLogoutClick"
+                            IsVisible="{Binding HasChaoxingSession}" />
+                  </WrapPanel>
+                </Grid>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="加密账密一键登录（可选）" FontSize="12" FontWeight="SemiBold"
+                                 VerticalAlignment="Center" Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="{Binding ChaoxingCredential.Status}" FontSize="11"
+                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                 HorizontalAlignment="Right"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </Grid>
+                    <Grid x:Name="CxCredGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="8">
+                      <StackPanel x:Name="CxAccountField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="学号" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding ChaoxingCredential.AccountInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入学习通学号" />
+                      </StackPanel>
+                      <StackPanel x:Name="CxPasswordField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="密码" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding ChaoxingCredential.PasswordInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入密码"
+                                 PasswordChar="&#x25CF;" />
+                      </StackPanel>
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="primary" Content="账密一键登录" Padding="12,5" FontSize="12"
+                              Command="{Binding OpenChaoxingCredentialLoginCommand}" />
+                      <Button Classes="outline" Content="加密保存凭据" Padding="11,5" FontSize="12"
+                              Command="{Binding SaveChaoxingCredentialsCommand}" />
+                      <Button Classes="tool" Content="清除凭据" Padding="10,5" FontSize="12"
+                              Command="{Binding ClearChaoxingCredentialsCommand}"
+                              IsVisible="{Binding ChaoxingCredential.HasCredential}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <TextBlock FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="同步作业与考试两个列表；优先复用会话 Cookie，账密仅在本机加密保存。" />
               </StackPanel>
-              <Grid ColumnDefinitions="60,180,60,180" ColumnSpacing="8" RowSpacing="8">
-                <TextBlock Grid.Column="0" Text="学号" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Column="1" Text="{Binding ChaoxingCredential.AccountInput, Mode=TwoWay}" />
-                <TextBlock Grid.Column="2" Text="密码" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Column="3" Text="{Binding ChaoxingCredential.PasswordInput, Mode=TwoWay}"
-                         PasswordChar="&#x25CF;" />
-              </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="outline" Content="加密保存凭据" Padding="10,5" FontSize="12"
-                        Command="{Binding SaveChaoxingCredentialsCommand}" />
-                <Button Classes="primary" Content="账密一键登录" Padding="10,5" FontSize="12"
-                        Command="{Binding OpenChaoxingCredentialLoginCommand}" />
-                <Button Classes="tool" Content="清除" Padding="10,5" FontSize="12"
-                        Command="{Binding ClearChaoxingCredentialsCommand}"
-                        IsVisible="{Binding ChaoxingCredential.HasCredential}" />
-              </StackPanel>
-              <TextBlock Text="{Binding ChaoxingCredential.Status}" FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="同步作业与考试两个列表。优先复用会话 Cookie，也可单独加密保存账密用于一键登录。" />
-            </StackPanel>
+            </Border>
 
             <!-- 批改网 -->
-            <StackPanel Spacing="12">
-              <TextBlock Text="批改网（句酷）" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <TextBlock Text="{Binding PigaiStatusText}" FontSize="12" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="outline" Content="登录批改网" Padding="10,5" FontSize="12"
-                        Click="OnPigaiLoginClick" />
-                <Button Classes="outline" Content="微信授权登录" Padding="10,5" FontSize="12"
-                        Command="{Binding OpenPigaiWeChatLoginCommand}" />
-                <Button Classes="tool" Content="退出" Padding="10,5" FontSize="12"
-                        Click="OnPigaiLogoutClick"
-                        IsVisible="{Binding HasPigaiSession}" />
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid x:Name="PgHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Classes="sc-icon pg">
+                      <TextBlock Classes="icon" Text="&#xF304;" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="批改网（句酷）" FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding PigaiStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel x:Name="PgHeaderActions" Grid.Row="0" Grid.Column="1"
+                             Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                             VerticalAlignment="Center">
+                    <Button Classes="outline" Content="WebView 登录" Padding="11,5" FontSize="12"
+                            Click="OnPigaiLoginClick" />
+                    <Button Classes="outline" Content="微信授权" Padding="11,5" FontSize="12"
+                            Command="{Binding OpenPigaiWeChatLoginCommand}" />
+                    <Button Classes="tool" Content="退出" Padding="10,5" FontSize="12"
+                            Click="OnPigaiLogoutClick"
+                            IsVisible="{Binding HasPigaiSession}" />
+                  </WrapPanel>
+                </Grid>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0" Text="加密账密一键登录（可选）" FontSize="12" FontWeight="SemiBold"
+                                 VerticalAlignment="Center" Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Grid.Column="1" Text="{Binding PigaiCredential.Status}" FontSize="11"
+                                 TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                 HorizontalAlignment="Right"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </Grid>
+                    <Grid x:Name="PgCredGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="8">
+                      <StackPanel x:Name="PgAccountField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="账号 / 学号" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding PigaiCredential.AccountInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入批改网账号" />
+                      </StackPanel>
+                      <StackPanel x:Name="PgPasswordField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="密码" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding PigaiCredential.PasswordInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入密码"
+                                 PasswordChar="&#x25CF;" />
+                      </StackPanel>
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="primary" Content="账密一键登录" Padding="12,5" FontSize="12"
+                              Command="{Binding OpenPigaiCredentialLoginCommand}" />
+                      <Button Classes="outline" Content="加密保存凭据" Padding="11,5" FontSize="12"
+                              Command="{Binding SavePigaiCredentialsCommand}" />
+                      <Button Classes="tool" Content="清除凭据" Padding="10,5" FontSize="12"
+                              Command="{Binding ClearPigaiCredentialsCommand}"
+                              IsVisible="{Binding PigaiCredential.HasCredential}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <TextBlock FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="同步未完成作文为待办；会话 Cookie 与可选账密凭据分别在本机加密保存。" />
               </StackPanel>
-              <Grid ColumnDefinitions="60,180,60,180" ColumnSpacing="8" RowSpacing="8">
-                <TextBlock Grid.Column="0" Text="学号" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Column="1" Text="{Binding PigaiCredential.AccountInput, Mode=TwoWay}" />
-                <TextBlock Grid.Column="2" Text="密码" FontSize="12" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Grid.Column="3" Text="{Binding PigaiCredential.PasswordInput, Mode=TwoWay}"
-                         PasswordChar="&#x25CF;" />
-              </Grid>
-              <StackPanel Orientation="Horizontal" Spacing="8">
-                <Button Classes="outline" Content="加密保存凭据" Padding="10,5" FontSize="12"
-                        Command="{Binding SavePigaiCredentialsCommand}" />
-                <Button Classes="primary" Content="账密一键登录" Padding="10,5" FontSize="12"
-                        Command="{Binding OpenPigaiCredentialLoginCommand}" />
-                <Button Classes="tool" Content="清除" Padding="10,5" FontSize="12"
-                        Command="{Binding ClearPigaiCredentialsCommand}"
-                        IsVisible="{Binding PigaiCredential.HasCredential}" />
+            </Border>
+
+            <!-- ============ 分组 3：校园服务账号 ============ -->
+            <TextBlock Classes="groupHeader" Text="校园服务账号" Margin="2,6,0,-4" />
+
+            <!-- 教务系统 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF19C;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="教务系统（课表 / 考试 / 成绩）" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="仅配置登录网址，导入时在 WebView 手动登录，不保存教务账密" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="教务系统登录页网址" FontSize="12"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <Grid x:Name="JwUrlGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                        ColumnSpacing="8" RowSpacing="8">
+                    <TextBox Grid.Row="0" Grid.Column="0"
+                             Text="{Binding JwLoginUrlInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="https://jw.example.edu.cn/" />
+                    <Button x:Name="JwSaveButton" Grid.Row="0" Grid.Column="1"
+                            Classes="outline" Content="保存网址" Padding="12,5" FontSize="12"
+                            HorizontalAlignment="Left" Click="OnSaveJwUrlClick" />
+                  </Grid>
+                  <TextBlock Text="{Binding TimetableStatus}" FontSize="11" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
               </StackPanel>
-              <TextBlock Text="{Binding PigaiCredential.Status}" FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="同步「未完成作文」为待办。会话 Cookie 与可选的账密凭据分别加密保存，均只用于本机登录。" />
-            </StackPanel>
+            </Border>
+
+            <!-- 统一身份认证（宿舍水费） -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid x:Name="WaterHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Classes="sc-icon water">
+                      <TextBlock Classes="icon" Text="&#xF043;" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="统一身份认证（宿舍水费）" FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding WaterCredentialStatus}" FontSize="11.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel x:Name="WaterHeaderActions" Grid.Row="0" Grid.Column="1"
+                             Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                             VerticalAlignment="Center">
+                    <Button Classes="primary" Content="统一认证登录" Padding="12,5" FontSize="12"
+                            Command="{Binding OpenWaterLoginCommand}" />
+                    <Button Classes="tool" Content="清除凭据" Padding="10,5" FontSize="12"
+                            Command="{Binding ClearWaterCredentialsCommand}"
+                            IsVisible="{Binding HasWaterCredentials}" />
+                  </WrapPanel>
+                </Grid>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="统一认证凭据（可选加密保存）" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <Grid x:Name="WaterCredGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="8">
+                      <StackPanel x:Name="WaterAccountField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="学号" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding WaterAccountInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入校园网学号" />
+                      </StackPanel>
+                      <StackPanel x:Name="WaterPasswordField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="密码" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding WaterPasswordInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入统一认证密码"
+                                 PasswordChar="&#x25CF;" />
+                      </StackPanel>
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="outline" Content="加密保存凭据" Padding="11,5" FontSize="12"
+                              Command="{Binding SaveWaterCredentialsCommand}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+
+                <TextBlock FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="完成一次登录后认证会话会加密保存在本机，后续查询优先后台恢复，失效时再打开登录页。" />
+              </StackPanel>
+            </Border>
 
           </StackPanel>
         </ScrollViewer>
@@ -450,10 +745,11 @@
         <ScrollViewer x:Name="TimetableTabScroller" IsVisible="{Binding SettingsTab2Active}"
                       Classes.pagefadein="{Binding SettingsTab2Active}"
                       HorizontalScrollBarVisibility="Disabled">
-          <StackPanel HorizontalAlignment="Left" Spacing="22"
+          <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=TimetableTabScroller}">
 
             <!-- 课程条目 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="10">
               <TextBlock Text="课程条目" FontSize="14" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoTextPrimary}" />
@@ -463,8 +759,10 @@
               <Button Classes="outline" Content="管理课程…" Padding="10,5" FontSize="12"
                       HorizontalAlignment="Left" Click="OnManageScheduleClick" />
             </StackPanel>
+            </Border>
 
             <!-- 节次时间表 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="10">
               <TextBlock Text="节次时间表" FontSize="14" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoTextPrimary}" />
@@ -578,6 +876,7 @@
                          Text="{Binding PeriodsEditor.Status}"
                          Foreground="{Binding PeriodsEditor.StatusIsError, Converter={StaticResource ErrorToBrush}}" />
             </StackPanel>
+            </Border>
           </StackPanel>
         </ScrollViewer>
 
@@ -585,10 +884,11 @@
         <ScrollViewer x:Name="AboutTabScroller" IsVisible="{Binding SettingsTab3Active}"
                       Classes.pagefadein="{Binding SettingsTab3Active}"
                       HorizontalScrollBarVisibility="Disabled">
-          <StackPanel HorizontalAlignment="Left" Spacing="22"
+          <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=AboutTabScroller}">
 
             <!-- 应用信息 -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="12">
               <StackPanel Spacing="2">
                 <TextBlock Text="大学事项综合待办" FontSize="15" FontWeight="SemiBold"
@@ -644,8 +944,10 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          IsVisible="{Binding InstallerDownloadStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
+            </Border>
 
             <!-- 数据备份（便携程序，数据只在本机） -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="8">
               <TextBlock Text="数据" FontSize="14" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoTextPrimary}" />
@@ -665,8 +967,10 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="备份包含设置、登录态、待办缓存、自建待办、课表与本地标记。登录态是 DPAPI 密文，只能在同一台机器的同一 Windows 用户下恢复；换机后需要重新登录。" />
             </StackPanel>
+            </Border>
 
             <!-- 当前状态（原侧边栏底部的登录/同步信息） -->
+            <Border Classes="settings-card">
             <StackPanel Spacing="8">
               <TextBlock Text="当前状态" FontSize="14" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoTextPrimary}" />
@@ -686,6 +990,7 @@
                            TextWrapping="Wrap" />
               </StackPanel>
             </StackPanel>
+            </Border>
 
           </StackPanel>
         </ScrollViewer>

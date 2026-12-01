@@ -128,6 +128,26 @@ public sealed partial class WaterViewModel : ViewModelBase
         return found ? total : null;
     }
 
+    internal double? GetMonthlyUsage(int year, int month, DateTime today)
+    {
+        var daysInMonth = DateTime.DaysInMonth(year, month);
+        var lastDay = year == today.Year && month == today.Month
+            ? Math.Min(daysInMonth, today.Day)
+            : daysInMonth;
+
+        double total = 0;
+        var found = false;
+        for (var day = 1; day <= lastDay; day++)
+        {
+            if (GetDailyUsage(new DateTime(year, month, day)) is { } daily)
+            {
+                total += daily;
+                found = true;
+            }
+        }
+        return found ? total : null;
+    }
+
     partial void OnShowHistoryChanged(bool value) => OnPropertyChanged(nameof(ShowHistoryBills));
 
     partial void OnLastUpdatedChanged(DateTimeOffset? value) => OnPropertyChanged(nameof(LastUpdatedText));

@@ -6,175 +6,238 @@
              x:DataType="vm:MainViewModel">
   <Border Background="{DynamicResource TodoDialogBackground}">
     <Grid RowDefinitions="Auto,*">
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="26,20,26,0">
-        <StackPanel Grid.Column="0" Spacing="2">
-          <TextBlock Text="宿舍水电费" FontSize="20" FontWeight="SemiBold"
+
+      <!-- 顶部标题栏：窄屏自动换行到第二行，避免按钮与标题挤压 -->
+      <Grid Name="HeaderGrid" Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+            ColumnSpacing="12" RowSpacing="8" Margin="24,18,24,0">
+        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+          <TextBlock Text="宿舍水电费" FontSize="22" FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Text="用量与账单 · 近 7 日趋势" FontSize="12"
+          <TextBlock Text="实时余额、低电量预警与日 / 月用量趋势" FontSize="12"
+                     TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextSecondary}" />
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-          <Button Classes="outline" Content="刷新" Padding="10,5" FontSize="12"
+        <StackPanel Name="HeaderActions" Grid.Row="0" Grid.Column="1"
+                    Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Classes="outline" Padding="11,6" FontSize="12"
+                  Command="{Binding OpenUtilitySettingsCommand}"
+                  ToolTip.Tip="在设置中配置完美校园学号、低电量预警、默认宿舍与往期水费">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <TextBlock Classes="icon" Text="&#xF013;" FontSize="11.5" />
+              <TextBlock Text="水电设置" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Classes="primary" Content="立即刷新" Padding="12,6" FontSize="12"
                   Command="{Binding RefreshElectricityCommand}"
                   IsEnabled="{Binding !Electricity.IsLoading}" />
-          <Button Classes="tool" Content="返回" Padding="10,5" FontSize="12"
+          <Button Classes="outline" Content="返回" Padding="11,6" FontSize="12"
                   Command="{Binding CloseElectricityCommand}" />
         </StackPanel>
       </Grid>
 
-      <ScrollViewer Name="UtilityScrollViewer" Grid.Row="1" Margin="26,14,26,22">
-        <StackPanel Spacing="12">
-          <Grid Name="ViewSwitchPanel" ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="False">
-            <Button Name="UsageViewButton" Grid.Column="0" Classes="primary" Content="水电费"
-                    Padding="10,6" FontSize="12" Click="OnShowUsageClick" />
-            <Button Name="ConfigViewButton" Grid.Column="1" Classes="outline" Content="配置"
-                    Padding="10,6" FontSize="12" Click="OnShowConfigClick" />
-          </Grid>
-          <Grid Name="UtilityColumns">
-          <StackPanel Name="UsageColumn" Grid.Column="0" Spacing="14">
-            <StackPanel Spacing="6">
-              <ProgressBar IsIndeterminate="True" Height="3"
-                           IsVisible="{Binding Electricity.IsLoading}" />
-              <TextBlock Text="{Binding Electricity.StatusMessage}" FontSize="12" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-            </StackPanel>
+      <!-- 全宽内容区（配置已移至设置页） -->
+      <ScrollViewer Name="UtilityScrollViewer" Grid.Row="1" Margin="24,14,24,22"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="14"
+                    MaxWidth="{Binding Bounds.Width, ElementName=UtilityScrollViewer}">
 
-            <Border Background="{DynamicResource TodoWarningBackground}" CornerRadius="6" Padding="14"
-                    BorderBrush="{DynamicResource TodoWarningBorder}" BorderThickness="1"
-                    IsVisible="{Binding Electricity.SelectedRoomLowBalance}">
-              <TextBlock FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoWarningBorder}"
+          <!-- 顶部加载进度与状态提示 -->
+          <StackPanel Spacing="4">
+            <ProgressBar IsIndeterminate="True" Height="3"
+                         IsVisible="{Binding Electricity.IsLoading}" />
+            <TextBlock Text="{Binding Electricity.StatusMessage}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextSecondary}" />
+          </StackPanel>
+
+          <!-- 低电量预警横幅 -->
+          <Border Classes="infobar"
+                  IsVisible="{Binding Electricity.SelectedRoomLowBalance}">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Classes="icon" Text="&#xF071;" FontSize="13"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource TodoWarningBorder}" />
+              <TextBlock Grid.Column="1" FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextPrimary}"
                          Text="{Binding Electricity.SelectedRoomLowBalanceText}" />
-            </Border>
+            </Grid>
+          </Border>
 
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="20"
-                    IsVisible="{Binding Electricity.HasSelectedRoom}">
+          <!-- 第一行：电费 & 水费全宽双卡（宽屏 2 列，窄屏自动堆叠） -->
+          <Grid Name="HeroGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                ColumnSpacing="14" RowSpacing="14">
+
+            <!-- 电费主卡 -->
+            <Border Name="ElectricityHeroCard" Grid.Row="0" Grid.Column="0"
+                    Classes="settings-card" Padding="20">
               <StackPanel Spacing="14">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Grid.Column="0" Text="{Binding Electricity.SelectedRoomName}"
-                             FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <Border Grid.Column="1" Background="{DynamicResource TodoAccentSoft}"
-                          CornerRadius="4" Padding="7,2">
-                    <TextBlock Text="{Binding Electricity.SelectedRoomStatusText}" FontSize="11"
-                               Foreground="{DynamicResource TodoAccent}" />
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF0E7;" />
                   </Border>
-                </Grid>
-                <StackPanel Spacing="2">
-                  <TextBlock Text="剩余电量" FontSize="12"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="{Binding Electricity.SelectedRoomOddText}"
-                               FontSize="38" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TodoAccent}" />
-                    <TextBlock Text="度" FontSize="16" VerticalAlignment="Bottom" Margin="0,0,0,7"
-                               Foreground="{DynamicResource TodoTextSecondary}" />
-                  </StackPanel>
-                </StackPanel>
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="16" RowDefinitions="Auto,Auto" RowSpacing="8">
-                  <TextBlock Grid.Row="0" Grid.Column="0" Text="累计用量" FontSize="12"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Electricity.SelectedRoomUseText}"
-                             FontSize="13" Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Grid.Row="1" Grid.Column="0" Text="数据时间" FontSize="12"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding Electricity.LastUpdatedText}"
-                             FontSize="13" Foreground="{DynamicResource TodoTextPrimary}" />
-                </Grid>
-              </StackPanel>
-            </Border>
-
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="16">
-              <StackPanel Spacing="12">
-                <StackPanel Spacing="2">
-                  <TextBlock Text="近 7 日用量" FontSize="16" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="电量按查询间隔的读数差均摊；水量按账单覆盖天数均摊估算"
-                             FontSize="11" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-                <Grid ColumnDefinitions="44,*,58,*,64" ColumnSpacing="8">
-                  <TextBlock Grid.Column="1" Text="电（度）" FontSize="11"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Grid.Column="3" Text="水（m³）" FontSize="11"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                </Grid>
-                <ItemsControl ItemsSource="{Binding UtilityUsage.WeeklyPoints}">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate x:DataType="vm:UtilityWeeklyUsagePoint">
-                      <Grid ColumnDefinitions="44,*,58,*,64" ColumnSpacing="8" Margin="0,4">
-                        <TextBlock Grid.Column="0" Text="{Binding DayLabel}" FontSize="11"
-                                   VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TodoTextTertiary}" />
-                        <ProgressBar Grid.Column="1" Minimum="0" Maximum="100" Height="6"
-                                     Value="{Binding ElectricityPercent}"
-                                     VerticalAlignment="Center"
-                                     ToolTip.Tip="{Binding ElectricityTip}" />
-                        <TextBlock Grid.Column="2" Text="{Binding ElectricityText}" FontSize="11"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TodoTextSecondary}" />
-                        <ProgressBar Grid.Column="3" Minimum="0" Maximum="100" Height="6"
-                                     Value="{Binding WaterPercent}"
-                                     VerticalAlignment="Center"
-                                     ToolTip.Tip="{Binding WaterTip}" />
-                        <TextBlock Grid.Column="4" Text="{Binding WaterText}" FontSize="11"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TodoTextSecondary}" />
-                      </Grid>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-                <TextBlock Text="— 表示暂无可计算数据；电费从两次查询形成读数差值后开始显示"
-                           FontSize="10" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}" />
-              </StackPanel>
-            </Border>
-
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="16">
-              <StackPanel Spacing="12">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel Grid.Column="0" Spacing="2">
-                    <TextBlock Text="宿舍水费" FontSize="16" FontWeight="SemiBold"
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="宿舍电费" FontSize="15" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="统一身份认证 · 按学期第一周周一划分" FontSize="11"
+                    <TextBlock Text="{Binding Electricity.SelectedRoomOverviewName}" FontSize="11.5"
+                               TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TodoTextTertiary}" />
                   </StackPanel>
-                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
-                    <Button Classes="primary" Content="查询水费" Padding="12,5" FontSize="12"
+                  <Border Grid.Column="2" Classes="badge progress" VerticalAlignment="Center"
+                          IsVisible="{Binding Electricity.HasSelectedRoom}">
+                    <TextBlock Text="{Binding Electricity.SelectedRoomStatusText}" />
+                  </Border>
+                </Grid>
+
+                <!-- 已绑定房间时展示核心指标 -->
+                <StackPanel Spacing="14" IsVisible="{Binding Electricity.HasSelectedRoom}">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="剩余电量" FontSize="12"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                      <TextBlock Text="{Binding Electricity.SelectedRoomOddText}"
+                                 FontSize="38" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoAccent}" />
+                      <TextBlock Text="度" FontSize="15" VerticalAlignment="Bottom" Margin="0,0,0,7"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </StackPanel>
+                  </StackPanel>
+
+                  <!-- 仅当绑定多个宿舍时提供轻量切换 -->
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10"
+                        IsVisible="{Binding Electricity.HasMultipleRooms}">
+                    <TextBlock Grid.Column="0" Text="当前宿舍" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <ComboBox Grid.Column="1" ItemsSource="{Binding Electricity.Rooms}"
+                              SelectedItem="{Binding Electricity.SelectedRoom, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="models:ElectricityRoom">
+                          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <TextBlock Grid.Column="0" Text="{Binding RoomName}" FontSize="12"
+                                       TextTrimming="CharacterEllipsis" />
+                            <TextBlock Grid.Column="1" Text="{Binding Odd, StringFormat='{}{0:F2} 度'}"
+                                       FontSize="12" Foreground="{DynamicResource TodoAccent}" />
+                          </Grid>
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </Grid>
+
+                  <!-- 辅助信息条 -->
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Background="{DynamicResource TodoDialogBackground}"
+                            BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1"
+                            CornerRadius="6" Padding="10,8">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="累计用量" FontSize="11"
+                                   Foreground="{DynamicResource TodoTextTertiary}" />
+                        <TextBlock Text="{Binding Electricity.SelectedRoomUseText}" FontSize="12.5"
+                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                      </StackPanel>
+                    </Border>
+                    <Border Grid.Column="1" Background="{DynamicResource TodoDialogBackground}"
+                            BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1"
+                            CornerRadius="6" Padding="10,8">
+                      <StackPanel Spacing="2">
+                        <TextBlock Text="数据时间" FontSize="11"
+                                   Foreground="{DynamicResource TodoTextTertiary}" />
+                        <TextBlock Text="{Binding Electricity.LastUpdatedText}" FontSize="12.5"
+                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+                </StackPanel>
+
+                <!-- 未配置学号/无宿舍空状态 -->
+                <StackPanel Spacing="10" Margin="0,6,0,2"
+                            IsVisible="{Binding !Electricity.HasRooms}">
+                  <TextBlock Text="{Binding Electricity.EmptyMessage}" FontSize="12.5"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <Button Classes="outline" Content="前往设置配置学号" Padding="12,6" FontSize="12"
+                          HorizontalAlignment="Left"
+                          Command="{Binding OpenUtilitySettingsCommand}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 水费主卡 -->
+            <Border Name="WaterHeroCard" Grid.Row="0" Grid.Column="1"
+                    Classes="settings-card" Padding="20">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon water">
+                    <TextBlock Classes="icon" Text="&#xF043;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="宿舍水费" FontSize="15" FontWeight="SemiBold"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="统一身份认证 · 按学期第一周周一划分" FontSize="11.5"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="primary" Content="查询水费" Padding="11,5" FontSize="12"
                             Command="{Binding RefreshWaterCommand}"
                             IsEnabled="{Binding !Water.IsLoading}" />
-                    <Button Classes="outline" Content="取消" Padding="10,5" FontSize="12"
+                    <Button Classes="outline" Content="取消" Padding="9,5" FontSize="12"
                             Command="{Binding CancelWaterQueryCommand}"
                             IsVisible="{Binding Water.IsLoading}" />
                   </StackPanel>
                 </Grid>
-                <TextBlock Text="{Binding Water.StatusMessage}" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
+
                 <ProgressBar IsIndeterminate="True" Height="3"
                              IsVisible="{Binding Water.IsLoading}" />
+                <TextBlock Text="{Binding Water.StatusMessage}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
 
-                <StackPanel Spacing="12" IsVisible="{Binding Water.HasData}">
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="{Binding Water.PeriodText}" FontSize="13"
-                               FontWeight="SemiBold" Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Grid.Column="1" Text="{Binding Water.RoomText}" FontSize="12"
-                               Foreground="{DynamicResource TodoTextSecondary}" />
+                <StackPanel Spacing="10" IsVisible="{Binding Water.HasData}">
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <StackPanel Grid.Column="0" Spacing="2">
+                      <TextBlock Text="本学期合计" FontSize="12"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                      <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Text="{Binding Water.TotalFee, StringFormat='{}¥ {0:F2}'}"
+                                   FontSize="34" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TodoSourcePigaiForeground}" />
+                        <TextBlock Text="{Binding Water.TotalUsage, StringFormat='{}{0:F2} m³'}"
+                                   FontSize="13.5" VerticalAlignment="Bottom" Margin="0,0,0,6"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                      </StackPanel>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="4">
+                      <Border Classes="badge" HorizontalAlignment="Right">
+                        <TextBlock Text="{Binding Water.PeriodText}" />
+                      </Border>
+                      <TextBlock Text="{Binding Water.RoomText}" FontSize="11.5"
+                                 HorizontalAlignment="Right"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
                   </Grid>
+
+                  <!-- 本学期冷水 / 热水明细 -->
                   <ItemsControl ItemsSource="{Binding Water.LatestBills}">
                     <ItemsControl.ItemTemplate>
                       <DataTemplate x:DataType="models:WaterBill">
-                        <Border Background="{DynamicResource TodoAccentSoft}" CornerRadius="4"
-                                Padding="12" Margin="0,2">
-                          <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14">
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding WaterType}" FontSize="14"
-                                       FontWeight="SemiBold" Foreground="{DynamicResource TodoTextPrimary}" />
+                        <Border Background="{DynamicResource TodoDialogBackground}"
+                                BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1"
+                                CornerRadius="6" Padding="12,8" Margin="0,2">
+                          <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="12">
+                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding WaterType}" FontSize="13.5"
+                                       FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                       Foreground="{DynamicResource TodoTextPrimary}" />
                             <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Usage, StringFormat='{}{0:F2} m³'}"
-                                       FontSize="13" Foreground="{DynamicResource TodoTextSecondary}" />
+                                       FontSize="12.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TodoTextSecondary}" />
                             <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding Fee, StringFormat='{}¥ {0:F2}'}"
-                                       FontSize="16" FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TodoAccent}" />
+                                       FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TodoSourcePigaiForeground}" />
                             <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
-                                        Orientation="Horizontal" Spacing="5" Margin="0,4,0,0">
+                                        Orientation="Horizontal" Spacing="5" Margin="0,3,0,0">
                               <TextBlock Text="{Binding StartDate}" FontSize="11"
                                          Foreground="{DynamicResource TodoTextTertiary}" />
                               <TextBlock Text="–" FontSize="11"
@@ -187,150 +250,300 @@
                       </DataTemplate>
                     </ItemsControl.ItemTemplate>
                   </ItemsControl>
-                  <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                    <TextBlock Grid.Column="0" Text="本学期合计" FontSize="13"
-                               Foreground="{DynamicResource TodoTextSecondary}" />
-                    <TextBlock Grid.Column="1" Text="{Binding Water.TotalUsage, StringFormat='{}{0:F2} m³'}"
-                               FontSize="13" Foreground="{DynamicResource TodoTextSecondary}" />
-                    <TextBlock Grid.Column="2" Text="{Binding Water.TotalFee, StringFormat='{}¥ {0:F2}'}"
-                               FontSize="20" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TodoAccent}" />
-                  </Grid>
+
                   <TextBlock Text="{Binding Water.LastUpdatedText}" FontSize="11"
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
+              </StackPanel>
+            </Border>
+          </Grid>
 
-                <StackPanel Spacing="10" IsVisible="{Binding Water.ShowHistoryBills}">
-                  <Border Height="1" Background="{DynamicResource TodoBorder}" />
-                  <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Text="往期水费" FontSize="14" FontWeight="SemiBold"
+          <!-- 第二行：全宽用量柱状图卡（按天 / 按月切换） -->
+          <Border Classes="settings-card" Padding="20">
+            <StackPanel Spacing="14">
+              <Grid Name="ChartHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                    ColumnSpacing="12" RowSpacing="10">
+                <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF080;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="用量统计" FontSize="16" FontWeight="SemiBold"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Grid.Column="1" Text="{Binding Water.HistoryCountText}" FontSize="11"
+                    <TextBlock Text="{Binding UtilityUsage.PeriodSubtitle}" FontSize="11.5"
+                               TextWrapping="Wrap"
                                Foreground="{DynamicResource TodoTextTertiary}" />
-                  </Grid>
-                  <ItemsControl ItemsSource="{Binding Water.HistoryBills}">
-                    <ItemsControl.ItemTemplate>
-                      <DataTemplate x:DataType="models:WaterBill">
-                        <Border Background="{DynamicResource TodoDialogBackground}" CornerRadius="4"
-                                Padding="12" Margin="0,2">
-                          <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto,Auto"
-                                ColumnSpacing="12" RowSpacing="4">
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding WaterType}" FontSize="13"
-                                       FontWeight="SemiBold" Foreground="{DynamicResource TodoTextPrimary}" />
-                            <TextBlock Grid.Row="0" Grid.Column="1" Grid.RowSpan="3"
-                                       VerticalAlignment="Center"
-                                       Text="{Binding Fee, StringFormat='{}¥ {0:F2}'}" FontSize="15"
-                                       FontWeight="SemiBold" Foreground="{DynamicResource TodoAccent}" />
-                            <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="5">
-                              <TextBlock Text="{Binding StartDate}" FontSize="11"
-                                         Foreground="{DynamicResource TodoTextSecondary}" />
-                              <TextBlock Text="–" FontSize="11"
-                                         Foreground="{DynamicResource TodoTextSecondary}" />
-                              <TextBlock Text="{Binding EndDate}" FontSize="11"
-                                         Foreground="{DynamicResource TodoTextSecondary}" />
-                            </StackPanel>
-                            <TextBlock Grid.Row="2" Grid.Column="0"
-                                       Text="{Binding Usage, StringFormat='{}用量 {0:F2} m³'}" FontSize="11"
-                                       Foreground="{DynamicResource TodoTextTertiary}" />
-                          </Grid>
-                        </Border>
-                      </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                  </ItemsControl>
-                  <TextBlock Text="{Binding Water.LastUpdatedText}" FontSize="11"
-                             Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
-
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="22"
-                    IsVisible="{Binding !Electricity.HasRooms}">
-              <TextBlock Text="{Binding Electricity.EmptyMessage}" TextWrapping="Wrap"
-                         HorizontalAlignment="Center" FontSize="13"
-                         Foreground="{DynamicResource TodoTextTertiary}" />
-            </Border>
-          </StackPanel>
-
-          <StackPanel Name="ConfigColumn" Grid.Column="1" Spacing="14">
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="16">
-              <StackPanel Spacing="12">
-                <TextBlock Text="配置" FontSize="16" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TodoTextPrimary}" />
-                <TextBlock Text="完美校园账号" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TodoTextPrimary}" />
-                <StackPanel Orientation="Horizontal" Spacing="8">
-                  <TextBox Text="{Binding Electricity.Account, Mode=TwoWay}" Width="180"
-                           PlaceholderText="请输入学号" />
-                  <Button Classes="primary" Content="保存学号" Padding="12,5" FontSize="12"
-                          Command="{Binding SaveElectricityAccountCommand}" />
-                </StackPanel>
-                <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="10">
-                  <TextBlock Grid.Column="0" Text="低电量阈值" FontSize="12" VerticalAlignment="Center"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                  <NumericUpDown Grid.Column="1" Minimum="0" Maximum="100000" Increment="1"
-                                 FormatString="0.##" Width="110"
-                                 Value="{Binding Electricity.LowBalanceThresholdInput, Mode=TwoWay}" />
-                  <TextBlock Grid.Column="2" Text="度" FontSize="12" VerticalAlignment="Center"
-                             Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
                 </Grid>
-                <ToggleSwitch Content="低于阈值时发送系统通知" OnContent="开" OffContent="关"
-                              IsChecked="{Binding Electricity.NotifyLowBalance, Mode=TwoWay}"
-                              FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}"
-                           Text="首次查询只建立提醒基线；之后新低于阈值的宿舍会提醒一次，充值恢复后再次变低可重新提醒。" />
-              </StackPanel>
-            </Border>
 
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="16"
-                    IsVisible="{Binding Electricity.HasRooms}">
-              <StackPanel Spacing="8">
-                <TextBlock Text="选择宿舍" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TodoTextPrimary}" />
-                <ListBox ItemsSource="{Binding Electricity.Rooms}"
-                         SelectedItem="{Binding Electricity.SelectedRoom, Mode=TwoWay}"
-                         Focusable="False" IsTabStop="False"
-                         MaxHeight="230" Background="Transparent">
-                  <ListBox.ItemTemplate>
-                    <DataTemplate x:DataType="models:ElectricityRoom">
-                      <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12">
-                        <TextBlock Grid.Column="0" Text="{Binding RoomName}" FontSize="12"
-                                   TextTrimming="CharacterEllipsis" />
-                        <TextBlock Grid.Column="1" Text="{Binding Odd, StringFormat='{}{0:F2} 度'}"
-                                   FontSize="12" Foreground="{DynamicResource TodoAccent}" />
-                        <TextBlock Grid.Column="2" Text="{Binding StatusText}" FontSize="11"
-                                   Foreground="{DynamicResource TodoTextTertiary}" />
-                      </Grid>
-                    </DataTemplate>
-                  </ListBox.ItemTemplate>
-                </ListBox>
-              </StackPanel>
-            </Border>
-
-            <Border Background="{DynamicResource TodoSurface}" CornerRadius="6" Padding="16">
-              <StackPanel Spacing="12">
-                <TextBlock Text="水费与统一认证" FontSize="13" FontWeight="SemiBold"
-                           Foreground="{DynamicResource TodoTextPrimary}" />
-                <Border Background="{DynamicResource TodoAccentSoft}" CornerRadius="4" Padding="10,7">
-                  <StackPanel Orientation="Horizontal" Spacing="8">
-                    <TextBlock Text="统一认证" FontSize="11" FontWeight="SemiBold"
-                               VerticalAlignment="Center" Foreground="{DynamicResource TodoAccent}" />
-                    <TextBlock Text="{Binding WaterCredentialStatus}" FontSize="11" TextWrapping="Wrap"
-                               VerticalAlignment="Center" Foreground="{DynamicResource TodoTextSecondary}" />
+                <!-- 分段切换：按天用量 / 按月用量 -->
+                <Border Name="ChartModeToggle" Grid.Row="0" Grid.Column="1"
+                        Background="{DynamicResource TodoDialogBackground}"
+                        BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1"
+                        CornerRadius="8" Padding="3"
+                        VerticalAlignment="Center" HorizontalAlignment="Left">
+                  <StackPanel Orientation="Horizontal" Spacing="3">
+                    <Button Name="DailyModeButton" Classes="chart-seg"
+                            Classes.active="{Binding UtilityUsage.IsDailyMode}"
+                            Content="按天用量" Click="OnDailyModeClick" />
+                    <Button Name="MonthlyModeButton" Classes="chart-seg"
+                            Classes.active="{Binding UtilityUsage.IsMonthlyMode}"
+                            Content="按月用量" Click="OnMonthlyModeClick" />
                   </StackPanel>
                 </Border>
-                <StackPanel Spacing="4">
-                  <ToggleSwitch Content="显示往期水费" OnContent="开" OffContent="关"
-                                IsChecked="{Binding ShowWaterHistory, Mode=TwoWay}"
-                                IsEnabled="{Binding !Water.IsLoading}"
-                                FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Text="开启后逐页读取并缓存历史账单，首次查询可能稍慢" FontSize="11"
-                             TextWrapping="Wrap" Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-              </StackPanel>
-            </Border>
-          </StackPanel>
-        </Grid>
+              </Grid>
+
+              <!-- 双柱状图并排（宽屏 2 列，窄屏自动堆叠） -->
+              <Grid Name="ChartsGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                    ColumnSpacing="14" RowSpacing="14">
+
+                <!-- 用电量柱状图 -->
+                <Border Name="ElectricityChartCard" Grid.Row="0" Grid.Column="0" Classes="chart-surface">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="1">
+                        <TextBlock Text="用电量（度）" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                        <TextBlock Text="{Binding UtilityUsage.CurrentElectricitySummary}"
+                                   FontSize="11.5" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top">
+                        <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{DynamicResource TodoAccent}" />
+                        <TextBlock Text="峰值" FontSize="10.5" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoTextTertiary}" />
+                      </StackPanel>
+                    </Grid>
+
+                    <!-- 垂直柱状图绘图区 -->
+                    <Grid Height="162" Margin="0,4,0,0">
+                      <!-- 水平参考基线 -->
+                      <Border VerticalAlignment="Top" Margin="0,22,0,0" Height="1" Opacity="0.45"
+                              Background="{DynamicResource TodoBorder}" />
+                      <Border VerticalAlignment="Top" Margin="0,78,0,0" Height="1" Opacity="0.45"
+                              Background="{DynamicResource TodoBorder}" />
+                      <Border VerticalAlignment="Bottom" Margin="0,0,0,24" Height="1"
+                              Background="{DynamicResource TodoBorder}" />
+
+                      <!-- 按天（近 7 天） -->
+                      <ItemsControl ItemsSource="{Binding UtilityUsage.WeeklyPoints}"
+                                    IsVisible="{Binding UtilityUsage.IsDailyMode}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:UtilityWeeklyUsagePoint">
+                            <Grid RowDefinitions="22,116,24" Background="Transparent"
+                                  ToolTip.Tip="{Binding ElectricityTip}">
+                              <TextBlock Grid.Row="0" Text="{Binding ElectricityText}" FontSize="10.5"
+                                         FontWeight="SemiBold" HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom" Margin="0,0,0,3"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource TodoTextSecondary}" />
+                              <Border Grid.Row="1" Classes="chart-bar"
+                                      Classes.peak="{Binding IsElectricityPeak}"
+                                      Classes.empty="{Binding !HasElectricity}"
+                                      Height="{Binding ElectricityBarHeight}" />
+                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+
+                      <!-- 按月（近 6 个月） -->
+                      <ItemsControl ItemsSource="{Binding UtilityUsage.MonthlyPoints}"
+                                    IsVisible="{Binding UtilityUsage.IsMonthlyMode}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:UtilityWeeklyUsagePoint">
+                            <Grid RowDefinitions="22,116,24" Background="Transparent"
+                                  ToolTip.Tip="{Binding ElectricityTip}">
+                              <TextBlock Grid.Row="0" Text="{Binding ElectricityText}" FontSize="10.5"
+                                         FontWeight="SemiBold" HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom" Margin="0,0,0,3"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource TodoTextSecondary}" />
+                              <Border Grid.Row="1" Classes="chart-bar"
+                                      Classes.peak="{Binding IsElectricityPeak}"
+                                      Classes.empty="{Binding !HasElectricity}"
+                                      Height="{Binding ElectricityBarHeight}" />
+                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+
+                <!-- 用水量柱状图 -->
+                <Border Name="WaterChartCard" Grid.Row="0" Grid.Column="1" Classes="chart-surface">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <StackPanel Grid.Column="0" Spacing="1">
+                        <TextBlock Text="用水量（m³）" FontSize="13.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                        <TextBlock Text="{Binding UtilityUsage.CurrentWaterSummary}"
+                                   FontSize="11.5" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                      </StackPanel>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top">
+                        <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
+                                Background="{DynamicResource TodoSourcePigaiForeground}" />
+                        <TextBlock Text="峰值" FontSize="10.5" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoTextTertiary}" />
+                      </StackPanel>
+                    </Grid>
+
+                    <!-- 垂直柱状图绘图区 -->
+                    <Grid Height="162" Margin="0,4,0,0">
+                      <Border VerticalAlignment="Top" Margin="0,22,0,0" Height="1" Opacity="0.45"
+                              Background="{DynamicResource TodoBorder}" />
+                      <Border VerticalAlignment="Top" Margin="0,78,0,0" Height="1" Opacity="0.45"
+                              Background="{DynamicResource TodoBorder}" />
+                      <Border VerticalAlignment="Bottom" Margin="0,0,0,24" Height="1"
+                              Background="{DynamicResource TodoBorder}" />
+
+                      <!-- 按天（近 7 天） -->
+                      <ItemsControl ItemsSource="{Binding UtilityUsage.WeeklyPoints}"
+                                    IsVisible="{Binding UtilityUsage.IsDailyMode}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:UtilityWeeklyUsagePoint">
+                            <Grid RowDefinitions="22,116,24" Background="Transparent"
+                                  ToolTip.Tip="{Binding WaterTip}">
+                              <TextBlock Grid.Row="0" Text="{Binding WaterText}" FontSize="10.5"
+                                         FontWeight="SemiBold" HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom" Margin="0,0,0,3"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource TodoTextSecondary}" />
+                              <Border Grid.Row="1" Classes="chart-bar water"
+                                      Classes.peak="{Binding IsWaterPeak}"
+                                      Classes.empty="{Binding !HasWater}"
+                                      Height="{Binding WaterBarHeight}" />
+                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+
+                      <!-- 按月（近 6 个月） -->
+                      <ItemsControl ItemsSource="{Binding UtilityUsage.MonthlyPoints}"
+                                    IsVisible="{Binding UtilityUsage.IsMonthlyMode}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <UniformGrid Rows="1" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:UtilityWeeklyUsagePoint">
+                            <Grid RowDefinitions="22,116,24" Background="Transparent"
+                                  ToolTip.Tip="{Binding WaterTip}">
+                              <TextBlock Grid.Row="0" Text="{Binding WaterText}" FontSize="10.5"
+                                         FontWeight="SemiBold" HorizontalAlignment="Center"
+                                         VerticalAlignment="Bottom" Margin="0,0,0,3"
+                                         TextTrimming="CharacterEllipsis"
+                                         Foreground="{DynamicResource TodoTextSecondary}" />
+                              <Border Grid.Row="1" Classes="chart-bar water"
+                                      Classes.peak="{Binding IsWaterPeak}"
+                                      Classes.empty="{Binding !HasWater}"
+                                      Height="{Binding WaterBarHeight}" />
+                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                            </Grid>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </Grid>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <TextBlock Text="— 表示暂无可计算数据；电费从两次查询形成读数差值后开始统计，悬停柱条可查看明细。"
+                         FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextTertiary}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 第三行：往期水费明细（在设置中开启「显示往期水费」后展示） -->
+          <Border Classes="settings-card" Padding="20"
+                  IsVisible="{Binding Water.ShowHistoryBills}">
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <TextBlock Grid.Column="0" Text="往期水费账单" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <TextBlock Grid.Column="1" Text="{Binding Water.HistoryCountText}" FontSize="11.5"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+              <ItemsControl ItemsSource="{Binding Water.HistoryBills}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:WaterBill">
+                    <Border Background="{DynamicResource TodoDialogBackground}"
+                            BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1"
+                            CornerRadius="6" Padding="12,9" Margin="0,3">
+                      <Grid ColumnDefinitions="*,Auto,Auto" RowDefinitions="Auto,Auto" ColumnSpacing="14">
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding WaterType}" FontSize="13.5"
+                                   FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Usage, StringFormat='{}{0:F2} m³'}"
+                                   FontSize="12.5" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBlock Grid.Row="0" Grid.Column="2" Text="{Binding Fee, StringFormat='{}¥ {0:F2}'}"
+                                   FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoSourcePigaiForeground}" />
+                        <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="3"
+                                    Orientation="Horizontal" Spacing="5" Margin="0,3,0,0">
+                          <TextBlock Text="{Binding StartDate}" FontSize="11"
+                                     Foreground="{DynamicResource TodoTextTertiary}" />
+                          <TextBlock Text="–" FontSize="11"
+                                     Foreground="{DynamicResource TodoTextTertiary}" />
+                          <TextBlock Text="{Binding EndDate}" FontSize="11"
+                                     Foreground="{DynamicResource TodoTextTertiary}" />
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Text="{Binding Water.LastUpdatedText}" FontSize="11"
+                         Foreground="{DynamicResource TodoTextTertiary}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 底部设置入口提示 -->
+          <Border Classes="settings-card" Padding="14,12">
+            <Grid Name="FooterTipGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                  ColumnSpacing="12" RowSpacing="8">
+              <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
+                         FontSize="12" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextSecondary}"
+                         Text="完美校园学号、低电量预警阈值、默认宿舍与往期水费开关已移至「设置 → 通用 → 宿舍水电费」。" />
+              <Button Name="FooterSettingsButton" Grid.Row="0" Grid.Column="1"
+                      Classes="outline" Content="前往设置" Padding="11,5" FontSize="12"
+                      VerticalAlignment="Center" HorizontalAlignment="Left"
+                      Command="{Binding OpenUtilitySettingsCommand}" />
+            </Grid>
+          </Border>
+
         </StackPanel>
       </ScrollViewer>
     </Grid>

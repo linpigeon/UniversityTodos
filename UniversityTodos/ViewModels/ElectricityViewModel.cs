@@ -60,14 +60,15 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         : DefaultLowBalanceThreshold;
 
     public bool HasRooms => Rooms.Count > 0;
+    public bool HasMultipleRooms => Rooms.Count > 1;
     public bool HasSelectedRoom => SelectedRoom is not null;
     public bool SelectedRoomLowBalance => SelectedRoom is not null && SelectedRoom.Odd < LowBalanceThreshold;
     public string LastUpdatedText => LastUpdated is { } time
         ? $"更新于 {time:MM-dd HH:mm}"
         : "尚未更新";
     public string EmptyMessage => string.IsNullOrWhiteSpace(Account)
-        ? "请先在配置区输入并保存完美校园学号。"
-        : "还没有电费数据，点击右上角「刷新」查询。";
+        ? "请先到「设置 → 通用 → 宿舍水电费」输入并保存完美校园学号。"
+        : "还没有电费数据，点击右上角「立即刷新」查询。";
     public string SelectedRoomName => SelectedRoom?.RoomName ?? string.Empty;
     public string SelectedRoomOverviewName => SelectedRoom?.RoomName ?? "暂无电费数据";
     public string SelectedRoomStatusText => SelectedRoom?.StatusText ?? string.Empty;
@@ -168,7 +169,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
             RecordedAt = now,
             Use = room.Use,
         });
-        var cutoff = now.Date.AddDays(-90);
+        var cutoff = now.Date.AddDays(-200);
         return previous.Concat(current)
             .Where(s => !string.IsNullOrWhiteSpace(s.RoomVerify)
                 && double.IsFinite(s.Use) && s.RecordedAt >= cutoff)
@@ -193,6 +194,26 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         var usage = current.Use - previous.Use;
         if (days <= 0 || !double.IsFinite(usage) || usage < -0.0001) return null;
         return Math.Max(0, usage) / days;
+    }
+
+    internal double? GetMonthlyUsage(int year, int month, DateTime today)
+    {
+        var daysInMonth = DateTime.DaysInMonth(year, month);
+        var lastDay = year == today.Year && month == today.Month
+            ? Math.Min(daysInMonth, today.Day)
+            : daysInMonth;
+
+        double total = 0;
+        var found = false;
+        for (var day = 1; day <= lastDay; day++)
+        {
+            if (GetDailyUsage(new DateTime(year, month, day)) is { } daily)
+            {
+                total += daily;
+                found = true;
+            }
+        }
+        return found ? total : null;
     }
 
     public void ApplyUsageSnapshotsForCheck(IEnumerable<ElectricityUsageSnapshot> snapshots)
@@ -227,6 +248,12 @@ public sealed partial class ElectricityViewModel : ViewModelBase
             UsageHistoryChanged?.Invoke();
         }
         SettingsChanged?.Invoke(changed);
+    }
+
+    partial void OnRoomsChanged(ObservableCollection<ElectricityRoom> value)
+    {
+        OnPropertyChanged(nameof(HasRooms));
+        OnPropertyChanged(nameof(HasMultipleRooms));
     }
 
     partial void OnAccountChanged(string value) => OnPropertyChanged(nameof(EmptyMessage));

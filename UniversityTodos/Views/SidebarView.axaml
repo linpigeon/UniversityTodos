@@ -3,86 +3,111 @@
              xmlns:vm="using:UniversityTodos.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="252" d:DesignHeight="700"
+             mc:Ignorable="d" d:DesignWidth="240" d:DesignHeight="700"
              x:Class="UniversityTodos.Views.SidebarView"
              x:DataType="vm:MainViewModel">
 
   <!--
-    侧边栏内容（用户资料 + 导航 + 状态栏）。
-    宽屏：放在三栏布局的第一列；窄屏（手机）：作为覆盖式抽屉浮层复用。
-    抽成 UserControl 就是为了两种布局共用同一份结构，样式不分叉。
+    Win11 Fluent 2 NavigationView 侧边栏（宽屏落在 Mica 上，窄屏复用为抽屉）：
+      - 导航项按「任务视图 / 校园工具 / 归档与汇总」分组，选中项带 3x16px 主题色圆角短竖条；
+      - 底部固定「设置与账号」入口 + 用户资料卡（点击直达账号设置，已移除误触风险的退出按钮）。
   -->
   <Border Background="{Binding SidebarBrush}">
-    <Grid RowDefinitions="Auto,*,Auto">
+    <Grid RowDefinitions="*,Auto">
 
-      <!-- 顶部：用户 + 刷新 -->
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="16,14,10,10">
-        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10">
-          <!-- 头像：有图用图，没图用姓名首字占位 -->
-          <Panel Width="34" Height="34" VerticalAlignment="Center">
-            <Border CornerRadius="17" Background="{DynamicResource TodoAccent}"
-                    IsVisible="{Binding !HasAvatar}">
-              <TextBlock Text="{Binding UserInitial}" Foreground="White"
-                         FontSize="15" FontWeight="SemiBold"
-                         HorizontalAlignment="Center" VerticalAlignment="Center" />
-            </Border>
-            <Border CornerRadius="17" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
-              <Image Source="{Binding UserAvatar}" Stretch="UniformToFill" />
-            </Border>
-          </Panel>
-
-          <StackPanel VerticalAlignment="Center" MaxWidth="150">
-            <TextBlock Text="{Binding UserName}" FontSize="13" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoTextPrimary}"
-                       TextTrimming="CharacterEllipsis"
-                       ToolTip.Tip="{Binding UserName}" />
-            <TextBlock Text="{Binding UserSubtitle}" FontSize="11"
-                       Foreground="{DynamicResource TodoTextTertiary}"
-                       TextTrimming="CharacterEllipsis"
-                       ToolTip.Tip="{Binding UserSubtitle}" />
-          </StackPanel>
-        </StackPanel>
-
-        <Button Grid.Column="1" Classes="tool" Click="OnRefreshClick"
-                ToolTip.Tip="立即同步（再次点击可取消）">
-          <TextBlock Classes="icon" Text="&#xF021;" />
-        </Button>
-      </Grid>
-
-      <!-- 导航 -->
-      <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-        <ItemsControl ItemsSource="{Binding NavItems}" Margin="6,4">
+      <!-- 分组导航列表 -->
+      <ScrollViewer Grid.Row="0" VerticalScrollBarVisibility="Auto">
+        <ItemsControl ItemsSource="{Binding NavItems}" Margin="8,4,8,8">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:NavItem">
-              <Border Name="NavRow" Classes="navrow"
-                      Classes.selected="{Binding IsSelected}"
-                      Tapped="OnNavTapped"
-                      Margin="0,1">
-                <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,8">
-                  <TextBlock Grid.Column="0" Classes="icon" Text="{Binding Glyph}"
-                             Foreground="{DynamicResource TodoAccent}" />
-                  <TextBlock Grid.Column="1" Text="{Binding Label}" Margin="12,0,0,0"
-                             FontSize="13" VerticalAlignment="Center"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <Border Grid.Column="2" Classes="badge" IsVisible="{Binding HasBadge}">
-                    <TextBlock Text="{Binding BadgeText}" />
-                  </Border>
-                </Grid>
-              </Border>
+              <StackPanel>
+                <TextBlock Text="{Binding GroupHeader}"
+                           IsVisible="{Binding HasGroupHeader}"
+                           FontSize="11" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Margin="12,10,8,4" />
+
+                <Border Name="NavRow" Classes="navrow"
+                        Classes.selected="{Binding IsSelected}"
+                        Tapped="OnNavTapped"
+                        Margin="0,1">
+                  <Grid ColumnDefinitions="6,Auto,*,Auto" Margin="4,8,10,8">
+                    <!-- Fluent 2 选中短竖条 -->
+                    <Border Grid.Column="0" Classes="nav-pill"
+                            IsVisible="{Binding IsSelected}"
+                            HorizontalAlignment="Left" />
+                    <TextBlock Grid.Column="1" Classes="icon" Text="{Binding Glyph}"
+                               FontSize="14" Margin="4,0,0,0" Width="18" TextAlignment="Center"
+                               Foreground="{DynamicResource TodoAccent}" />
+                    <TextBlock Grid.Column="2" Classes="nav-label" Text="{Binding Label}"
+                               Margin="10,0,6,0" FontSize="13" VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <Border Grid.Column="3" Classes="badge" IsVisible="{Binding HasBadge}"
+                            VerticalAlignment="Center">
+                      <TextBlock Text="{Binding BadgeText}" />
+                    </Border>
+                  </Grid>
+                </Border>
+              </StackPanel>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
         </ItemsControl>
       </ScrollViewer>
 
-      <!-- 底部：操作按钮。登录态/同步状态等信息已移到「设置 → 关于」。 -->
-      <StackPanel Grid.Row="2" Margin="16,8,16,14" Spacing="6">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <Button Classes="outline" Content="退出登录" Click="OnLogoutClick"
-                  HorizontalAlignment="Left" Padding="10,5" FontSize="11" />
-          <Button Classes="tool" ToolTip.Tip="设置" Click="OnSettingsClick">
-            <TextBlock Classes="icon" Text="&#xF013;" />
-          </Button>
-        </StackPanel>
+      <!-- 底部固定区：分割线 + 设置与账号 + 用户资料卡 -->
+      <StackPanel Grid.Row="1" Margin="8,4,8,10" Spacing="4">
+        <Border Height="1" Background="{DynamicResource TodoBorder}" Margin="6,2,6,4" />
+
+        <Border Classes="navrow" Classes.selected="{Binding SettingsOpen}"
+                Tapped="OnSettingsTapped">
+          <Grid ColumnDefinitions="6,Auto,*" Margin="4,8,10,8">
+            <Border Grid.Column="0" Classes="nav-pill"
+                    IsVisible="{Binding SettingsOpen}"
+                    HorizontalAlignment="Left" />
+            <TextBlock Grid.Column="1" Classes="icon" Text="&#xF013;"
+                       FontSize="14" Margin="4,0,0,0" Width="18" TextAlignment="Center"
+                       Foreground="{DynamicResource TodoTextSecondary}" />
+            <TextBlock Grid.Column="2" Classes="nav-label" Text="设置与账号"
+                       Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center"
+                       TextTrimming="CharacterEllipsis"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+          </Grid>
+        </Border>
+
+        <!-- 用户卡片：点击直达设置页「账号」，不再把危险的「退出登录」暴露在侧栏底部 -->
+        <Border Classes="navrow" Padding="8,7" Tapped="OnProfileTapped"
+                ToolTip.Tip="管理雨课堂 / 学习通 / 批改网账号与个人信息">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+            <Panel Grid.Column="0" Width="32" Height="32" VerticalAlignment="Center">
+              <Border CornerRadius="16" Background="{DynamicResource TodoAccent}"
+                      IsVisible="{Binding !HasAvatar}">
+                <TextBlock Text="{Binding UserInitial}"
+                           Foreground="{DynamicResource TodoAccentOnFill}"
+                           FontSize="14" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Border>
+              <Border CornerRadius="16" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
+                <Image Source="{Binding UserAvatar}" Stretch="UniformToFill" />
+              </Border>
+            </Panel>
+
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+              <TextBlock Text="{Binding UserName}" FontSize="12.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TodoTextPrimary}"
+                         TextTrimming="CharacterEllipsis" />
+              <TextBlock Text="{Binding UserSubtitle}" FontSize="11"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         TextTrimming="CharacterEllipsis"
+                         IsVisible="{Binding UserSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+            </StackPanel>
+
+            <Button Grid.Column="2" Classes="tool" Click="OnRefreshClick"
+                    Padding="6" ToolTip.Tip="立即同步（再次点击可取消）">
+              <TextBlock Classes="icon" Text="&#xF021;" FontSize="12" />
+            </Button>
+          </Grid>
+        </Border>
       </StackPanel>
     </Grid>
   </Border>

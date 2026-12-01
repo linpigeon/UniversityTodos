@@ -29,8 +29,8 @@ namespace UniversityTodos.Views;
 /// </summary>
 public class WidgetWindow : Window
 {
-    private const double DefaultWidth = 340;
-    private const double DefaultHeight = 460;
+    private const double DefaultWidth = 360;
+    private const double DefaultHeight = 480;
     private const double EdgeMargin = 24;
 
     /// <summary>窗口边缘多少 DIP 内按下视为「调整大小」而不是「拖动」。</summary>

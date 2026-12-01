@@ -530,6 +530,20 @@ public static class JsonSelfTest
                        && weekly.WeeklyPoints[^1].Electricity == 3
                        && weekly.WeeklyPoints[^1].Water == 3,
                     "周图表应组合最近七天的水电用量");
+                Assert(weekly.MonthlyPoints.Count == 6
+                       && weekly.MonthlyPoints[^1].Electricity is > 0
+                       && weekly.MonthlyPoints[^1].Water is > 0
+                       && weekly.MonthlyPoints[^1].ElectricityBarHeight > 10
+                       && weekly.MonthlyPoints[^1].WaterBarHeight > 10,
+                    "月柱状图应提供近 6 个月汇总与正高度柱条");
+                Assert(weekly.IsDailyMode && !weekly.IsMonthlyMode, "默认应处于按天用量模式");
+                weekly.SetMonthlyMode();
+                Assert(!weekly.IsDailyMode && weekly.IsMonthlyMode, "切换到按月模式后状态应更新");
+                weekly.SetDailyMode();
+                Assert(weekly.IsDailyMode
+                       && UtilityUsageViewModel.ComputeBarHeight(null, 10) == 4
+                       && UtilityUsageViewModel.ComputeBarHeight(10, 10) == 112,
+                    "柱状图高度计算应覆盖空值与峰值边界");
             });
 
             Check("周用量：长查询间隔按天数均摊", () =>
@@ -4668,6 +4682,200 @@ public static class JsonSelfTest
             Assert(InAppWebSessionBridge.ShouldUpdateYktSession(baseSession,
                 new YktSession { SessionId = "s1", CsrfToken = "c1", ExpiresAt = new DateTimeOffset(2026, 12, 20, 0, 0, 0, TimeSpan.Zero) }),
                 "过期时间显著延后应触发回写续期");
+        });
+
+        Check("OverviewCardConfig：源生成序列化往返与倒计时计算", () =>
+        {
+            var settings = new AppSettings
+            {
+                DetailWidth = 380,
+                OverviewCards =
+                [
+                    OverviewCardConfig.CreatePreset(OverviewCardConfig.KindPending),
+                    new OverviewCardConfig
+                    {
+                        Id = "custom-1",
+                        Kind = OverviewCardConfig.KindCustom,
+                        Title = "期末倒计时",
+                        TargetDate = "2026-12-20",
+                        TargetUrl = "https://example.edu.cn/",
+                        AccentKind = "warn",
+                    },
+                ],
+            };
+            var json = JsonSerializer.Serialize(settings, AppJsonContext.Default.AppSettings);
+            var restored = JsonSerializer.Deserialize(json, AppJsonContext.Default.AppSettings);
+            Assert(restored is not null
+                   && restored.DetailWidth == 380
+                   && restored.OverviewCards is { Count: 2 }
+                   && restored.OverviewCards[1].Title == "期末倒计时"
+                   && restored.OverviewCards[1].TargetDate == "2026-12-20",
+                "OverviewCards 与 DetailWidth 必须支持源生成 JSON 往返");
+
+            var today = new DateTime(2026, 12, 1);
+            Assert(MainViewModel.TryFormatCountdown("2026-12-20", today, out var v1, out var u1, out var t1)
+                   && v1 == "19" && u1 == "天后" && t1 == "倒计时",
+                "未来目标日期应计算为正倒计时天数");
+            Assert(MainViewModel.TryFormatCountdown("2026-12-01", today, out var v2, out _, out var t2)
+                   && v2 == "就是今天" && t2 == "今日目标",
+                "当天目标日期应提示就是今天");
+            Assert(MainViewModel.TryFormatCountdown("2026-11-28", today, out var v3, out var u3, out var t3)
+                   && v3 == "3" && u3 == "天前" && t3 == "已过目标",
+                "已过目标日期应计算为天前");
+            Assert(!MainViewModel.TryFormatCountdown("not-a-date", today, out _, out _, out _),
+                "非法日期文本应返回 false");
+        });
+
+        Check("MainViewModel：可自定义顶部 Bento 卡片增删改序与按需详情面板收起", () =>
+        {
+            var prevCards = AppSettings.Current.OverviewCards;
+            try
+            {
+                AppSettings.Current.OverviewCards = null;
+                var vm = new MainViewModel();
+                Assert(vm.OverviewCards.Count == 3, "默认应初始化 3 张内置卡片");
+                Assert(!vm.AddPresetOverviewCard(OverviewCardConfig.KindPending), "已存在的内置卡片不应重复添加");
+                Assert(vm.AddPresetOverviewCard(OverviewCardConfig.KindExams) && vm.OverviewCards.Count == 4,
+                    "应允许添加未展示的内置实时卡片");
+
+                var custom = vm.AddCustomOverviewCard(new OverviewCardConfig
+                {
+                    Title = "英语六级",
+                    Value = "550",
+                    Unit = "目标分",
+                    TagText = "冲刺",
+                    Subtitle = "每天一套真题",
+                });
+                Assert(vm.OverviewCards.Count == 5 && custom.PrimaryValue == "550" && custom.Unit == "目标分",
+                    "应支持用户自建自定义顶部卡片");
+                Assert(vm.MoveOverviewCard(custom.Id, -1) && vm.OverviewCards[3].Id == custom.Id,
+                    "应支持调整顶部卡片顺序");
+                Assert(vm.RemoveOverviewCard(custom.Id) && vm.OverviewCards.Count == 4,
+                    "应支持移除指定顶部卡片");
+                vm.ResetDefaultOverviewCards();
+                Assert(vm.OverviewCards.Count == 3
+                       && vm.OverviewCards[2].Kind == OverviewCardConfig.KindUtility,
+                    "恢复默认后应回到 3 张标准卡片且第 3 张为合并后的水电费卡片");
+
+                var normalized = MainViewModel.NormalizeOverviewConfigs(
+                [
+                    OverviewCardConfig.CreatePreset(OverviewCardConfig.KindPending),
+                    new OverviewCardConfig { Id = "legacy-elec", Kind = OverviewCardConfig.KindElectricity, Title = "宿舍电费" },
+                    new OverviewCardConfig { Id = "legacy-water", Kind = OverviewCardConfig.KindWater, Title = "宿舍水费" },
+                ]);
+                Assert(normalized.Count == 2 && normalized[1].Kind == OverviewCardConfig.KindUtility,
+                    "旧版电费与水费两张卡片应自动合并去重为单张宿舍水电费卡片");
+
+                var classCard = new OverviewCardViewModel(OverviewCardConfig.CreatePreset(OverviewCardConfig.KindNextClass));
+                var sessions = new[]
+                {
+                    new ClassSessionViewModel(new ClassSession { Name = "操作系统", StartTime = "14:00", EndTime = "15:35", Location = "教3-201" }),
+                    new ClassSessionViewModel(new ClassSession { Name = "计算机网络", StartTime = "16:00", EndTime = "17:35", Location = "教2-105" }),
+                };
+                MainViewModel.PopulateNextClassCardCore(classCard, sessions, "2026-09-07", new DateTime(2026, 12, 1, 14, 30, 0));
+                Assert(classCard.Title == "当前课程"
+                       && classCard.PrimaryValue == "操作系统"
+                       && classCard.Unit == "教3-201"
+                       && classCard.ShowProgressBar
+                       && classCard.ProgressPercent > 30 && classCard.ProgressPercent < 33
+                       && classCard.TagText.Contains("上课中")
+                       && classCard.Subtitle.Contains("下节：16:00 计算机网络 · 教2-105"),
+                    "正在上课时卡片应展示当前课程、课程地点、进度条与下一堂课及地点");
+
+                MainViewModel.PopulateNextClassCardCore(classCard, sessions, "2026-09-07", new DateTime(2026, 12, 1, 13, 20, 0));
+                Assert(classCard.Title == "下一节课程"
+                       && classCard.PrimaryValue == "操作系统"
+                       && classCard.Unit == "教3-201"
+                       && !classCard.ShowProgressBar
+                       && classCard.TagText == "下节 14:00"
+                       && classCard.Subtitle.Contains("再下节：16:00 计算机网络 · 教2-105"),
+                    "课前卡片应展示下一节课程与地点并附带再下一节预告");
+
+                var examCard = new OverviewCardViewModel(OverviewCardConfig.CreatePreset(OverviewCardConfig.KindExams));
+                var exams = new[]
+                {
+                    new ExamListItemViewModel(new ExamInfo
+                    {
+                        CourseName = "高等数学",
+                        Location = "教1-302",
+                        StartAt = new DateTime(2026, 12, 18, 9, 0, 0),
+                        EndAt = new DateTime(2026, 12, 18, 11, 0, 0),
+                    }),
+                    new ExamListItemViewModel(new ExamInfo
+                    {
+                        CourseName = "大学物理",
+                        Location = "教2-108",
+                        StartAt = new DateTime(2026, 12, 20, 14, 0, 0),
+                        EndAt = new DateTime(2026, 12, 20, 16, 0, 0),
+                    }),
+                };
+                MainViewModel.PopulateExamsCardCore(examCard, exams, new DateTime(2026, 12, 1, 15, 0, 0));
+                Assert(examCard.PrimaryValue == "高等数学"
+                       && examCard.Unit == "教1-302"
+                       && examCard.TagText.StartsWith("12-18")
+                       && examCard.Subtitle == "下一场：12-20 大学物理 · 教2-108",
+                    "近期考试卡片应大字显示科目、右侧小字显示地点、胶囊显示日期、底部小字显示下一场考试信息");
+
+                MainViewModel.PopulateNextClassCardCore(classCard, sessions, "2026-09-07", new DateTime(2026, 12, 1, 18, 0, 0));
+                Assert(classCard.PrimaryValue == "已全部上完" && classCard.TagText == "今日已结课",
+                    "当天课程结束后卡片应提示已全部上完");
+
+                MainViewModel.PopulateNextClassCardCore(classCard, [], "2026-09-07", new DateTime(2026, 12, 1, 10, 0, 0));
+                Assert(classCard.PrimaryValue == "今日无课" && classCard.TagText == "今日空闲",
+                    "当天无排课时卡片应提示今日无课");
+
+                Assert(!vm.HasDetailSelection, "未选中任何事项时按需详情面板应默认收起");
+                var sample = new TodoItemViewModel(new TodoItem
+                {
+                    Id = "t-1",
+                    Title = "演示作业",
+                    Kind = TodoKind.Homework,
+                    Status = TodoStatus.NotStarted,
+                });
+                vm.SelectedItem = sample;
+                Assert(vm.HasDetailSelection, "选中待办后按需详情面板应自动展开");
+                vm.CloseDetail();
+                Assert(!vm.HasDetailSelection && vm.SelectedItem is null,
+                    "CloseDetail 应清除选中态并收起详情面板");
+            }
+            finally
+            {
+                AppSettings.Current.OverviewCards = prevCards;
+            }
+        });
+
+        Check("DisplayText.SimplifySubject：精简科目名并合并同名课程分组", () =>
+        {
+            Assert(DisplayText.SimplifySubject("2026秋-概率论与数理统计B（2026秋-计算机2301班）") == "概率论与数理统计B",
+                "应同时剥离开头学期与末尾班级括号");
+            Assert(DisplayText.SimplifySubject("大学物理（2026秋-电子信息2302班）") == "大学物理",
+                "应剥离末尾班级括号");
+            Assert(DisplayText.SimplifySubject("数据结构与算法-软件工程2301班") == "数据结构与算法",
+                "应剥离末尾短横班级后缀");
+            Assert(DisplayText.SimplifySubject("高等数学（上）（2026秋-1班）") == "高等数学（上）",
+                "应保留课程本体的（上）后缀，只剥离行政班级括号");
+            Assert(DisplayText.SimplifySubject("马克思主义基本原理") == "马克思主义基本原理",
+                "纯课程名应原样保留");
+
+            var list = new TodoListViewModel { GroupMode = TodoGroupMode.Course };
+            var a = new TodoItemViewModel(new TodoItem
+            {
+                Id = "hw-sub-1", Kind = TodoKind.Homework,
+                Title = "第三章习题", CourseName = "概率论与数理统计B（2026秋-计算机2301班）",
+                Status = TodoStatus.NotStarted,
+            });
+            var b = new TodoItemViewModel(new TodoItem
+            {
+                Id = "cx-sub-2", Kind = TodoKind.Homework,
+                Title = "第四章测验", CourseName = "2026秋-概率论与数理统计B(计算机2302班)",
+                Status = TodoStatus.NotStarted,
+            });
+            list.Replace([a, b]);
+            Assert(a.CardTitle == "第三章习题" && a.SimplifiedSubject == "概率论与数理统计B",
+                "卡片主标题应为具体作业标题，精简科目应不含班级噪音");
+            Assert(list.VisibleItems.Count(x => x.IsGroupStart) == 1
+                   && list.VisibleItems[0].GroupLabel == "概率论与数理统计B · 2 项",
+                $"按科目分组应合并同名课程，实际：{list.VisibleItems[0].GroupLabel}");
         });
 
         await Task.CompletedTask.ConfigureAwait(false);

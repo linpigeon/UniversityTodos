@@ -131,7 +131,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         NavItems =
         [
-            new NavItem("myday", "我的一天", "\uF185", "今天到期与已过期的事项"),
+            new NavItem("myday", "我的一天", "\uF185", "今天到期与已过期的事项", "任务视图"),
             new NavItem("planned", "计划内", "\uF133", "所有有截止时间的事项，可按来源/课程分组并按时间或优先级排序"),
             // 图标：方框加一支笔（勾作业的意象）。**不能与「学习通网课」同图标**——
             // 两者原先都是 \uF19D（学士帽），侧栏上完全分不出来。
@@ -140,10 +140,10 @@ public sealed partial class MainViewModel : ViewModelBase
             new NavItem("course", "学习通网课", "\uF19D", "学习通各门课的未完成任务点汇总"),
             // 课表：整页覆盖展示（网格需要宽度），内容来自教务系统导入。
             // 图标用黑板：既与「计划内」的日历区分开，也贴合「上课」的意象。
-            new NavItem("timetable", "课表", "\uF51B", "周课表（可从教务系统一键导入）"),
+            new NavItem("timetable", "课表", "\uF51B", "周课表（可从教务系统一键导入）", "校园工具"),
             new NavItem("exam-info", "考试", "\uF073", "教务考试安排、学分与成绩"),
             new NavItem("electricity", "水电费", "\uF0E7", "宿舍电费与水费总览"),
-            new NavItem("announcement", "公告", "\uF0A1", "课程公告，未读的排在前面"),
+            new NavItem("announcement", "公告", "\uF0A1", "课程公告，未读的排在前面", "归档与汇总"),
             new NavItem("completed", "已完成", "\uF058", "雨课堂判定已完成的作业"),
             new NavItem("all", "全部", "\uF03A", "作业与公告的全部内容"),
         ];
@@ -201,6 +201,23 @@ public sealed partial class MainViewModel : ViewModelBase
             () => Electricity.NotifyLowBalance,
             Notifier);
         Electricity.SettingsChanged += changed => _ = RestartElectricityReminderAsync(changed);
+
+        Electricity.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(ElectricityViewModel.SelectedRoom)
+                or nameof(ElectricityViewModel.Rooms)
+                or nameof(ElectricityViewModel.LastUpdated)
+                or nameof(ElectricityViewModel.SelectedRoomLowBalance))
+                RefreshOverviewCards();
+        };
+        Water.BillsChanged += RefreshOverviewCards;
+        ExamInfo.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName is nameof(ExamInfoViewModel.Items)
+                or nameof(ExamInfoViewModel.HasItems))
+                RefreshOverviewCards();
+        };
+        InitializeOverviewCards();
     }
 
     /// <summary>
@@ -305,9 +322,22 @@ public sealed partial class MainViewModel : ViewModelBase
             ? new Avalonia.Controls.GridLength(0)
             : new Avalonia.Controls.GridLength(AppSettings.Current.SidebarWidth);
 
-    /// <summary>待办列表栏宽（详情栏吃剩余空间）。同样由视图代码后置应用。</summary>
+    /// <summary>待办列表栏宽（详情栏按需展开时参考）。同样由视图代码后置应用。</summary>
     public Avalonia.Controls.GridLength ListColumnWidth =>
         new(AppSettings.Current.ListWidth);
+
+    /// <summary>右侧按需详情面板是否打开（选中待办或课程时自动展开，未选中时收起避免大面积留白）。</summary>
+    public bool HasDetailSelection => SelectedItem is not null || CanShowCourseDetail;
+
+    /// <summary>右侧按需详情面板记忆宽度。</summary>
+    public double DetailPaneWidth => Math.Clamp(AppSettings.Current.DetailWidth, 300, 560);
+
+    /// <summary>主动收起右侧按需详情面板。</summary>
+    public void CloseDetail()
+    {
+        SelectedItem = null;
+        List.ClearCourseSelection();
+    }
 
     partial void OnSidebarCollapsedChanged(bool value) => OnPropertyChanged(nameof(SidebarColumnWidth));
 
@@ -317,7 +347,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 被分隔条拖到 0 的情况：直接恢复记忆宽度，而不是先「收起」一轮。
         if (!SidebarCollapsed && AppSettings.Current.SidebarWidth < 1)
         {
-            AppSettings.Current.SidebarWidth = 252;
+            AppSettings.Current.SidebarWidth = 240;
             OnPropertyChanged(nameof(SidebarColumnWidth));
             return;
         }
@@ -328,15 +358,15 @@ public sealed partial class MainViewModel : ViewModelBase
     /// GridSplitter 拖动结束后由视图调用：把当前栏宽记入设置。
     /// 侧边栏收起态（0）与过小值不落盘，避免把「隐藏」误存为宽度。
     /// </summary>
-    public void PersistPaneWidths(Avalonia.Controls.GridLength sidebar, Avalonia.Controls.GridLength list)
+    public void PersistPaneWidths(Avalonia.Controls.GridLength sidebar, Avalonia.Controls.GridLength list, double? detailWidth = null)
     {
         var changed = false;
         if (!SidebarCollapsed
             && sidebar.GridUnitType == Avalonia.Controls.GridUnitType.Pixel
-            && sidebar.Value >= 120
+            && sidebar.Value >= 180
             && Math.Abs(sidebar.Value - AppSettings.Current.SidebarWidth) > 0.5)
         {
-            AppSettings.Current.SidebarWidth = sidebar.Value;
+            AppSettings.Current.SidebarWidth = Math.Clamp(sidebar.Value, 180, 340);
             changed = true;
         }
 
@@ -345,6 +375,14 @@ public sealed partial class MainViewModel : ViewModelBase
             && Math.Abs(list.Value - AppSettings.Current.ListWidth) > 0.5)
         {
             AppSettings.Current.ListWidth = list.Value;
+            changed = true;
+        }
+
+        if (detailWidth is { } dw
+            && dw >= 300
+            && Math.Abs(dw - AppSettings.Current.DetailWidth) > 0.5)
+        {
+            AppSettings.Current.DetailWidth = Math.Clamp(dw, 300, 560);
             changed = true;
         }
 
@@ -536,12 +574,12 @@ public sealed partial class MainViewModel : ViewModelBase
     public string JwEffectiveLoginUrl =>
         string.IsNullOrWhiteSpace(JwLoginUrlInput) ? _jwProfile.LoginUrl ?? string.Empty : JwLoginUrlInput.Trim();
 
-    private static readonly Color PanelSidebarLight = Color.Parse("#F3F2F1");
-    private static readonly Color PanelListLight = Color.Parse("#FAF9F8");
+    private static readonly Color PanelSidebarLight = Color.Parse("#EEF2F7");
+    private static readonly Color PanelListLight = Color.Parse("#F9FAFC");
     private static readonly Color PanelSurfaceLight = Color.Parse("#FFFFFF");
-    private static readonly Color PanelSidebarDark = Color.Parse("#282828");
-    private static readonly Color PanelListDark = Color.Parse("#232323");
-    private static readonly Color PanelSurfaceDark = Color.Parse("#2E2E2E");
+    private static readonly Color PanelSidebarDark = Color.Parse("#1C2026");
+    private static readonly Color PanelListDark = Color.Parse("#24272D");
+    private static readonly Color PanelSurfaceDark = Color.Parse("#2B2F36");
 
     private static bool IsDark =>
         (Avalonia.Application.Current?.ActualThemeVariant ?? Avalonia.Styling.ThemeVariant.Light)
@@ -574,11 +612,15 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         var dark = IsDark;
         var w = PercentToVeil(WallpaperOpacityPercent);
-        VeilOpacity = w;
-        SidebarBrush = Translucent(dark ? PanelSidebarDark : PanelSidebarLight, w);
-        ListBrush = Translucent(dark ? PanelListDark : PanelListLight, w);
-        SurfaceBrush = Translucent(dark ? PanelSurfaceDark : PanelSurfaceLight, w);
-        VeilBrush = SolidColorBrush.Parse(dark ? "#000000" : "#FFFFFF");
+        VeilOpacity = HasWallpaper ? w : Math.Min(w, 0.35);
+        // 无壁纸时侧边栏尽量轻薄以透出 Win11 原生 Mica；有壁纸时随透明度滑块柔和透底。
+        var sidebarAlpha = HasWallpaper ? Math.Min(w, 0.86) : Math.Min(w, 0.52);
+        var listAlpha = Math.Min(0.96, w + (HasWallpaper ? 0.08 : 0.18));
+        var surfaceAlpha = Math.Min(0.98, w + 0.22);
+        SidebarBrush = Translucent(dark ? PanelSidebarDark : PanelSidebarLight, sidebarAlpha);
+        ListBrush = Translucent(dark ? PanelListDark : PanelListLight, listAlpha);
+        SurfaceBrush = Translucent(dark ? PanelSurfaceDark : PanelSurfaceLight, surfaceAlpha);
+        VeilBrush = SolidColorBrush.Parse(dark ? "#16191F" : "#F3F6FA");
     }
 
     /// <summary>滑块百分比换算成「白度」（面板与遮罩共用的不透明度，最低 0.15）。</summary>
@@ -616,6 +658,8 @@ public sealed partial class MainViewModel : ViewModelBase
         LoadWallpaper(null);
         SyncStatus = "已清除壁纸";
     }
+
+    partial void OnHasWallpaperChanged(bool value) => RefreshAppearanceBrushes();
 
     private bool LoadWallpaper(string? path)
     {
@@ -683,7 +727,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public string ListGroupButtonText => ListGroupModeIndex switch
     {
         1 => "分组：来源",
-        2 => "分组：课程",
+        2 => "分组：科目",
         _ => "分组：无",
     };
 
@@ -704,6 +748,13 @@ public sealed partial class MainViewModel : ViewModelBase
             or nameof(TodoListViewModel.HasSelectedCourse))
         {
             OnPropertyChanged(nameof(CanShowCourseDetail));
+            OnPropertyChanged(nameof(HasDetailSelection));
+        }
+
+        if (e.PropertyName is nameof(TodoListViewModel.Count)
+            or nameof(TodoListViewModel.HasAnyContent))
+        {
+            RefreshOverviewCards();
         }
     }
 
@@ -1681,9 +1732,9 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>今天要上的课（来自课表展开），只在「我的一天」视图顶部展示。</summary>
     public ObservableCollection<ClassSessionViewModel> TodayClasses { get; } = [];
 
-    /// <summary>是否展示「今天的课」区块：只在「我的一天」且当天有课。</summary>
+    /// <summary>是否展示「今天的课」数据存在标志（供课程卡片刷新使用）。</summary>
     public bool ShowTodayClasses => SelectedNav?.Key == "myday" && TodayClasses.Count > 0;
-    public bool ShowEmptyState => !List.HasAnyContent && !ShowTodayClasses;
+    public bool ShowEmptyState => !List.HasAnyContent;
 
     /// <summary>重算今天的课程（课表变化、跨天时调用）。</summary>
     private void RefreshTodayClasses()
@@ -1701,6 +1752,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(ShowTodayClasses));
         OnPropertyChanged(nameof(ShowEmptyState));
+        RefreshOverviewCards();
     }
 
     /// <summary>当前学期标识（导入时写入条目）。</summary>
@@ -2986,6 +3038,18 @@ public sealed partial class MainViewModel : ViewModelBase
         DrawerOpen = false;
     }
 
+    /// <summary>通知设置页滚动定位到「宿舍水电费」配置卡片。</summary>
+    public event Action? ScrollToUtilitySettingsRequested;
+
+    /// <summary>从水电费页快捷进入设置页「通用 → 宿舍水电费」。</summary>
+    [RelayCommand]
+    private void OpenUtilitySettings()
+    {
+        OpenSettings();
+        ShowSettingsTab(0);
+        ScrollToUtilitySettingsRequested?.Invoke();
+    }
+
     /// <summary>打开/关闭设置页（桌面端没有返回键，再点一次齿轮退出设置页）。</summary>
     public void ToggleSettings()
     {
@@ -3967,6 +4031,8 @@ public sealed partial class MainViewModel : ViewModelBase
         IEnumerable<TodoItemViewModel> source = _cache;
         if (keyword.Length > 0)
             source = source.Where(i => MatchesKeyword(i, keyword));
+        if (ShowQuickFilterChips && QuickSourceFilter != "all")
+            source = source.Where(MatchesQuickSourceFilter);
 
         IEnumerable<TodoItemViewModel> query = isCourseView
             ? []
@@ -4091,6 +4157,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 只清一个会让「先选课程、再选待办」时两块详情叠加显示（实际踩过）。
         SelectedItem = null;
         List.ClearCourseSelection();
+        QuickSourceFilter = "all";
         ApplyFilter();
         RefreshNavState();
         OnPropertyChanged(nameof(ListTitle));
@@ -4099,6 +4166,11 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowListLayoutControls));
         OnPropertyChanged(nameof(ShowTodayClasses));
         OnPropertyChanged(nameof(ShowEmptyState));
+        OnPropertyChanged(nameof(ShowQuickAddBar));
+        OnPropertyChanged(nameof(QuickAddPlaceholder));
+        OnPropertyChanged(nameof(ShowQuickFilterChips));
+        OnPropertyChanged(nameof(ShowMyDayLowElectricityBanner));
+        RefreshOverviewCards();
     }
 
     /// <summary>刷新导航项的选中态与计数角标。</summary>
@@ -4141,6 +4213,7 @@ public sealed partial class MainViewModel : ViewModelBase
             nav.BadgeText = count > 0 ? count.ToString() : string.Empty;
         }
         OnPropertyChanged(nameof(ShowEmptyState));
+        RefreshOverviewCards();
     }
 
     // 注意：这里刻意不监听 SelectedNav 的变化。导航状态由视图在点击时统一调用
@@ -4179,11 +4252,14 @@ public sealed partial class MainViewModel : ViewModelBase
 
     partial void OnSelectedItemChanged(TodoItemViewModel? value)
     {
-        if (value is null) return;
-        // 选中待办时清掉课程选中：两个详情面板各绑一个属性，
-        // 不清会让「先选课程、再选待办」时两块详情叠加显示（实际踩过）。
-        List.ClearCourseSelection();
+        if (value is not null)
+        {
+            // 选中待办时清掉课程选中：两个详情面板各绑一个属性，
+            // 不清会让「先选课程、再选待办」时两块详情叠加显示（实际踩过）。
+            List.ClearCourseSelection();
+        }
         foreach (var i in _cache) i.IsSelected = ReferenceEquals(i, value);
+        OnPropertyChanged(nameof(HasDetailSelection));
     }
 
     partial void OnIsCheckingLoginChanged(bool value) => OnPropertyChanged(nameof(LoginButtonText));

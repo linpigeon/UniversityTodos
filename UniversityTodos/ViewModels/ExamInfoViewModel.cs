@@ -14,6 +14,9 @@ namespace UniversityTodos.ViewModels;
 public sealed class ExamListItemViewModel(ExamInfo item)
 {
     public string CourseName => item.CourseName;
+    public DateTime StartAt => item.StartAt;
+    public DateTime EndAt => item.EndAt;
+    public string RoomLocation => item.Location;
     public string CourseCodeText => string.IsNullOrWhiteSpace(item.CourseCode) ? "" : $"课程代码 {item.CourseCode}";
     public string ExamName => string.IsNullOrWhiteSpace(item.ExamName) ? "考试" : item.ExamName;
     public string DateText => item.StartAt.ToString("yyyy-MM-dd ddd", CultureInfo.GetCultureInfo("zh-CN"));

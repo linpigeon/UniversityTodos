@@ -91,6 +91,20 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
         OnPropertyChanged(nameof(MyDayButtonText));
     }
 
+    /// <summary>来源平台的彩色微徽标文案。</summary>
+    public string SourceBadgeText => Model.Source switch
+    {
+        TodoSource.Chaoxing => "学习通",
+        TodoSource.Pigai => "批改网",
+        TodoSource.Manual => "自建",
+        _ => "雨课堂",
+    };
+
+    public bool IsSourceYkt => Model.Source is not (TodoSource.Chaoxing or TodoSource.Pigai or TodoSource.Manual);
+    public bool IsSourceChaoxing => Model.Source == TodoSource.Chaoxing;
+    public bool IsSourcePigai => Model.Source == TodoSource.Pigai;
+    public bool IsSourceManual => Model.Source == TodoSource.Manual;
+
     /// <summary>是否为用户自建事项（可编辑/删除）。</summary>
     public bool IsManual => Model.IsManual;
 
@@ -131,12 +145,37 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
         ? "自建待办"
         : Model.Subject ?? DisplayText.StripTermPrefix(Model.CourseName);
 
+    /// <summary>精简后的科目名（剥离学期前缀与班级/教学班尾巴，用于卡片元信息与按科目分组）。</summary>
+    public string SimplifiedSubject => IsManual
+        ? string.Empty
+        : DisplayText.SimplifySubject(Model.Subject ?? Model.CourseName);
+
+    public bool HasSimplifiedSubject => !string.IsNullOrWhiteSpace(SimplifiedSubject);
+
+    /// <summary>卡片主标题：优先展示具体待办/作业标题，不再把冗长班级名当主标题。</summary>
+    public string CardTitle => !string.IsNullOrWhiteSpace(DisplayTitle)
+        ? DisplayTitle
+        : (HasSimplifiedSubject ? SimplifiedSubject : "未命名待办");
+
+    /// <summary>详情页展示的原始班级补充说明（仅当与精简科目不同时显示，避免重复）。</summary>
+    public string FullCourseClassHint
+    {
+        get
+        {
+            if (IsManual) return string.Empty;
+            var raw = DisplayText.StripTermPrefix(Model.CourseName).Trim();
+            return string.Equals(raw, SimplifiedSubject, StringComparison.OrdinalIgnoreCase) ? string.Empty : raw;
+        }
+    }
+
+    public bool HasFullCourseClassHint => !string.IsNullOrWhiteSpace(FullCourseClassHint);
+
     /// <summary>
-    /// 列表/详情的主标题。平台事项显示学科（列表按课程归集），自建事项显示任务标题本身。
+    /// 兼容属性：保留原语义（平台事项显示学科、自建事项显示标题）。
     /// </summary>
     public string HeaderPrimary => IsManual ? DisplayText.StripTermPrefix(Model.Title) : DisplaySubject;
 
-    /// <summary>列表/详情的副标题（自建事项标注来源）。</summary>
+    /// <summary>兼容属性：保留原语义。</summary>
     public string HeaderSecondary => IsManual ? "自建待办" : DisplayTitle;
 
     /// <summary>展示用课程名：剥离学期前缀。</summary>

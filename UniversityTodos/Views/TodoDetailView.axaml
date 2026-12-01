@@ -3,164 +3,273 @@
              xmlns:vm="using:UniversityTodos.ViewModels"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="400" d:DesignHeight="600"
+             mc:Ignorable="d" d:DesignWidth="360" d:DesignHeight="640"
              x:Class="UniversityTodos.Views.TodoDetailView"
              x:DataType="vm:MainViewModel">
 
   <!--
-    待办详情。宽屏：三栏布局的右列；窄屏（手机）：选中事项后作为二级页面全屏覆盖，
-    由宿主加返回键。空态与详情二选一，由 SelectedItem 驱动。
+    Fluent 2 按需详情面板（桌面端右侧滑入抽屉，移动端二级页共用）。
+    采用预览版同款层次：行内圆圈勾选 + 标题与标星 → 1px 分割线键值属性卡 → 备注/标签卡 → 底部主行动按钮。
   -->
   <Panel>
-    <!-- 未选中（待办与课程都没选中时） -->
+    <!-- 兜底空态（桌面端默认由 HasDetailSelection 收起，不占位） -->
     <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="10"
-                IsVisible="{Binding !List.HasAnyContent}">
-      <TextBlock Classes="icon large" Text="&#xF01C;" FontSize="34"
+                IsVisible="{Binding !HasDetailSelection}">
+      <TextBlock Classes="icon large" Text="&#xF01C;" FontSize="32"
                  HorizontalAlignment="Center"
                  Foreground="{DynamicResource TodoTextTertiary}" />
       <TextBlock Classes="faint" Text="选择左侧任意事项查看详情"
                  HorizontalAlignment="Center" />
     </StackPanel>
 
-    <!--
-      课程详情：学习通一门课的未完成任务点明细。
-      走独立面板而不是复用待办详情——课程没有截止时间/勾选/进度那些字段。
-
-      CanShowCourseDetail 同时要求「在课程视图」且「有选中课程」：
-      只判「有选中课程」的话，一旦用户先选课程、再切到待办视图选一条作业，
-      两块详情会叠加渲染（两个面板各绑一个属性，本来就无法互斥，实际踩过）。
-      ViewModel 侧也已清选中态，这里再显式约束一次。
-    -->
+    <!-- ============ 课程详情 ============ -->
     <ScrollViewer IsVisible="{Binding CanShowCourseDetail}">
-      <StackPanel Margin="26,22" Spacing="18" DataContext="{Binding List.SelectedCourse}"
-                  x:DataType="vm:ChaoxingCourseViewModel">
+      <StackPanel Margin="18,16,18,22" Spacing="12">
 
-        <StackPanel Spacing="6">
-          <TextBlock Text="{Binding CourseName}" FontSize="19" FontWeight="SemiBold"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Classes="meta" Text="{Binding SummaryText}" TextWrapping="Wrap" />
-          <TextBlock Classes="faint" Text="{Binding ClazzText}"
-                     IsVisible="{Binding HasClazzText}" TextWrapping="Wrap" />
-        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Text="课程任务点 · 按需详情" FontSize="11.5" FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource TodoTextTertiary}" />
+          <Button x:Name="CloseCourseDetailButton" Grid.Column="1" Classes="tool card-remove"
+                  Padding="7,5" Click="OnCloseDetailClick" ToolTip.Tip="收起详情面板 (Esc)">
+            <TextBlock Classes="icon" Text="&#xF00D;" FontSize="12" />
+          </Button>
+        </Grid>
 
-        <StackPanel Spacing="4">
-          <TextBlock Classes="faint" Text="{Binding LeavesHeader}" />
-          <TextBlock Text="{Binding LeavesText}" FontSize="13" TextWrapping="Wrap"
-                     LineHeight="21"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+        <StackPanel Spacing="10" DataContext="{Binding List.SelectedCourse}"
+                    x:DataType="vm:ChaoxingCourseViewModel">
+          <Border Classes="detail-card">
+            <StackPanel Spacing="6">
+              <Border Classes="src-pill cx" HorizontalAlignment="Left">
+                <TextBlock Text="学习通网课" />
+              </Border>
+              <TextBlock Text="{Binding CourseName}" FontSize="16" FontWeight="SemiBold"
+                         TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <TextBlock Classes="meta" Text="{Binding SummaryText}" TextWrapping="Wrap" />
+              <TextBlock Classes="faint" Text="{Binding ClazzText}"
+                         IsVisible="{Binding HasClazzText}" TextWrapping="Wrap" />
+            </StackPanel>
+          </Border>
 
-        <!--
-          旧缓存缺 personId 时禁用并给出原因（见 OpenCourseToolTip），不拼错链接。
-          必须显式 ShowOnDisabled：ToolTipService 默认只给 IsEffectivelyEnabled 的控件出提示，
-          而这句提示恰恰只在按钮禁用时才需要（Avalonia 12 的 ShowOnDisabled 默认 false）。
-        -->
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button Classes="primary" Content="在学习通中打开该课程"
-                  HorizontalAlignment="Left"
-                  IsEnabled="{Binding CanOpenCourse}"
-                  ToolTip.Tip="{Binding OpenCourseToolTip}"
-                  ToolTip.ShowOnDisabled="True"
-                  Click="OnOpenChaoxingCourseClick" />
-          <Button x:Name="ExternalCourseOpenButton" Classes="outline" Content="浏览器打开"
-                  Padding="10,5" FontSize="12"
-                  IsEnabled="{Binding CanOpenCourse}"
-                  ToolTip.Tip="使用系统默认浏览器打开该课程"
-                  Click="OnOpenChaoxingCourseExternalClick" />
+          <Border Classes="detail-card">
+            <StackPanel Spacing="6">
+              <TextBlock Classes="faint" Text="{Binding LeavesHeader}" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding LeavesText}" FontSize="13" TextWrapping="Wrap"
+                         LineHeight="21"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+            </StackPanel>
+          </Border>
+
+          <StackPanel Spacing="8" Margin="0,4,0,0">
+            <Button Classes="primary" Content="在学习通中打开该课程"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    IsEnabled="{Binding CanOpenCourse}"
+                    ToolTip.Tip="{Binding OpenCourseToolTip}"
+                    ToolTip.ShowOnDisabled="True"
+                    Click="OnOpenChaoxingCourseClick" />
+            <Button x:Name="ExternalCourseOpenButton" Classes="outline" Content="使用系统浏览器打开"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Padding="10,7" FontSize="12"
+                    IsEnabled="{Binding CanOpenCourse}"
+                    ToolTip.Tip="使用系统默认浏览器打开该课程"
+                    Click="OnOpenChaoxingCourseExternalClick" />
+          </StackPanel>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
 
-    <!-- 详情 -->
+    <!-- ============ 待办详情 ============ -->
     <ScrollViewer IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <StackPanel Margin="26,22" Spacing="18" DataContext="{Binding SelectedItem}"
-                  x:DataType="vm:TodoItemViewModel">
+      <StackPanel Margin="18,16,18,22" Spacing="12">
 
-        <StackPanel Spacing="6">
-          <TextBlock Text="{Binding HeaderPrimary}" FontSize="19" FontWeight="SemiBold"
-                     TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Classes="meta" Text="{Binding HeaderSecondary}" TextWrapping="Wrap" />
-        </StackPanel>
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Text="任务详情 · 按需面板" FontSize="11.5" FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource TodoTextTertiary}" />
+          <Button x:Name="CloseTodoDetailButton" Grid.Column="1" Classes="tool card-remove"
+                  Padding="7,5" Click="OnCloseDetailClick" ToolTip.Tip="收起详情面板 (Esc)">
+            <TextBlock Classes="icon" Text="&#xF00D;" FontSize="12" />
+          </Button>
+        </Grid>
 
-        <StackPanel Spacing="2">
-          <TextBlock Classes="faint" Text="截止时间" />
-          <TextBlock Text="{Binding DueText}" FontSize="14"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Classes="overdue" Text="{Binding RemainingText}"
-                     IsVisible="{Binding IsOverdue}" />
-        </StackPanel>
+        <StackPanel Spacing="10" DataContext="{Binding SelectedItem}"
+                    x:DataType="vm:TodoItemViewModel">
 
-        <StackPanel Spacing="2" IsVisible="{Binding ShowProgress}">
-          <TextBlock Classes="faint" Text="作答进度（来自雨课堂）" />
-          <TextBlock Text="{Binding ProgressText}" FontSize="14"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+          <!-- 标题卡片：行内圆圈勾选 + 标题 + 快捷标星 -->
+          <Border Classes="detail-card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <CheckBox Grid.Column="0" Classes="todocircle"
+                          IsChecked="{Binding IsDone, Mode=OneWay}"
+                          Click="OnCheckboxClick"
+                          VerticalAlignment="Top" Margin="0,2,0,0"
+                          ToolTip.Tip="在应用内标记为已处理" />
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="{Binding CardTitle}" FontSize="15.5" FontWeight="SemiBold"
+                             TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="3">
+                    <Border Classes="src-pill"
+                            Classes.ykt="{Binding IsSourceYkt}"
+                            Classes.cx="{Binding IsSourceChaoxing}"
+                            Classes.pg="{Binding IsSourcePigai}">
+                      <TextBlock Text="{Binding SourceBadgeText}" />
+                    </Border>
+                    <TextBlock Classes="meta" Text="{Binding SimplifiedSubject}"
+                               VerticalAlignment="Center" TextWrapping="Wrap"
+                               IsVisible="{Binding HasSimplifiedSubject}" />
+                  </WrapPanel>
+                  <TextBlock Classes="faint" Text="{Binding FullCourseClassHint}" FontSize="11"
+                             TextWrapping="Wrap"
+                             IsVisible="{Binding HasFullCourseClassHint}" />
+                </StackPanel>
+                <Button Grid.Column="2" Classes="star-btn" Classes.starred="{Binding IsStarred}"
+                        Click="OnToggleStarClick" VerticalAlignment="Top"
+                        ToolTip.Tip="{Binding StarTooltip}">
+                  <TextBlock Classes="icon" Text="&#xF005;" FontSize="13"
+                             Foreground="{DynamicResource TodoWarningBorder}" />
+                </Button>
+              </Grid>
 
-        <StackPanel Spacing="2" IsVisible="{Binding ShowPriority}">
-          <TextBlock Classes="faint" Text="优先级" />
-          <TextBlock Text="{Binding PriorityText}" FontSize="14"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                <Button Grid.Column="0" Classes="outline" Content="{Binding StarButtonText}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Click="OnToggleStarClick" Padding="8,6" FontSize="12" />
+                <Button Grid.Column="1" Classes="outline" Content="{Binding MyDayButtonText}"
+                        HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                        Click="OnToggleMyDayClick" Padding="8,6" FontSize="12" />
+              </Grid>
+            </StackPanel>
+          </Border>
 
-        <StackPanel Spacing="2" IsVisible="{Binding HasTags}">
-          <TextBlock Classes="faint" Text="标签" />
-          <TextBlock Text="{Binding TagsText}" FontSize="13" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+          <!-- 属性明细卡片：预览版同款左右键值 + 1px 细分割线 -->
+          <Border Classes="detail-card">
+            <StackPanel Spacing="0">
 
-        <StackPanel Spacing="2" IsVisible="{Binding HasNote}">
-          <TextBlock Classes="faint" Text="备注" />
-          <TextBlock Text="{Binding NoteText}" FontSize="13" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+              <!-- 来源平台 -->
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,2,0,8">
+                <TextBlock Grid.Column="0" Classes="faint" Text="来源平台" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Classes="src-pill" HorizontalAlignment="Right"
+                        Classes.ykt="{Binding IsSourceYkt}"
+                        Classes.cx="{Binding IsSourceChaoxing}"
+                        Classes.pg="{Binding IsSourcePigai}">
+                  <TextBlock Text="{Binding SourceBadgeText}" />
+                </Border>
+              </Grid>
 
-        <StackPanel Spacing="2" IsVisible="{Binding !IsManual}">
-          <TextBlock Classes="faint" Text="雨课堂完成状态" />
-          <TextBlock Text="{Binding StatusText}" FontSize="14"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+              <!-- 所属科目 -->
+              <StackPanel IsVisible="{Binding HasSimplifiedSubject}">
+                <Border Height="1" Background="{DynamicResource TodoBorder}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
+                  <TextBlock Grid.Column="0" Classes="faint" Text="所属科目" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding SimplifiedSubject}" FontSize="12.5"
+                             FontWeight="Medium" HorizontalAlignment="Right"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                </Grid>
+              </StackPanel>
 
-        <StackPanel Spacing="2">
-          <TextBlock Classes="faint" Text="应用内标记" />
-          <TextBlock Text="{Binding DoneLabel}" FontSize="14"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </StackPanel>
+              <!-- 截止时间 -->
+              <Border Height="1" Background="{DynamicResource TodoBorder}" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
+                <TextBlock Grid.Column="0" Classes="faint" Text="截止时间" VerticalAlignment="Center" />
+                <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="1">
+                  <TextBlock Text="{Binding DueText}" FontSize="12.5" FontWeight="SemiBold"
+                             HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Classes="overdue" Text="{Binding RemainingText}" FontSize="11.5"
+                             HorizontalAlignment="Right"
+                             IsVisible="{Binding IsOverdue}" />
+                </StackPanel>
+              </Grid>
 
-        <CheckBox Classes="todo" Content="在应用内标记为已处理"
-                  IsChecked="{Binding IsDone, Mode=OneWay}"
-                  Click="OnCheckboxClick" />
+              <!-- 作答进度 -->
+              <StackPanel IsVisible="{Binding ShowProgress}">
+                <Border Height="1" Background="{DynamicResource TodoBorder}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
+                  <TextBlock Grid.Column="0" Classes="faint" Text="作答进度（来自雨课堂）"
+                             VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding ProgressText}" FontSize="12.5"
+                             FontWeight="SemiBold" HorizontalAlignment="Right"
+                             Foreground="{DynamicResource TodoAccent}" />
+                </Grid>
+              </StackPanel>
 
-        <StackPanel Orientation="Horizontal" Spacing="8">
-          <Button Classes="outline" Content="{Binding StarButtonText}"
-                  Click="OnToggleStarClick" Padding="10,5" FontSize="12" />
-          <Button Classes="outline" Content="{Binding MyDayButtonText}"
-                  Click="OnToggleMyDayClick" Padding="10,5" FontSize="12" />
-        </StackPanel>
+              <!-- 优先级 -->
+              <StackPanel IsVisible="{Binding ShowPriority}">
+                <Border Height="1" Background="{DynamicResource TodoBorder}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
+                  <TextBlock Grid.Column="0" Classes="faint" Text="优先级" VerticalAlignment="Center" />
+                  <Border Grid.Column="1" Classes="badge" Classes.warn="{Binding IsHighPriority}"
+                          HorizontalAlignment="Right">
+                    <TextBlock Text="{Binding PriorityText}" />
+                  </Border>
+                </Grid>
+              </StackPanel>
 
-        <!-- 自建事项才能编辑/删除；平台事项只能标记本地状态 -->
-        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding IsManual}">
-          <Button Classes="outline" Content="编辑" Click="OnEditManualClick"
-                  Padding="10,5" FontSize="12" />
-          <Button Classes="outline" Content="删除" Click="OnDeleteManualClick"
-                  Padding="10,5" FontSize="12" />
-        </StackPanel>
+              <!-- 平台完成状态 -->
+              <StackPanel IsVisible="{Binding !IsManual}">
+                <Border Height="1" Background="{DynamicResource TodoBorder}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
+                  <TextBlock Grid.Column="0" Classes="faint" Text="雨课堂完成状态" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="12.5"
+                             FontWeight="Medium" HorizontalAlignment="Right"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                </Grid>
+              </StackPanel>
 
-        <!--
-          不做 IsVisible 守卫：MainViewModel.OpenSource 在 SourceUrl 为空时会按课程
-          回落到课程日志页，因此这条永远打得开。原先绑 ObjectConverters.IsNotNull
-          会把它藏掉，而同一条事项在列表栏的同一个按钮却是可点的——同一件事两个入口
-          行为不一致。自建事项没有平台页面，所以按 ShowOpenButton 隐藏。
-        -->
-        <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding ShowOpenButton}">
-          <Button Classes="primary" Content="{Binding OpenButtonText}"
-                  HorizontalAlignment="Left"
-                  Click="OnOpenSourceClick" />
-          <Button x:Name="ExternalOpenButton" Classes="outline" Content="浏览器打开"
-                  Padding="10,5" FontSize="12"
-                  ToolTip.Tip="使用系统默认浏览器打开该页面"
-                  Click="OnOpenSourceExternalClick" />
+              <!-- 应用内标记 -->
+              <Border Height="1" Background="{DynamicResource TodoBorder}" />
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8,0,2">
+                <TextBlock Grid.Column="0" Classes="faint" Text="应用内标记" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding DoneLabel}" FontSize="12.5"
+                           FontWeight="Medium" HorizontalAlignment="Right"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+              </Grid>
+            </StackPanel>
+          </Border>
+
+          <!-- 标签卡片 -->
+          <Border Classes="detail-card" IsVisible="{Binding HasTags}">
+            <StackPanel Spacing="5">
+              <TextBlock Classes="faint" Text="标签" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding TagsText}" FontSize="12.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoAccent}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 备注卡片 -->
+          <Border Classes="detail-card" IsVisible="{Binding HasNote}">
+            <StackPanel Spacing="5">
+              <TextBlock Classes="faint" Text="备注与要点" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding NoteText}" FontSize="12.5" TextWrapping="Wrap"
+                         LineHeight="20"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 自建事项编辑/删除 -->
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding IsManual}">
+            <Button Grid.Column="0" Classes="outline" Content="编辑" Click="OnEditManualClick"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Padding="10,7" FontSize="12" />
+            <Button Grid.Column="1" Classes="outline" Content="删除" Click="OnDeleteManualClick"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Padding="10,7" FontSize="12" />
+          </Grid>
+
+          <!-- 平台直达操作按钮 -->
+          <StackPanel Spacing="8" Margin="0,4,0,0" IsVisible="{Binding ShowOpenButton}">
+            <Button Classes="primary" Content="{Binding OpenButtonText}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Click="OnOpenSourceClick" />
+            <Button x:Name="ExternalOpenButton" Classes="outline" Content="使用系统浏览器打开"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    Padding="10,7" FontSize="12"
+                    ToolTip.Tip="使用系统默认浏览器打开该页面"
+                    Click="OnOpenSourceExternalClick" />
+          </StackPanel>
         </StackPanel>
       </StackPanel>
     </ScrollViewer>

@@ -1,68 +1,74 @@
-using System;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using UniversityTodos.ViewModels;
 
 namespace UniversityTodos.Views;
 
 public partial class ElectricityView : UserControl
 {
     private bool? _twoColumns;
-    private bool _showConfig;
+    private bool? _compactHeader;
 
     public ElectricityView()
     {
         InitializeComponent();
-        SizeChanged += (_, _) => UpdateColumns();
-        UpdateColumns();
+        SizeChanged += (_, _) => UpdateResponsiveLayout();
+        UpdateResponsiveLayout();
     }
 
-    private void UpdateColumns()
+    private MainViewModel? Vm => DataContext as MainViewModel;
+
+    private void UpdateResponsiveLayout()
     {
-        var twoColumns = Bounds.Width >= 760;
+        var width = Bounds.Width;
+        if (width <= 0) width = 960;
+
+        var twoColumns = width >= 740;
         if (_twoColumns != twoColumns)
         {
             _twoColumns = twoColumns;
-            UtilityColumns.ColumnDefinitions = new ColumnDefinitions(twoColumns ? "*,*" : "*");
-            UtilityColumns.RowDefinitions = new RowDefinitions(twoColumns ? "Auto" : "Auto,Auto");
-            Grid.SetColumn(ConfigColumn, twoColumns ? 1 : 0);
-            Grid.SetRow(ConfigColumn, twoColumns ? 0 : 1);
-            UsageColumn.Margin = twoColumns ? new Thickness(0, 0, 12, 0) : new Thickness(0);
-            ConfigColumn.Margin = twoColumns ? new Thickness(12, 0, 0, 0) : new Thickness(0);
+
+            HeroGrid.ColumnDefinitions = new ColumnDefinitions(twoColumns ? "*,*" : "*");
+            HeroGrid.RowDefinitions = new RowDefinitions(twoColumns ? "Auto" : "Auto,Auto");
+            Grid.SetColumn(WaterHeroCard, twoColumns ? 1 : 0);
+            Grid.SetRow(WaterHeroCard, twoColumns ? 0 : 1);
+
+            ChartsGrid.ColumnDefinitions = new ColumnDefinitions(twoColumns ? "*,*" : "*");
+            ChartsGrid.RowDefinitions = new RowDefinitions(twoColumns ? "Auto" : "Auto,Auto");
+            Grid.SetColumn(WaterChartCard, twoColumns ? 1 : 0);
+            Grid.SetRow(WaterChartCard, twoColumns ? 0 : 1);
         }
-        ViewSwitchPanel.IsVisible = !twoColumns;
-        ApplyVisibility();
+
+        var compactHeader = width < 560;
+        if (_compactHeader != compactHeader)
+        {
+            _compactHeader = compactHeader;
+
+            HeaderGrid.Margin = compactHeader ? new Thickness(16, 12, 16, 0) : new Thickness(24, 18, 24, 0);
+            UtilityScrollViewer.Margin = compactHeader ? new Thickness(16, 12, 16, 18) : new Thickness(24, 14, 24, 22);
+
+            HeaderGrid.ColumnDefinitions = new ColumnDefinitions(compactHeader ? "*" : "*,Auto");
+            Grid.SetColumn(HeaderActions, compactHeader ? 0 : 1);
+            Grid.SetRow(HeaderActions, compactHeader ? 1 : 0);
+
+            ChartHeaderGrid.ColumnDefinitions = new ColumnDefinitions(compactHeader ? "*" : "*,Auto");
+            Grid.SetColumn(ChartModeToggle, compactHeader ? 0 : 1);
+            Grid.SetRow(ChartModeToggle, compactHeader ? 1 : 0);
+
+            FooterTipGrid.ColumnDefinitions = new ColumnDefinitions(compactHeader ? "*" : "*,Auto");
+            Grid.SetColumn(FooterSettingsButton, compactHeader ? 0 : 1);
+            Grid.SetRow(FooterSettingsButton, compactHeader ? 1 : 0);
+        }
     }
 
-    private void ApplyVisibility()
+    private void OnDailyModeClick(object? sender, RoutedEventArgs e)
     {
-        var twoColumns = _twoColumns == true;
-        UsageColumn.IsVisible = twoColumns || !_showConfig;
-        ConfigColumn.IsVisible = twoColumns || _showConfig;
-        UsageViewButton.Classes.Clear();
-        UsageViewButton.Classes.Add(_showConfig ? "outline" : "primary");
-        ConfigViewButton.Classes.Clear();
-        ConfigViewButton.Classes.Add(_showConfig ? "primary" : "outline");
+        Vm?.UtilityUsage.SetDailyMode();
     }
 
-    private void OnShowUsageClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    private void OnMonthlyModeClick(object? sender, RoutedEventArgs e)
     {
-        _showConfig = false;
-        ApplyVisibility();
-        ResetScrollPosition();
-    }
-
-    private void OnShowConfigClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        _showConfig = true;
-        ApplyVisibility();
-        ResetScrollPosition();
-    }
-
-    private void ResetScrollPosition()
-    {
-        UtilityScrollViewer.Offset = new Vector(0, 0);
-        Avalonia.Threading.Dispatcher.UIThread.Post(
-            () => UtilityScrollViewer.Offset = new Vector(0, 0),
-            Avalonia.Threading.DispatcherPriority.Background);
+        Vm?.UtilityUsage.SetMonthlyMode();
     }
 }

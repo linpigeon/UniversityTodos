@@ -12,14 +12,42 @@
         MinWidth="960" MinHeight="580"
         WindowStartupLocation="CenterScreen"
         Title="大学事项综合待办"
-        TransparencyLevelHint="AcrylicBlur"
-        TransparencyBackgroundFallback="#FAF9F8"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="48"
+        TransparencyLevelHint="Mica, AcrylicBlur, None"
+        TransparencyBackgroundFallback="{DynamicResource TodoSidebarBackground}"
         Background="Transparent">
 
+  <Window.Styles>
+    <!--
+      隐藏 Avalonia 12 WindowDrawnDecorations 默认绘制的标题栏文字、图标与全屏按钮（↖↘），
+      避免与自定义一体化标题栏重叠（保留任务栏窗口标题与 Win11 最小化/最大化/关闭三键）。
+      同时叠加 MaxWidth/Opacity/IsHitTestVisible 兜底，防止内部伪类把 IsVisible 重新翻回 True。
+    -->
+    <Style Selector="WindowDrawnDecorations /template/ :is(Control)#PART_TitleTextPanel">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="WindowDrawnDecorations /template/ :is(Control)#PART_IconPresenter">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <Style Selector="WindowDrawnDecorations /template/ :is(Control)#PART_FullScreenButton">
+      <Setter Property="IsVisible" Value="False" />
+      <Setter Property="Width" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MaxWidth" Value="0" />
+      <Setter Property="Opacity" Value="0" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+  </Window.Styles>
+
   <!--
-    层次：壁纸（可选）→ 白色遮罩（不透明度 = 1 − 滑块百分比）→ 界面内容。
-    没有壁纸时，窗口的 AcrylicBlur 让桌面磨砂透过半透明面板与遮罩；
-    不支持透明混合的平台回落到 TransparencyBackgroundFallback。
+    Fluent 2 × 壁纸透底双兼容层：
+    - 无壁纸时优先启用 Windows 11 原生 Mica（不支持则回落 AcrylicBlur / 浅冷灰底）；
+    - 有壁纸时铺设自定义壁纸 + 随透明度滑块变化的柔和遮罩，顶部标题栏与主工作区共享同一套融合层次。
   -->
   <Grid>
     <Image Source="{Binding WallpaperImage}" Stretch="UniformToFill"
@@ -28,7 +56,7 @@
 
     <Panel>
       <!-- 主界面（启动即进；雨课堂登录已迁入设置页） -->
-      <views:TodoShellView />
+      <views:TodoShellView x:Name="DesktopShell" />
     </Panel>
   </Grid>
 </Window>

@@ -131,6 +131,14 @@
     <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
   </Style>
 
+  <!-- 顶部 Bento 卡片右上角的紧凑移除按钮：避免继承 48dp 撑高卡片标题行 -->
+  <Style Selector="Button.tool.card-remove">
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="MinWidth" Value="28" />
+    <Setter Property="Padding" Value="4" />
+    <Setter Property="CornerRadius" Value="14" />
+  </Style>
+
   <!-- ============ 搜索框（M3 SearchBar） ============
        只有列表页的搜索框走这套；设置页 TextBox 只调整底部基线（见下方），
        不复用这里的 28dp 圆角与 44dp 图标缩进。
@@ -172,9 +180,72 @@
     <Setter Property="Margin" Value="16,0,0,0" />
   </Style>
 
+  <!-- 桌面外壳标题栏内嵌搜索框（在 androidcheck 同进程挂载 MaterialTheme 审计桌面外壳时保持 30dp 紧凑高度，不溢出 34dp 外框） -->
+  <Style Selector="views|TodoShellView TextBox.title-search">
+    <Setter Property="Height" Value="30" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|TodoShellView TextBox.title-search /template/ Panel#PART_TextFieldPanel">
+    <Setter Property="Height" Value="30" />
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+  <Style Selector="views|TodoShellView TextBox.title-search /template/ DockPanel#PART_InnerPanel">
+    <Setter Property="Height" Value="30" />
+    <Setter Property="MinHeight" Value="30" />
+  </Style>
+  <Style Selector="views|TodoShellView TextBox.title-search /template/ Border#PART_BackgroundTextField">
+    <Setter Property="Height" Value="30" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="views|TodoShellView TextBox.title-search /template/ material|MaterialUnderline#PART_Underline">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|TodoShellView TextBox.title-search /template/ Panel#PART_TextContainer">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="2,0,4,0" />
+  </Style>
+
+  <!-- 桌面内联快捷新建待办框（在 androidcheck 挂载 MaterialTheme 审计桌面外壳时保持 34dp 紧凑高度） -->
+  <Style Selector="views|TodoListView TextBox.inline-quickadd">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|TodoListView TextBox.inline-quickadd /template/ Panel#PART_TextFieldPanel">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinHeight" Value="34" />
+  </Style>
+  <Style Selector="views|TodoListView TextBox.inline-quickadd /template/ DockPanel#PART_InnerPanel">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinHeight" Value="34" />
+  </Style>
+  <Style Selector="views|TodoListView TextBox.inline-quickadd /template/ Border#PART_BackgroundTextField">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="views|TodoListView TextBox.inline-quickadd /template/ material|MaterialUnderline#PART_Underline">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|TodoListView TextBox.inline-quickadd /template/ Panel#PART_TextContainer">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="2,0,4,0" />
+  </Style>
+
   <!-- 设置页控件统一：40dp 高、左右 12dp；文字以内容区垂直居中，
        与外部 VerticalAlignment=Center 的标签同中线。下划线仍在底部，
        文字不再用 Bottom 对齐去压线。只作用于 SettingsView。 -->
+
   <Style Selector="views|SettingsView TextBox">
     <Setter Property="Height" Value="40" />
     <Setter Property="MinHeight" Value="40" />
@@ -295,6 +366,23 @@
   </Style>
   <Style Selector="Button.settab.active /template/ ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- 水电费页「按天用量 / 按月用量」分段按钮 -->
+  <Style Selector="Button.chart-seg">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.chart-seg.active">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
 
   <!-- ============ 移动空状态 ============

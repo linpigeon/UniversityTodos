@@ -39,12 +39,64 @@ public partial class SettingsView : UserControl
         };
         AttachUpdateConfirm();
         ApplyCompactMode();
+        SizeChanged += (_, _) => UpdateAccountResponsiveLayout();
+        UpdateAccountResponsiveLayout();
+    }
+
+    private bool? _accountWideLayout;
+
+    private void UpdateAccountResponsiveLayout()
+    {
+        var width = Bounds.Width;
+        if (width <= 0) width = CompactMode ? 360 : 800;
+        var wide = !CompactMode && width >= 580;
+        if (_accountWideLayout == wide) return;
+        _accountWideLayout = wide;
+
+        SetHeaderLayout(ProfileHeaderGrid, ProfileHeaderActions, wide);
+        SetHeaderLayout(YktHeaderGrid, YktHeaderActions, wide);
+        SetHeaderLayout(CxHeaderGrid, CxHeaderActions, wide);
+        SetHeaderLayout(PgHeaderGrid, PgHeaderActions, wide);
+        SetHeaderLayout(WaterHeaderGrid, WaterHeaderActions, wide);
+
+        ProfileFieldsGrid.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*" : "*");
+        Grid.SetRow(ProfileSubtitleField, wide ? 0 : 1);
+        Grid.SetColumn(ProfileSubtitleField, wide ? 1 : 0);
+        Grid.SetRow(ProfileAvatarField, wide ? 1 : 2);
+        Grid.SetColumn(ProfileAvatarField, 0);
+        Grid.SetColumnSpan(ProfileAvatarField, wide ? 2 : 1);
+
+        SetTwoFieldGrid(CxCredGrid, CxPasswordField, wide);
+        SetTwoFieldGrid(PgCredGrid, PgPasswordField, wide);
+        SetTwoFieldGrid(WaterCredGrid, WaterPasswordField, wide);
+
+        JwUrlGrid.ColumnDefinitions = new ColumnDefinitions(wide ? "*,Auto" : "*");
+        Grid.SetRow(JwSaveButton, wide ? 0 : 1);
+        Grid.SetColumn(JwSaveButton, wide ? 1 : 0);
+    }
+
+    private static void SetHeaderLayout(Grid headerGrid, Control actions, bool wide)
+    {
+        headerGrid.ColumnDefinitions = new ColumnDefinitions(wide ? "*,Auto" : "*");
+        Grid.SetRow(actions, wide ? 0 : 1);
+        Grid.SetColumn(actions, wide ? 1 : 0);
+    }
+
+    private static void SetTwoFieldGrid(Grid grid, Control secondField, bool wide)
+    {
+        grid.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*" : "*");
+        Grid.SetRow(secondField, wide ? 0 : 1);
+        Grid.SetColumn(secondField, wide ? 1 : 0);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == CompactModeProperty) ApplyCompactMode();
+        if (change.Property == CompactModeProperty)
+        {
+            ApplyCompactMode();
+            UpdateAccountResponsiveLayout();
+        }
     }
 
     private void ApplyCompactMode()
@@ -140,13 +192,29 @@ public partial class SettingsView : UserControl
         }
     }
 
-    /// <summary>把确认框挂到当前 ViewModel 上（无 ViewModel 时清空）。</summary>
+    /// <summary>把确认框与滚动事件挂到当前 ViewModel 上。</summary>
+    private MainViewModel? _attachedVm;
+
     private void AttachUpdateConfirm()
     {
+        if (_attachedVm is not null)
+        {
+            _attachedVm.ScrollToUtilitySettingsRequested -= OnScrollToUtilitySettingsRequested;
+            _attachedVm = null;
+        }
         if (Vm is { } vm)
         {
             vm.ConfirmUpdateRequested = ConfirmUpdateAsync;
+            vm.ScrollToUtilitySettingsRequested += OnScrollToUtilitySettingsRequested;
+            _attachedVm = vm;
         }
+    }
+
+    private void OnScrollToUtilitySettingsRequested()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => UtilitySettingsCard?.BringIntoView(),
+            Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>弹确认框问用户是否现在更新。</summary>

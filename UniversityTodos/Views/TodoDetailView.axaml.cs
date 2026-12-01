@@ -15,7 +15,11 @@ public partial class TodoDetailView : UserControl
         var isDesktop = !OperatingSystem.IsAndroid();
         ExternalOpenButton.IsVisible = isDesktop;
         ExternalCourseOpenButton.IsVisible = isDesktop;
+        CloseTodoDetailButton.IsVisible = isDesktop;
+        CloseCourseDetailButton.IsVisible = isDesktop;
     }
+
+    private void OnCloseDetailClick(object? sender, RoutedEventArgs e) => Vm?.CloseDetail();
 
     private MainViewModel? Vm => DataContext as MainViewModel;
 

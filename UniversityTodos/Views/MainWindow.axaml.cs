@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using Avalonia.Controls;
+using Avalonia.Input;
 using UniversityTodos.Services;
 using UniversityTodos.ViewModels;
 
@@ -36,8 +37,23 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Closing += OnWindowClosing;
+        KeyDown += OnWindowKeyDown;
         DataContextChanged += (_, _) => Attach(DataContext as MainViewModel);
         Attach(DataContext as MainViewModel);
+    }
+
+    private void OnWindowKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control))
+        {
+            DesktopShell.FocusSearchBox();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _vm?.HasDetailSelection == true)
+        {
+            _vm.CloseDetail();
+            e.Handled = true;
+        }
     }
 
     /// <summary>真正退出程序（托盘「退出」、关闭行为「直接退出」用）：结束进程。</summary>

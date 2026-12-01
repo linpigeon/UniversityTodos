@@ -24,7 +24,7 @@
               <Ellipse Name="Disc" Width="20" Height="20"
                        Fill="{DynamicResource TodoAccent}" IsVisible="False" />
               <Path Name="Tick" Data="M 6,9.7 L 9.6,13.2 L 16,5.7"
-                    Stroke="White" StrokeThickness="1.8"
+                    Stroke="{DynamicResource TodoAccentOnFill}" StrokeThickness="1.8"
                     StrokeLineCap="Round" StrokeJoin="Round"
                     IsVisible="False"
                     HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -76,7 +76,7 @@
             <Ellipse Name="Disc" Width="18" Height="18"
                      Fill="{DynamicResource TodoAccent}" IsVisible="False" />
             <Path Name="Tick" Data="M 5.4,8.8 L 8.7,11.9 L 14.4,5.1"
-                  Stroke="White" StrokeThickness="1.7"
+                  Stroke="{DynamicResource TodoAccentOnFill}" StrokeThickness="1.7"
                   StrokeLineCap="Round" StrokeJoin="Round"
                   IsVisible="False"
                   HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -103,11 +103,16 @@
     <Setter Property="IsVisible" Value="True" />
   </Style>
 
-  <!-- ============ 侧边栏导航项 ============ -->
+  <!-- ============ 侧边栏导航项（Win11 Fluent 2 NavigationView） ============ -->
   <Style Selector="Border.navrow">
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
   </Style>
 
   <Style Selector="Border.navrow:pointerover">
@@ -115,11 +120,41 @@
   </Style>
 
   <Style Selector="Border.navrow.selected">
-    <Setter Property="Background" Value="{DynamicResource TodoSelected}" />
+    <Setter Property="Background" Value="{DynamicResource TodoNavHover}" />
   </Style>
 
-  <Style Selector="Border.navrow.selected TextBlock">
+  <Style Selector="Border.navrow.selected TextBlock.nav-label">
     <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <!-- 标志性 Fluent 2 左侧 3x16px 主题色圆角短竖条（带竖向生长动效） -->
+  <Style Selector="Border.nav-pill">
+    <Setter Property="Width" Value="3" />
+    <Setter Property="Height" Value="16" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Both">
+        <KeyFrame Cue="0%">
+          <Setter Property="ScaleTransform.ScaleY" Value="0.35" />
+          <Setter Property="Opacity" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="ScaleTransform.ScaleY" Value="1" />
+          <Setter Property="Opacity" Value="1" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- ============ Win11 Layer-on-Mica 主工作区外壳 ============ -->
+  <Style Selector="Border.main-layer">
+    <Setter Property="CornerRadius" Value="12,0,0,0" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoLayerBorder}" />
+    <Setter Property="BorderThickness" Value="1,1,0,0" />
+    <Setter Property="ClipToBounds" Value="True" />
   </Style>
 
   <!-- ============ 普通工具按钮 ============ -->
@@ -127,58 +162,505 @@
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="8,6" />
-    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.09" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.tool:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="#14000000" />
+    <Setter Property="Background" Value="{DynamicResource TodoToolHover}" />
+  </Style>
+  <Style Selector="Button.tool:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.95)" />
   </Style>
 
   <!-- 主行动按钮 -->
   <Style Selector="Button.primary">
     <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
-    <Setter Property="Foreground" Value="White" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccentOnFill}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="16,9" />
+    <Setter Property="Padding" Value="15,8" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.09" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.primary:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource TodoAccentHover}" />
+  </Style>
+  <Style Selector="Button.primary:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
   <Style Selector="Button.primary:disabled /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource TodoDisabled}" />
   </Style>
 
-  <!-- 次要按钮（描边） -->
+  <!-- 次要按钮（Fluent 2 1px 方向性描边 + 按压微缩放） -->
   <Style Selector="Button.outline">
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="Padding" Value="13,7" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.09" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
   </Style>
   <Style Selector="Button.outline:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+  </Style>
+  <Style Selector="Button.outline:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
-  <!-- ============ 待办行 ============ -->
+  <!-- ============ 待办行（Fluent 2 圆角卡片，移动端由 MobileTheme 覆盖） ============ -->
   <Style Selector="Border.row">
-    <Setter Property="Background" Value="{DynamicResource TodoSurface}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
-    <Setter Property="BorderThickness" Value="0,0,0,1" />
-    <Setter Property="Padding" Value="12,10" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Margin" Value="22,3" />
+    <Setter Property="Padding" Value="14,11" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.18" />
+      </Transitions>
+    </Setter>
   </Style>
 
   <Style Selector="Border.row:pointerover">
-    <Setter Property="Background" Value="{DynamicResource TodoRowHover}" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
   </Style>
 
   <Style Selector="Border.row.selected">
-    <Setter Property="Background" Value="{DynamicResource TodoSelected}" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+  </Style>
+
+  <!-- 选中待办左侧 3px 主题色竖条 -->
+  <Style Selector="Border.row-accent-bar">
+    <Setter Property="Width" Value="3" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Margin" Value="-8,2,8,2" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+  </Style>
+
+  <!-- 列表快捷标星按钮 -->
+  <Style Selector="Button.star-btn">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="5,4" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Opacity" Value="0.32" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.row:pointerover Button.star-btn">
+    <Setter Property="Opacity" Value="0.72" />
+  </Style>
+  <Style Selector="Button.star-btn:pointerover">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.star-btn:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TodoToolHover}" />
+  </Style>
+  <Style Selector="Button.star-btn.starred">
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- ============ Bento 顶部摘要卡片（悬停轻抬升 + 淡显移除键） ============ -->
+  <Style Selector="Border.bento-card">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,11" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransform" Value="translateY(0px)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+        <BrushTransition Property="BorderBrush" Duration="0:0:0.15" />
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.16" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.bento-card:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+    <Setter Property="RenderTransform" Value="translateY(-1.5px)" />
+  </Style>
+  <Style Selector="Border.bento-card Button.card-remove">
+    <Setter Property="Opacity" Value="0.28" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.bento-card:pointerover Button.card-remove">
+    <Setter Property="Opacity" Value="0.95" />
+  </Style>
+
+  <!-- 当前课程卡片内的紧凑进度条 -->
+  <Style Selector="ProgressBar.class-progress">
+    <Setter Property="Height" Value="4" />
+    <Setter Property="MinHeight" Value="4" />
+    <Setter Property="MinWidth" Value="40" />
+    <Setter Property="CornerRadius" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+  </Style>
+
+  <!-- ============ Fluent 2 输入容器（底部 1px 静息线 -> 聚焦 2px 主题色强调条） ============ -->
+  <Style Selector="Border.fluent-input">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="ClipToBounds" Value="True" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <BrushTransition Property="Background" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.fluent-input:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+  </Style>
+  <Style Selector="Border.fluent-input.focused">
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+  </Style>
+  <Style Selector="Border.fluent-input Border.input-accent-line">
+    <Setter Property="Height" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource TodoInputBottomRest}" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Opacity" Value="0.55" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Height" Duration="0:0:0.14" />
+        <DoubleTransition Property="Opacity" Duration="0:0:0.14" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.fluent-input.focused Border.input-accent-line">
+    <Setter Property="Height" Value="2" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+
+  <!-- 键盘提示小胶囊（Ctrl+K / Enter） -->
+  <Style Selector="Border.kbd-hint">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.kbd-hint TextBlock">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+  </Style>
+
+  <!-- ============ 筛选胶囊（全部 / 临近截止 / 雨课堂 / 学习通 / 批改网 / 自建） ============ -->
+  <Style Selector="Button.filter-chip">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="13" />
+    <Setter Property="Padding" Value="11,4" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.filter-chip:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TodoToolHover}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="Button.filter-chip.active">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.filter-chip.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+  </Style>
+
+  <!-- ============ 来源彩色微徽标（雨课堂 / 学习通 / 批改网 / 自建） ============ -->
+  <Style Selector="Border.src-pill">
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="6,1" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Background" Value="{DynamicResource TodoSourceManualBackground}" />
+  </Style>
+  <Style Selector="Border.src-pill TextBlock">
+    <Setter Property="FontSize" Value="10.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourceManualForeground}" />
+  </Style>
+  <Style Selector="Border.src-pill.ykt">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceYktBackground}" />
+  </Style>
+  <Style Selector="Border.src-pill.ykt TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourceYktForeground}" />
+  </Style>
+  <Style Selector="Border.src-pill.cx">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceChaoxingBackground}" />
+  </Style>
+  <Style Selector="Border.src-pill.cx TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourceChaoxingForeground}" />
+  </Style>
+  <Style Selector="Border.src-pill.pg">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiBackground}" />
+  </Style>
+  <Style Selector="Border.src-pill.pg TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+
+  <!-- ============ SettingsCard / 详情卡片 / InfoBar ============ -->
+  <Style Selector="Border.settings-card">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="16,14" />
+  </Style>
+
+  <!-- SettingsCard 左侧图标方徽章 -->
+  <Style Selector="Border.sc-icon">
+    <Setter Property="Width" Value="30" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.sc-icon TextBlock.icon">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Border.sc-icon.water">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiBackground}" />
+  </Style>
+  <Style Selector="Border.sc-icon.water TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+  <Style Selector="Border.sc-icon.cx">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceChaoxingBackground}" />
+  </Style>
+  <Style Selector="Border.sc-icon.cx TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourceChaoxingForeground}" />
+  </Style>
+  <Style Selector="Border.sc-icon.pg">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiBackground}" />
+  </Style>
+  <Style Selector="Border.sc-icon.pg TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+
+  <!-- 账号卡片内部的可选凭据子面板 -->
+  <Style Selector="Border.account-subpanel">
+    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="12,10" />
+  </Style>
+
+  <!-- ============ 水电费垂直柱状图 ============ -->
+  <Style Selector="Border.chart-surface">
+    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,12" />
+  </Style>
+
+  <Style Selector="Border.chart-bar">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="5,5,2,2" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="MaxWidth" Value="30" />
+    <Setter Property="Margin" Value="4,0" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <DoubleTransition Property="Height" Duration="0:0:0.22" Easing="CubicEaseOut" />
+        <BrushTransition Property="Background" Duration="0:0:0.15" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Border.chart-bar:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccentHover}" />
+  </Style>
+  <Style Selector="Border.chart-bar.peak">
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+  </Style>
+  <Style Selector="Border.chart-bar.water">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+  <Style Selector="Border.chart-bar.water:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+  <Style Selector="Border.chart-bar.water.peak">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiForeground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+  <Style Selector="Border.chart-bar.empty, Border.chart-bar.water.empty">
+    <Setter Property="Background" Value="{DynamicResource TodoBadgeBackground}" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="2" />
+  </Style>
+
+  <Style Selector="Button.chart-seg">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.chart-seg:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TodoToolHover}" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="Button.chart-seg.active">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.chart-seg.active /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+  </Style>
+
+  <Style Selector="Border.detail-card">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,12" />
+  </Style>
+
+  <!-- 右侧详情面板滑入 + 淡入动效 -->
+  <Style Selector="Border.detail-slidein">
+    <Style.Animations>
+      <Animation Duration="0:0:0.22" Easing="CubicEaseOut" FillMode="Both">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.X" Value="24" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.X" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <Style Selector="Border.infobar">
+    <Setter Property="Background" Value="{DynamicResource TodoWarningBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoWarningBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="12,9" />
+  </Style>
+
+  <!-- 同步状态胶囊按钮 + 旋转图标动效 -->
+  <Style Selector="Button.sync-pill">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="RenderTransform" Value="scale(1)" />
+    <Setter Property="Transitions">
+      <Transitions>
+        <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.09" Easing="CubicEaseOut" />
+      </Transitions>
+    </Setter>
+  </Style>
+  <Style Selector="Button.sync-pill:pointerover /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+  </Style>
+  <Style Selector="Button.sync-pill:pressed">
+    <Setter Property="RenderTransform" Value="scale(0.97)" />
+  </Style>
+
+  <Style Selector="TextBlock.icon.spinning">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="Infinite">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- 底部居中 Fluent 2 浮动 Toast 胶囊 -->
+  <Style Selector="Border.fluent-toast">
+    <Setter Property="Background" Value="{DynamicResource TodoToastBackground}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="14,8" />
+    <Setter Property="BoxShadow" Value="0 8 24 0 #38000000" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Bottom" />
+    <Setter Property="Margin" Value="0,0,0,18" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.18" Easing="CubicEaseOut" FillMode="Both">
+        <KeyFrame Cue="0%">
+          <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="12" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
+  <!-- 徽标补充：成功/正常绿色语义 -->
+  <Style Selector="Border.badge.ok">
+    <Setter Property="Background" Value="{DynamicResource TodoSuccessBackground}" />
+  </Style>
+  <Style Selector="Border.badge.ok TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSuccess}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
 
   <!-- 雨课堂已判定完成的作业：整行灰化 -->
@@ -324,61 +806,59 @@
 
   <!-- ============ 课表周视图 ============ -->
   <Style Selector="Border.tt-period">
-    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
-    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoCardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="6" />
     <Setter Property="Padding" Value="2,6" />
   </Style>
 
-  <!--
-    课块：底色/边线/文字色由 ViewModel 按课程名给出（见 Services/CourseColor），
-    所以这里只定义形状与交互，不写死颜色。
-    左侧留一条粗边线：一眼分辨课程，且不与底色抢对比度。
-  -->
   <Style Selector="Border.tt-block">
     <Setter Property="BorderThickness" Value="3,1,1,1" />
-    <Setter Property="CornerRadius" Value="4" />
-    <Setter Property="Padding" Value="6,4" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="7,5" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="ClipToBounds" Value="True" />
   </Style>
 
   <Style Selector="Border.tt-block:pointerover">
-    <Setter Property="Opacity" Value="0.82" />
+    <Setter Property="Opacity" Value="0.86" />
   </Style>
 
-  <!-- 非本周的课：整体淡化 + 虚线边，与「这周真要上」的课明显区分 -->
   <Style Selector="Border.tt-block.otherweek">
     <Setter Property="Opacity" Value="0.42" />
   </Style>
 
-  <!-- 天列表头：今天用主色描边 + 淡底，光靠加粗在大屏上不够醒目 -->
   <Style Selector="Border.tt-dayhead">
-    <Setter Property="CornerRadius" Value="4" />
-    <Setter Property="Padding" Value="4,5" />
-    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="5,6" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoCardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
   </Style>
   <Style Selector="Border.tt-dayhead TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
   </Style>
   <Style Selector="Border.tt-dayhead.today">
     <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
   </Style>
   <Style Selector="Border.tt-dayhead.today TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
   </Style>
 
-  <!-- 顶部开关（显示非本周 / 周末）：做成小胶囊，选中态一眼可辨 -->
+  <!-- 顶部开关（显示非本周 / 周末）：Fluent 2 圆角胶囊 -->
   <Style Selector="ToggleButton.tt-toggle">
-    <Setter Property="Padding" Value="9,5" />
-    <Setter Property="CornerRadius" Value="4" />
-    <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="Padding" Value="10,5" />
+    <Setter Property="CornerRadius" Value="999" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="ToggleButton.tt-toggle:pointerover /template/ ContentPresenter">
-    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
     <Setter Property="TextBlock.Foreground" Value="{DynamicResource TodoTextPrimary}" />
   </Style>
   <Style Selector="ToggleButton.tt-toggle:checked /template/ ContentPresenter">
@@ -388,12 +868,12 @@
 
   <!-- 课程详情浮层 -->
   <Style Selector="Border.tt-detail">
-    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
-    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="Background" Value="{DynamicResource TodoInspectorBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
     <Setter Property="BorderThickness" Value="1" />
-    <Setter Property="CornerRadius" Value="6" />
-    <Setter Property="Padding" Value="14,12" />
-    <Setter Property="BoxShadow" Value="0 6 20 0 #33000000" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="16,14" />
+    <Setter Property="BoxShadow" Value="0 8 24 0 #30000000" />
   </Style>
 
   <!-- ============ 分栏拖动条 ============ -->

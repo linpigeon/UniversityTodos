@@ -2,11 +2,12 @@ using System;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using UniversityTodos.ViewModels;
 
 namespace UniversityTodos.Views;
 
-/// <summary>侧边栏（宽屏栏位与窄屏抽屉共用）的交互。</summary>
+/// <summary>侧边栏（宽屏 Mica 导航与窄屏抽屉共用）的交互。</summary>
 public partial class SidebarView : UserControl
 {
     public SidebarView()
@@ -23,12 +24,12 @@ public partial class SidebarView : UserControl
 
         vm.SelectedNav = nav;
         vm.OnNavChanged();
-        // 抽屉模式下选完导航就收起（覆盖式抽屉的惯例）；宽屏下 DrawerOpen 恒为 false。
         vm.DrawerOpen = false;
     }
 
     private async void OnRefreshClick(object? sender, RoutedEventArgs e)
     {
+        e.Handled = true;
         if (Vm is not { } vm) return;
         try
         {
@@ -40,22 +41,20 @@ public partial class SidebarView : UserControl
         }
     }
 
-    private async void OnLogoutClick(object? sender, RoutedEventArgs e)
+    private void OnSettingsTapped(object? sender, TappedEventArgs e)
     {
         if (Vm is not { } vm) return;
+        vm.ToggleSettings();
+        vm.DrawerOpen = false;
+    }
 
-        try
-        {
-            if (TopLevel.GetTopLevel(this) is Window w &&
-                !await MessageBox.ConfirmAsync(w, "退出登录", "将清除本机保存的雨课堂登录态，需要重新扫码。确定吗？"))
-                return;
-
-            await vm.LogoutCommand.ExecuteAsync(null);
-        }
-        catch (Exception ex)
-        {
-            ReportHandlerFailure(vm, "退出登录", ex);
-        }
+    private void OnProfileTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Avalonia.Visual v && v.FindAncestorOfType<Button>() is not null)
+            return;
+        if (Vm is not { } vm) return;
+        vm.OpenAccountSettings();
+        vm.DrawerOpen = false;
     }
 
     /// <summary>
@@ -65,9 +64,4 @@ public partial class SidebarView : UserControl
     /// </summary>
     internal static void ReportHandlerFailure(MainViewModel vm, string action, Exception ex)
         => vm.SyncStatus = $"{action}失败：{ex.Message}";
-
-    private void OnSettingsClick(object? sender, RoutedEventArgs e)
-    {
-        Vm?.ToggleSettings();
-    }
 }

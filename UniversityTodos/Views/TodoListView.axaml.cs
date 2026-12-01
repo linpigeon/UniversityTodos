@@ -7,11 +7,12 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
+using UniversityTodos.Models;
 using UniversityTodos.ViewModels;
 
 namespace UniversityTodos.Views;
 
-/// <summary>待办列表（桌面中栏与移动端全屏列表共用）的交互。</summary>
+/// <summary>待办列表（桌面主工作区与移动端全屏列表共用）的交互。</summary>
 public partial class TodoListView : UserControl
 {
     private readonly StackPanel? _overviewDesktopParent;
@@ -23,7 +24,17 @@ public partial class TodoListView : UserControl
         _overviewDesktopParent = TodayOverviewPanel.Parent as StackPanel;
         _overviewDesktopIndex = _overviewDesktopParent?.Children.IndexOf(TodayOverviewPanel) ?? -1;
         UpdateScrollLayout();
-        SizeChanged += (_, _) => UpdateTodayClassesHeight();
+        SizeChanged += (_, _) => UpdateResponsiveOverviewLayout();
+    }
+
+    /// <summary>顶部 Bento 卡片自适应列数：窄屏 1 列、中等 2 列、宽屏 3 列。</summary>
+    public static readonly StyledProperty<int> OverviewColumnsProperty =
+        AvaloniaProperty.Register<TodoListView, int>(nameof(OverviewColumns), 3);
+
+    public int OverviewColumns
+    {
+        get => GetValue(OverviewColumnsProperty);
+        set => SetValue(OverviewColumnsProperty, value);
     }
 
     private void UpdateScrollLayout()
@@ -54,12 +65,13 @@ public partial class TodoListView : UserControl
 
         MobileMergedScrollViewer.IsVisible = DrawerMode;
         TodoListScrollViewer.IsVisible = !DrawerMode;
-        UpdateTodayClassesHeight();
+        UpdateResponsiveOverviewLayout();
     }
 
-    private void UpdateTodayClassesHeight()
+    private void UpdateResponsiveOverviewLayout()
     {
-        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(16, 0, 16, 8) : new Thickness(0);
+        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(16, 4, 8, 8) : new Thickness(0, 2, 0, 2);
+
         foreach (var scroller in TodayOverviewPanel.GetLogicalDescendants().OfType<ScrollViewer>())
         {
             scroller.VerticalScrollBarVisibility = DrawerMode
@@ -67,15 +79,23 @@ public partial class TodoListView : UserControl
                 : ScrollBarVisibility.Auto;
         }
 
+        var width = Bounds.Width;
+        var cols = DrawerMode || (width > 1 && width < 520)
+            ? 1
+            : width > 1 && width < 760
+                ? 2
+                : 3;
+        if (OverviewColumns != cols)
+            OverviewColumns = cols;
+
         if (DrawerMode)
         {
-            TodayOverviewPanel.MaxHeight = double.PositiveInfinity;
+            OverviewCardsScroller.MaxHeight = double.PositiveInfinity;
             return;
         }
 
-        var maxHeight = Bounds.Height / 4;
-        if (maxHeight > 0 && Math.Abs(TodayOverviewPanel.MaxHeight - maxHeight) > 0.5)
-            TodayOverviewPanel.MaxHeight = maxHeight;
+        var totalHeight = Bounds.Height > 1 ? Bounds.Height : 700;
+        OverviewCardsScroller.MaxHeight = Math.Clamp(totalHeight * 0.28, 120, 230);
     }
 
     /// <summary>
@@ -108,11 +128,127 @@ public partial class TodoListView : UserControl
         else vm.ToggleSidebar();
     }
 
+    // ---------------- 可自定义顶部 Bento 卡片交互 ----------------
+
+    private void OnOverviewCardTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual v && v.FindAncestorOfType<Button>() is not null)
+            return;
+        if (Vm is not { } vm) return;
+        if (sender is Border { DataContext: OverviewCardViewModel card })
+            vm.InvokeOverviewCard(card);
+    }
+
+    private void OnRemoveCardButtonClick(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if (Vm is not { } vm) return;
+        if (sender is Control { DataContext: OverviewCardViewModel card })
+            vm.RemoveOverviewCard(card.Id);
+    }
+
+    private void OnRemoveCardClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { DataContext: OverviewCardViewModel card })
+            vm.RemoveOverviewCard(card.Id);
+    }
+
+    private void OnMoveCardLeftClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { DataContext: OverviewCardViewModel card })
+            vm.MoveOverviewCard(card.Id, -1);
+    }
+
+    private void OnMoveCardRightClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { DataContext: OverviewCardViewModel card })
+            vm.MoveOverviewCard(card.Id, 1);
+    }
+
+    private void OnAddPresetPendingClick(object? sender, RoutedEventArgs e) =>
+        Vm?.AddPresetOverviewCard(OverviewCardConfig.KindPending);
+
+    private void OnAddPresetNextClassClick(object? sender, RoutedEventArgs e) =>
+        Vm?.AddPresetOverviewCard(OverviewCardConfig.KindNextClass);
+
+    private void OnAddPresetUtilityClick(object? sender, RoutedEventArgs e) =>
+        Vm?.AddPresetOverviewCard(OverviewCardConfig.KindUtility);
+
+    private void OnAddPresetExamsClick(object? sender, RoutedEventArgs e) =>
+        Vm?.AddPresetOverviewCard(OverviewCardConfig.KindExams);
+
+    private void OnAddPresetAnnouncementsClick(object? sender, RoutedEventArgs e) =>
+        Vm?.AddPresetOverviewCard(OverviewCardConfig.KindAnnouncements);
+
+    private void OnResetOverviewCardsClick(object? sender, RoutedEventArgs e) =>
+        Vm?.ResetDefaultOverviewCards();
+
+    private void OnGoElectricityClick(object? sender, RoutedEventArgs e) =>
+        Vm?.OpenElectricity();
+
+    private void OnDismissLowElectricityClick(object? sender, RoutedEventArgs e) =>
+        Vm?.DismissMyDayLowElectricityBanner();
+
+    // ---------------- 内联快捷新建 & 来源筛选胶囊 ----------------
+
+    private void OnQuickAddGotFocus(object? sender, RoutedEventArgs e) =>
+        QuickAddFrame.Classes.Set("focused", true);
+
+    private void OnQuickAddLostFocus(object? sender, RoutedEventArgs e) =>
+        QuickAddFrame.Classes.Set("focused", false);
+
+    private async void OnQuickAddKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter) return;
+        e.Handled = true;
+        if (Vm is not { } vm) return;
+
+        var raw = QuickAddBox.Text ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(raw)) return;
+
+        try
+        {
+            if (await vm.QuickAddTodoAsync(raw))
+                QuickAddBox.Text = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "快捷新建待办", ex);
+        }
+    }
+
+    private void OnFilterAllClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("all");
+    private void OnFilterUrgentClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("urgent");
+    private void OnFilterYktClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("ykt");
+    private void OnFilterChaoxingClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("chaoxing");
+    private void OnFilterPigaiClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("pigai");
+    private void OnFilterManualClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("manual");
+
+    private async void OnAddCustomCardClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var config = await OverviewCardEditorWindow.ShowAsync(owner);
+            if (config is null) return;
+            vm.AddCustomOverviewCard(config);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "添加自定义卡片", ex);
+        }
+    }
+
+    // ---------------- 待办列表原有交互 ----------------
+
     private async void OnMarkAllReadClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
 
-        // async void：整体兜住异常，否则会直接终止进程。
         try
         {
             if (TopLevel.GetTopLevel(this) is Window w &&
@@ -130,20 +266,16 @@ public partial class TodoListView : UserControl
                 return;
             }
 
-            if (result.RemoteSynced) return;   // 两边都成功：不打扰用户
+            if (result.RemoteSynced) return;
 
             if (result.AuthExpired)
             {
-                // 登录态失效是「要重新登录」，不是「接口坏了」——必须说清楚，
-                // 否则用户只会反复点、反复失败。
                 await MessageBox.ShowAsync(w2, "已标记，但雨课堂未同步",
                     $"本应用内已标记为已读。但雨课堂登录态已失效（{result.RemoteFailureReason}），"
                     + "那边的通知中心没有清掉。到「设置 → 账号」重新登录后可再试一次。");
                 return;
             }
 
-            // 本地已生效、只有远程没接受：用状态栏告知即可，不弹窗打断。
-            // 这条信息对排查很重要——把接口的原话留下，别只写「可能接口有变动」。
             vm.SyncStatus = $"已在本地标记为已读；雨课堂未接受同步：{result.RemoteFailureReason}";
         }
         catch (Exception ex)
@@ -156,7 +288,6 @@ public partial class TodoListView : UserControl
     {
         if (Vm is not { } vm) return;
 
-        // 勾选框所在行的 DataContext 就是所属事项——列表行与详情页都是如此。
         if (sender is Control { DataContext: TodoItemViewModel item })
         {
             _ = vm.ToggleDoneAsync(item);
@@ -204,7 +335,6 @@ public partial class TodoListView : UserControl
         if (Vm is { } vm) vm.SearchText = string.Empty;
     }
 
-    /// <summary>点课程行：选中它，详情栏显示未完成任务点明细。</summary>
     private void OnCourseTapped(object? sender, TappedEventArgs e)
     {
         if (Vm is not { } vm) return;
@@ -217,8 +347,9 @@ public partial class TodoListView : UserControl
         if (Vm is not { } vm) return;
         if (sender is not Border { DataContext: TodoItemViewModel item }) return;
 
-        // 点在勾选框上时不切换选中项，否则勾选会顺带把详情换掉。
-        if (e.Source is Visual v && v.FindAncestorOfType<CheckBox>() is not null) return;
+        if (e.Source is Visual v
+            && (v.FindAncestorOfType<CheckBox>() is not null || v.FindAncestorOfType<Button>() is not null))
+            return;
 
         vm.SelectedItem = item;
     }
@@ -231,14 +362,8 @@ public partial class TodoListView : UserControl
         if (item is not null) vm.OpenSource(item);
     }
 
-    /// <summary>「去登录」：打开设置页的账号选项卡。</summary>
-    private void OnGoLoginClick(object? sender, RoutedEventArgs e)
-    {
-        Vm?.OpenAccountSettings();
-    }
+    private void OnGoLoginClick(object? sender, RoutedEventArgs e) => Vm?.OpenAccountSettings();
 
-    // 分组 / 排序用按钮 + MenuFlyout：避免 ComboBox 的 Popup 在离屏审计里
-    // 以未约束尺寸参与测量（会把整屏误判成巨大 Viewbox）。
     private void OnGroupNoneClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is { } vm) vm.ListGroupModeIndex = 0;
