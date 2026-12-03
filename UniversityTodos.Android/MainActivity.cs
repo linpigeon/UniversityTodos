@@ -30,9 +30,21 @@ namespace UniversityTodos.Android;
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.UiMode)]
 public class MainActivity : AvaloniaMainActivity
 {
+    private static WeakReference<Activity>? _currentActivity;
+
+    /// <summary>当前处于前台的 Activity（用于弹出原生 AlertDialog 确认框）。</summary>
+    internal static Activity? CurrentActivity =>
+        _currentActivity is { } weak
+        && weak.TryGetTarget(out var activity)
+        && !activity.IsFinishing
+        && !activity.IsDestroyed
+            ? activity
+            : null;
+
     protected override void OnCreate(Bundle? savedInstanceState)
     {
         base.OnCreate(savedInstanceState);
+        _currentActivity = new WeakReference<Activity>(this);
 
         // Android 13+ 首次运行请求通知权限；已授予时系统不会重复弹框。
         if (OperatingSystem.IsAndroidVersionAtLeast(33)
@@ -54,5 +66,18 @@ public class MainActivity : AvaloniaMainActivity
             System.Console.WriteLine(error is null ? "NOTIFICATION_PROBE OK" : $"NOTIFICATION_PROBE {error}");
         }
 #endif
+    }
+
+    protected override void OnResume()
+    {
+        base.OnResume();
+        _currentActivity = new WeakReference<Activity>(this);
+    }
+
+    protected override void OnDestroy()
+    {
+        if (_currentActivity is { } weak && weak.TryGetTarget(out var act) && ReferenceEquals(act, this))
+            _currentActivity = null;
+        base.OnDestroy();
     }
 }

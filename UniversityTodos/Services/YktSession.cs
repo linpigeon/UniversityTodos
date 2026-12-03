@@ -45,6 +45,18 @@ public sealed class YktSession
     }
 
     /// <summary>
+    /// 导出可跨端共用的精简会话串（供电脑端与安卓端导入同一 <c>sessionid</c>，避免双端各自登录互踢）。
+    /// 格式与 <see cref="ParseCookieString"/> 完全兼容。
+    /// </summary>
+    public string ExportShareText()
+    {
+        var parts = new List<string> { $"sessionid={SessionId}" };
+        if (!string.IsNullOrWhiteSpace(CsrfToken)) parts.Add($"csrftoken={CsrfToken}");
+        if (!string.IsNullOrWhiteSpace(LoginType)) parts.Add($"login_type={LoginType}");
+        return string.Join("; ", parts);
+    }
+
+    /// <summary>
     /// 规范化 WebView / <see cref="Cookie.Expires"/> 的过期时间。
     /// <para>
     /// 解决两个导致「刚登录一重启就判过期」的隐患：

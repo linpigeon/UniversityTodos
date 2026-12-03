@@ -47,14 +47,9 @@
     </ControlTheme>
   </Styles.Resources>
 
-  <!-- ============ 不透明底 ============
-       壁纸在 MainView 里，列表/抽屉若用带 alpha 的面板画刷会透出壁纸，手机上正文发灰。
-       这里把列表控件与侧栏控件自身设为不透明底色；内部带 alpha 的列表画刷叠在上面，
-       只影响色调不会影响可读性。 -->
-  <Style Selector="views|TodoListView">
-    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
-  </Style>
-
+  <!-- ============ 侧边抽屉不透明底 ============
+       待办列表页的背景由 MobileShellView 按 HasWallpaper 控制：无壁纸时用不透明底，
+       有壁纸时透出 MainView 底层的壁纸与遮罩层；抽屉始终保持不透明，防止文字发灰。 -->
   <Style Selector="views|SidebarView">
     <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
   </Style>

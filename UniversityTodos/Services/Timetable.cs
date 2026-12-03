@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using UniversityTodos.Models;
 
 namespace UniversityTodos.Services;
@@ -33,32 +35,105 @@ public static class Timetable
     public static readonly string[] WeekdayLabels = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 
     /// <summary>
-    /// 内置默认节次时间表：一天 12 节，上午 4 节（08:00 起）+ 下午 4 节（14:00 起）
-    /// + 晚上 4 节（18:30 起），课间 10~20 分钟。
-    /// <para>
-    /// 教务系统的课表只给「第几节」，具体几点由这张表推导，
-    /// 因此周视图、待办、提醒三处的时间口径天然一致。
-    /// </para>
+    /// 内置默认节次时间表（按图示标准作息编排：一天 10 节）：
+    /// 上午 1-4 节（08:00 起，第 3 节 10:10 起）+ 下午 5-8 节（14:00 起）+ 晚上 9-10 节（19:00 起）。
+    /// 对应：明德楼（一教）、至善楼（三教）、雅韵楼（音乐楼）、知行楼、体育场馆。
     /// </summary>
     public static IReadOnlyList<PeriodSlot> DefaultPeriods { get; } =
     [
         new() { Period = 1, StartTime = "08:00", EndTime = "08:45" },
         new() { Period = 2, StartTime = "08:55", EndTime = "09:40" },
-        new() { Period = 3, StartTime = "10:00", EndTime = "10:45" },
-        new() { Period = 4, StartTime = "10:55", EndTime = "11:40" },
+        new() { Period = 3, StartTime = "10:10", EndTime = "10:55" },
+        new() { Period = 4, StartTime = "11:05", EndTime = "11:50" },
         new() { Period = 5, StartTime = "14:00", EndTime = "14:45" },
         new() { Period = 6, StartTime = "14:55", EndTime = "15:40" },
         new() { Period = 7, StartTime = "16:00", EndTime = "16:45" },
         new() { Period = 8, StartTime = "16:55", EndTime = "17:40" },
-        new() { Period = 9, StartTime = "18:30", EndTime = "19:15" },
-        new() { Period = 10, StartTime = "19:25", EndTime = "20:10" },
-        new() { Period = 11, StartTime = "20:20", EndTime = "21:05" },
-        new() { Period = 12, StartTime = "21:15", EndTime = "22:00" },
+        new() { Period = 9, StartTime = "19:00", EndTime = "19:45" },
+        new() { Period = 10, StartTime = "19:55", EndTime = "20:40" },
     ];
 
+    /// <summary>图示预设 2：博文楼（二教）、敏学楼（实验楼）、怀德楼（机电楼）错峰作息。</summary>
+    public static IReadOnlyList<PeriodSlot> StaggeredBowenPeriods { get; } =
+    [
+        new() { Period = 1, StartTime = "08:10", EndTime = "08:55" },
+        new() { Period = 2, StartTime = "09:05", EndTime = "09:50" },
+        new() { Period = 3, StartTime = "10:20", EndTime = "11:05" },
+        new() { Period = 4, StartTime = "11:15", EndTime = "12:00" },
+        new() { Period = 5, StartTime = "14:00", EndTime = "14:45" },
+        new() { Period = 6, StartTime = "14:55", EndTime = "15:40" },
+        new() { Period = 7, StartTime = "16:00", EndTime = "16:45" },
+        new() { Period = 8, StartTime = "16:55", EndTime = "17:40" },
+        new() { Period = 9, StartTime = "19:00", EndTime = "19:45" },
+        new() { Period = 10, StartTime = "19:55", EndTime = "20:40" },
+    ];
+
+    /// <summary>图示预设 3：弘毅楼（六教）、国学园区教学楼（格物楼、正心楼）混合错峰作息。</summary>
+    public static IReadOnlyList<PeriodSlot> StaggeredHongyiPeriods { get; } =
+    [
+        new() { Period = 1, StartTime = "08:00", EndTime = "08:45" },
+        new() { Period = 2, StartTime = "08:55", EndTime = "09:40" },
+        new() { Period = 3, StartTime = "10:20", EndTime = "11:05" },
+        new() { Period = 4, StartTime = "11:15", EndTime = "12:00" },
+        new() { Period = 5, StartTime = "14:00", EndTime = "14:45" },
+        new() { Period = 6, StartTime = "14:55", EndTime = "15:40" },
+        new() { Period = 7, StartTime = "16:00", EndTime = "16:45" },
+        new() { Period = 8, StartTime = "16:55", EndTime = "17:40" },
+        new() { Period = 9, StartTime = "19:00", EndTime = "19:45" },
+        new() { Period = 10, StartTime = "19:55", EndTime = "20:40" },
+    ];
+
+    public const string PresetKeyStandard = "standard";
+    public const string PresetKeyBowen = "bowen";
+    public const string PresetKeyHongyi = "hongyi";
+
+    public static PeriodScheduleProfile CreatePresetProfile(string presetKey) => presetKey switch
+    {
+        PresetKeyBowen => new PeriodScheduleProfile
+        {
+            Id = "preset-bowen",
+            Name = "错峰作息（博文/敏学/怀德）",
+            ActiveWeeks = string.Empty,
+            ActiveWeekdays = string.Empty,
+            LocationKeywords = "博文,二教,敏学,实验楼,怀德,机电楼",
+            Periods = ClonePeriods(StaggeredBowenPeriods),
+        },
+        PresetKeyHongyi => new PeriodScheduleProfile
+        {
+            Id = "preset-hongyi",
+            Name = "混合错峰（弘毅/国学园区）",
+            ActiveWeeks = string.Empty,
+            ActiveWeekdays = string.Empty,
+            LocationKeywords = "弘毅,六教,国学,格物,正心",
+            Periods = ClonePeriods(StaggeredHongyiPeriods),
+        },
+        _ => new PeriodScheduleProfile
+        {
+            Id = "default-standard",
+            Name = "标准作息（明德/至善等）",
+            ActiveWeeks = string.Empty,
+            ActiveWeekdays = string.Empty,
+            LocationKeywords = string.Empty,
+            Periods = CreateDefaultPeriods(),
+        },
+    };
+
+    /// <summary>克隆节次表（避免共享实例被联动修改）。</summary>
+    public static List<PeriodSlot> ClonePeriods(IReadOnlyList<PeriodSlot> source) =>
+        source.Select(s => new PeriodSlot { Period = s.Period, StartTime = s.StartTime, EndTime = s.EndTime }).ToList();
+
     /// <summary>默认节次表的副本（避免调用方改到共享实例）。</summary>
-    public static List<PeriodSlot> CreateDefaultPeriods() =>
-        DefaultPeriods.Select(s => new PeriodSlot { Period = s.Period, StartTime = s.StartTime, EndTime = s.EndTime }).ToList();
+    public static List<PeriodSlot> CreateDefaultPeriods() => ClonePeriods(DefaultPeriods);
+
+    /// <summary>
+    /// 新建默认的多时间表集合：按图示完整内置 3 套错峰作息（标准作息兜底 + 博文/敏学/怀德 + 弘毅/国学园区，按教室自动区分）。
+    /// </summary>
+    public static List<PeriodScheduleProfile> CreateDefaultPeriodSchedules() =>
+    [
+        CreatePresetProfile(PresetKeyStandard),
+        CreatePresetProfile(PresetKeyBowen),
+        CreatePresetProfile(PresetKeyHongyi),
+    ];
 
     /// <summary>时间格式：<c>HH:mm</c>（24 小时制）。</summary>
     public static bool IsValidTime(string? value)
@@ -163,6 +238,586 @@ public static class Timetable
         }
     }
 
+    // ---------------- 多时间表（按周启用 + 导入导出） ----------------
+
+    private static readonly Regex ActiveWeekSegmentRegex = new(
+        @"^第?(\d+)(?:\s*[-~—至到]\s*(\d+))?周?(?:[（(]?(单|双)周?[）)]?)?$",
+        RegexOptions.Compiled);
+
+    /// <summary>
+    /// 校验启用周次表达式。留空或「全部」「*」表示默认全周兜底；
+    /// 其余支持逗号/顿号/空格分隔的区间与单双周，如「1-8」「9-16」「1-8,10-16」「1-16(单)」。
+    /// 非法时抛出带中文说明的 <see cref="ArgumentException"/>。
+    /// </summary>
+    public static HashSet<int>? ParseActiveWeeks(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        if (text.Length == 0 || text == "*" || text == "全部" || text == "全部周")
+            return null; // null = 全部周（默认兜底）
+
+        var parts = text.Split([',', '，', '、', ';', '；', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return null;
+
+        var weeks = new HashSet<int>();
+        foreach (var rawPart in parts)
+        {
+            var part = rawPart.Trim();
+            var m = ActiveWeekSegmentRegex.Match(part);
+            if (!m.Success)
+                throw new ArgumentException($"无法识别启用周次「{part}」，示例：1-8、9-16 或 1-16(单)");
+
+            var start = int.Parse(m.Groups[1].Value);
+            var end = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : start;
+            if (start < 1 || end > MaxWeek || start > end)
+                throw new ArgumentException($"启用周次「{part}」需在 1-{MaxWeek} 且起始周不大于结束周");
+
+            var parity = m.Groups[3].Value switch
+            {
+                "单" => WeekParity.Odd,
+                "双" => WeekParity.Even,
+                _ => WeekParity.Every,
+            };
+
+            for (var w = start; w <= end; w++)
+            {
+                if (ParityMatches(w, parity)) weeks.Add(w);
+            }
+        }
+
+        if (weeks.Count == 0)
+            throw new ArgumentException($"启用周次「{text}」未命中任何周次");
+
+        return weeks;
+    }
+
+    public static bool IsDefaultAllWeeks(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        return text.Length == 0 || text == "*" || text == "全部" || text == "全部周";
+    }
+
+    public static string FormatActiveWeeksLabel(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        return IsDefaultAllWeeks(text) ? "全部周" : $"第 {text} 周";
+    }
+
+    public static bool IsDefaultAllWeekdays(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        return text.Length == 0 || text == "*" || text == "全部" || text == "每天" || text == "每日"
+               || text == "全周" || text == "1-7" || text == "周一-周日" || text == "周一至周日";
+    }
+
+    private static bool TryParseSingleWeekday(string token, out int weekday)
+    {
+        weekday = 0;
+        var t = token.Trim();
+        if (t.StartsWith("星期", StringComparison.Ordinal)) t = t[2..];
+        else if (t.StartsWith("周", StringComparison.Ordinal) || t.StartsWith("週", StringComparison.Ordinal)) t = t[1..];
+        else if (t.StartsWith("礼拜", StringComparison.Ordinal)) t = t[2..];
+
+        weekday = t switch
+        {
+            "1" or "一" => 1,
+            "2" or "二" => 2,
+            "3" or "三" => 3,
+            "4" or "四" => 4,
+            "5" or "五" => 5,
+            "6" or "六" => 6,
+            "7" or "日" or "天" => 7,
+            _ => 0,
+        };
+        return weekday > 0;
+    }
+
+    /// <summary>
+    /// 校验并解析启用星期表达式（按天）。
+    /// 留空或「每天」「全部」「*」返回 null（不限星期）；
+    /// 支持如「1-5」「1,3,5」「周一,周三,周五」「周一至周五」「工作日」「周末」。
+    /// 非法时抛出带中文说明的 <see cref="ArgumentException"/>。
+    /// </summary>
+    public static HashSet<int>? ParseActiveWeekdays(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        if (IsDefaultAllWeekdays(text))
+            return null;
+
+        var parts = text.Split([',', '，', '、', ';', '；', ' '], StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 0) return null;
+
+        var days = new HashSet<int>();
+        foreach (var rawPart in parts)
+        {
+            var part = rawPart.Trim();
+            if (part is "工作日" or "平日")
+            {
+                for (var d = 1; d <= 5; d++) days.Add(d);
+                continue;
+            }
+            if (part is "周末" or "双休日")
+            {
+                days.Add(6);
+                days.Add(7);
+                continue;
+            }
+
+            var rangeTokens = Regex.Split(part, @"\s*[-~—至到]\s*");
+            if (rangeTokens.Length == 1)
+            {
+                if (!TryParseSingleWeekday(rangeTokens[0], out var single))
+                    throw new ArgumentException($"无法识别启用星期「{part}」，示例：1-5、周一,周三 或 周末");
+                days.Add(single);
+            }
+            else if (rangeTokens.Length == 2
+                     && TryParseSingleWeekday(rangeTokens[0], out var start)
+                     && TryParseSingleWeekday(rangeTokens[1], out var end))
+            {
+                if (start > end)
+                    throw new ArgumentException($"启用星期区间「{part}」起始日不能晚于结束日");
+                for (var d = start; d <= end; d++) days.Add(d);
+            }
+            else
+            {
+                throw new ArgumentException($"无法识别启用星期「{part}」，示例：1-5、周一,周三 或 周末");
+            }
+        }
+
+        if (days.Count == 0)
+            throw new ArgumentException($"启用星期「{text}」未命中任何星期");
+
+        return days.Count == 7 ? null : days;
+    }
+
+    public static string FormatActiveWeekdaysLabel(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        if (IsDefaultAllWeekdays(text)) return "每天";
+        try
+        {
+            var set = ParseActiveWeekdays(text);
+            if (set is null) return "每天";
+            var ordered = set.OrderBy(d => d).ToList();
+            if (ordered.SequenceEqual([1, 2, 3, 4, 5])) return "周一至周五";
+            if (ordered.SequenceEqual([6, 7])) return "周末";
+            return string.Join("、", ordered.Select(d => WeekdayLabels[d - 1]));
+        }
+        catch (ArgumentException)
+        {
+            return text;
+        }
+    }
+
+    /// <summary>解析教室/教学楼匹配关键字列表（留空表示不限教室）。</summary>
+    public static List<string> ParseLocationKeywords(string? expression)
+    {
+        var text = (expression ?? string.Empty).Trim();
+        if (text.Length == 0 || text == "*" || text == "全部" || text == "不限")
+            return [];
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new List<string>();
+        foreach (var raw in text.Split([',', '，', '、', ';', '；', '/', '|', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var token = raw.Trim();
+            if (token.Length > 0 && seen.Add(token))
+                result.Add(token);
+        }
+        return result;
+    }
+
+    public static bool LocationMatches(string? location, IReadOnlyList<string> keywords)
+    {
+        if (keywords.Count == 0) return true;
+        if (string.IsNullOrWhiteSpace(location)) return false;
+        foreach (var kw in keywords)
+        {
+            if (location.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    public static bool IsWildcardProfile(PeriodScheduleProfile profile) =>
+        IsDefaultAllWeeks(profile.ActiveWeeks)
+        && IsDefaultAllWeekdays(profile.ActiveWeekdays)
+        && ParseLocationKeywords(profile.LocationKeywords).Count == 0;
+
+    /// <summary>生成单套时间表的简明生效规则徽标（供下拉选择器和状态摘要显示）。</summary>
+    public static string FormatProfileRuleSummary(string? activeWeeks, string? activeWeekdays, string? locationKeywords)
+    {
+        var tags = new List<string>();
+        if (!IsDefaultAllWeeks(activeWeeks))
+            tags.Add(FormatActiveWeeksLabel(activeWeeks));
+        if (!IsDefaultAllWeekdays(activeWeekdays))
+            tags.Add(FormatActiveWeekdaysLabel(activeWeekdays));
+        var kws = ParseLocationKeywords(locationKeywords);
+        if (kws.Count > 0)
+        {
+            var preview = kws.Count <= 3
+                ? string.Join("/", kws)
+                : $"{string.Join("/", kws.Take(3))}等{kws.Count}项";
+            tags.Add($"教室:{preview}");
+        }
+
+        return tags.Count == 0 ? "默认兜底（全周·每天）" : string.Join(" · ", tags);
+    }
+
+    public static void ValidatePeriodSchedules(IReadOnlyList<PeriodScheduleProfile> profiles)
+    {
+        if (profiles.Count == 0)
+            throw new ArgumentException("至少需要保留 1 套节次时间表");
+
+        for (var i = 0; i < profiles.Count; i++)
+        {
+            var p = profiles[i];
+            var label = string.IsNullOrWhiteSpace(p.Name) ? $"第 {i + 1} 套时间表" : $"「{p.Name.Trim()}」";
+            if (string.IsNullOrWhiteSpace(p.Name))
+                throw new ArgumentException($"第 {i + 1} 套时间表的名称不能为空");
+            try
+            {
+                _ = ParseActiveWeeks(p.ActiveWeeks);
+                _ = ParseActiveWeekdays(p.ActiveWeekdays);
+                ValidatePeriods(p.Periods);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new ArgumentException($"{label}：{ex.Message}", ex);
+            }
+        }
+    }
+
+    public static List<PeriodScheduleProfile> NormalizePeriodSchedules(
+        IReadOnlyList<PeriodScheduleProfile>? raw,
+        IReadOnlyList<PeriodSlot>? legacyPeriods = null)
+    {
+        var result = new List<PeriodScheduleProfile>();
+        var seenIds = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var profile in raw ?? [])
+        {
+            if (profile is null) continue;
+            var id = string.IsNullOrWhiteSpace(profile.Id)
+                ? $"ps-{Guid.NewGuid():N}"[..11]
+                : profile.Id.Trim();
+            while (!seenIds.Add(id))
+                id = $"ps-{Guid.NewGuid():N}"[..11];
+
+            var name = string.IsNullOrWhiteSpace(profile.Name) ? $"时间表 {result.Count + 1}" : profile.Name.Trim();
+            var activeWeeks = (profile.ActiveWeeks ?? string.Empty).Trim();
+            try { _ = ParseActiveWeeks(activeWeeks); }
+            catch (ArgumentException) { activeWeeks = string.Empty; }
+
+            var activeWeekdays = (profile.ActiveWeekdays ?? string.Empty).Trim();
+            try { _ = ParseActiveWeekdays(activeWeekdays); }
+            catch (ArgumentException) { activeWeekdays = string.Empty; }
+
+            var locationKeywords = (profile.LocationKeywords ?? string.Empty).Trim();
+
+            result.Add(new PeriodScheduleProfile
+            {
+                Id = id,
+                Name = name,
+                ActiveWeeks = activeWeeks,
+                ActiveWeekdays = activeWeekdays,
+                LocationKeywords = locationKeywords,
+                Periods = NormalizePeriods(profile.Periods),
+            });
+        }
+
+        if (result.Count == 0)
+        {
+            if (legacyPeriods is { Count: > 0 })
+            {
+                result.Add(new PeriodScheduleProfile
+                {
+                    Id = "default-standard",
+                    Name = "标准作息（明德/至善等）",
+                    ActiveWeeks = string.Empty,
+                    ActiveWeekdays = string.Empty,
+                    LocationKeywords = string.Empty,
+                    Periods = NormalizePeriods(legacyPeriods),
+                });
+            }
+            else
+            {
+                return CreateDefaultPeriodSchedules();
+            }
+        }
+
+        return result;
+    }
+
+    public static IReadOnlyList<PeriodSlot> GetDefaultPeriods(
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        IReadOnlyList<PeriodSlot>? fallback = null)
+    {
+        if (profiles is { Count: > 0 })
+        {
+            var defaultProfile = profiles.FirstOrDefault(IsWildcardProfile)
+                ?? profiles.FirstOrDefault(p => IsDefaultAllWeeks(p.ActiveWeeks) && ParseLocationKeywords(p.LocationKeywords).Count == 0)
+                ?? profiles[0];
+            if (defaultProfile.Periods is { Count: > 0 })
+                return defaultProfile.Periods;
+        }
+        return fallback is { Count: > 0 } ? fallback : DefaultPeriods;
+    }
+
+    /// <summary>
+    /// 按周次 + 星期几 + 教室三维匹配最合适的时间表方案：
+    /// 1) 所有非空条件必须同时满足；
+    /// 2) 命中的条件维度越多越优先（3 维 &gt; 2 维 &gt; 1 维 &gt; 默认兜底）；
+    /// 3) 同维度数量时按「教室 &gt; 星期 &gt; 周次」优先，同分按列表顺序取首项；
+    /// 4) 若均未命中，则回退至默认兜底方案或首套方案。
+    /// </summary>
+    public static PeriodScheduleProfile? ResolveProfileForCourse(
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        int weekNumber,
+        int weekday,
+        string? location)
+    {
+        if (profiles is null || profiles.Count == 0) return null;
+
+        PeriodScheduleProfile? best = null;
+        var bestScore = -1;
+        PeriodScheduleProfile? wildcardFallback = null;
+
+        foreach (var profile in profiles)
+        {
+            if (IsWildcardProfile(profile))
+            {
+                wildcardFallback ??= profile;
+                if (bestScore < 0)
+                {
+                    best = profile;
+                    bestScore = 0;
+                }
+                continue;
+            }
+
+            HashSet<int>? weekSet;
+            HashSet<int>? daySet;
+            try
+            {
+                weekSet = ParseActiveWeeks(profile.ActiveWeeks);
+                daySet = ParseActiveWeekdays(profile.ActiveWeekdays);
+            }
+            catch (ArgumentException)
+            {
+                continue;
+            }
+
+            var keywords = ParseLocationKeywords(profile.LocationKeywords);
+
+            if (weekSet is not null && (weekNumber < 1 || !weekSet.Contains(weekNumber)))
+                continue;
+            if (daySet is not null && (weekday is < 1 or > 7 || !daySet.Contains(weekday)))
+                continue;
+            if (keywords.Count > 0 && !LocationMatches(location, keywords))
+                continue;
+
+            var hasLoc = keywords.Count > 0;
+            var hasDay = daySet is not null;
+            var hasWeek = weekSet is not null;
+            var dims = (hasLoc ? 1 : 0) + (hasDay ? 1 : 0) + (hasWeek ? 1 : 0);
+            var weight = (hasLoc ? 4 : 0) + (hasDay ? 2 : 0) + (hasWeek ? 1 : 0);
+            var score = dims * 10 + weight;
+
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = profile;
+            }
+        }
+
+        return best ?? wildcardFallback ?? profiles[0];
+    }
+
+    public static IReadOnlyList<PeriodSlot> ResolvePeriodsForCourse(
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        int weekNumber,
+        int weekday,
+        string? location,
+        IReadOnlyList<PeriodSlot>? fallback = null)
+    {
+        var profile = ResolveProfileForCourse(profiles, weekNumber, weekday, location);
+        if (profile is { Periods.Count: > 0 })
+            return profile.Periods;
+        return fallback is { Count: > 0 } ? fallback : DefaultPeriods;
+    }
+
+    /// <summary>
+    /// 按周次 + 星期 + 教室解析单门课的实际上下课时间及命中的方案名。
+    /// </summary>
+    public static (string StartTime, string EndTime, bool OutOfRange, string ProfileName) ResolveSessionTime(
+        ScheduleItem item,
+        int weekNumber,
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        IReadOnlyList<PeriodSlot>? fallbackPeriods = null)
+    {
+        var profile = ResolveProfileForCourse(profiles, weekNumber, item.Weekday, item.Location);
+        var periods = profile is { Periods.Count: > 0 }
+            ? (IReadOnlyList<PeriodSlot>)profile.Periods
+            : (fallbackPeriods is { Count: > 0 } ? fallbackPeriods : DefaultPeriods);
+        var (start, end, outOfRange) = ResolveSessionTime(item, periods);
+        return (start, end, outOfRange, profile?.Name ?? string.Empty);
+    }
+
+    /// <summary>
+    /// 解析指定教学周的「基准时间表」（供周视图左侧节次刻度轴使用）：
+    /// 忽略按教室/按星期限定的局部规则，仅在通用方案中按周次匹配，未命中回退默认方案。
+    /// </summary>
+    public static PeriodScheduleProfile? ResolveProfileForWeek(
+        IReadOnlyList<PeriodScheduleProfile>? profiles, int weekNumber)
+    {
+        if (profiles is null || profiles.Count == 0) return null;
+
+        PeriodScheduleProfile? fallbackDefault = null;
+        foreach (var profile in profiles)
+        {
+            if (ParseLocationKeywords(profile.LocationKeywords).Count > 0)
+                continue;
+            if (!IsDefaultAllWeekdays(profile.ActiveWeekdays))
+                continue;
+
+            if (IsDefaultAllWeeks(profile.ActiveWeeks))
+            {
+                fallbackDefault ??= profile;
+                continue;
+            }
+
+            try
+            {
+                var set = ParseActiveWeeks(profile.ActiveWeeks);
+                if (set is not null && set.Contains(weekNumber))
+                    return profile;
+            }
+            catch (ArgumentException)
+            {
+                // 忽略单条损坏规则，继续匹配其余方案
+            }
+        }
+
+        return fallbackDefault ?? profiles.FirstOrDefault(IsWildcardProfile) ?? profiles[0];
+    }
+
+    public static IReadOnlyList<PeriodSlot> ResolvePeriodsForWeek(
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        int weekNumber,
+        IReadOnlyList<PeriodSlot>? fallback = null)
+    {
+        var profile = ResolveProfileForWeek(profiles, weekNumber);
+        if (profile is { Periods.Count: > 0 })
+            return profile.Periods;
+        return fallback is { Count: > 0 } ? fallback : DefaultPeriods;
+    }
+
+    /// <summary>导出时间表集合为可读 JSON 文本（支持跨设备/双端分享）。</summary>
+    public static string ExportPeriodSchedulesJson(IReadOnlyList<PeriodScheduleProfile> profiles)
+    {
+        ValidatePeriodSchedules(profiles);
+        var bundle = new PeriodScheduleBundle
+        {
+            Version = 1,
+            Profiles = profiles.Select(p => new PeriodScheduleProfile
+            {
+                Id = string.IsNullOrWhiteSpace(p.Id) ? $"ps-{Guid.NewGuid():N}"[..11] : p.Id.Trim(),
+                Name = p.Name.Trim(),
+                ActiveWeeks = (p.ActiveWeeks ?? string.Empty).Trim(),
+                ActiveWeekdays = (p.ActiveWeekdays ?? string.Empty).Trim(),
+                LocationKeywords = (p.LocationKeywords ?? string.Empty).Trim(),
+                Periods = ClonePeriods(p.Periods),
+            }).ToList(),
+        };
+        return JsonSerializer.Serialize(bundle, AppJsonContext.Default.PeriodScheduleBundle);
+    }
+
+    /// <summary>
+    /// 从 JSON 文本导入时间表集合（支持 <see cref="PeriodScheduleBundle"/>、
+    /// <see cref="List{PeriodScheduleProfile}"/>、单个 <see cref="PeriodScheduleProfile"/> 或纯 <see cref="List{PeriodSlot}"/>）。
+    /// 全部校验通过后才返回，否则抛出带中文原因的 <see cref="ArgumentException"/>。
+    /// </summary>
+    public static List<PeriodScheduleProfile> ImportPeriodSchedulesJson(string rawJson)
+    {
+        var json = (rawJson ?? string.Empty).TrimStart('\uFEFF').Trim();
+        if (json.Length == 0)
+            throw new ArgumentException("导入文件内容为空");
+
+        List<PeriodScheduleProfile>? parsed = null;
+        try
+        {
+            if (json.StartsWith('['))
+            {
+                // 既支持 PeriodScheduleProfile[] 也支持旧的 PeriodSlot[]
+                if (json.Contains("\"periods\"", StringComparison.OrdinalIgnoreCase)
+                    || json.Contains("\"activeWeeks\"", StringComparison.OrdinalIgnoreCase)
+                    || json.Contains("\"activeWeekdays\"", StringComparison.OrdinalIgnoreCase)
+                    || json.Contains("\"locationKeywords\"", StringComparison.OrdinalIgnoreCase))
+                {
+                    parsed = JsonSerializer.Deserialize(json, AppJsonContext.Default.ListPeriodScheduleProfile);
+                }
+                else
+                {
+                    var slots = JsonSerializer.Deserialize(json, AppJsonContext.Default.ListPeriodSlot);
+                    if (slots is { Count: > 0 })
+                    {
+                        parsed =
+                        [
+                            new PeriodScheduleProfile
+                            {
+                                Id = $"imp-{Guid.NewGuid():N}"[..12],
+                                Name = "导入的时间表",
+                                ActiveWeeks = string.Empty,
+                                ActiveWeekdays = string.Empty,
+                                LocationKeywords = string.Empty,
+                                Periods = slots,
+                            },
+                        ];
+                    }
+                }
+            }
+            else if (json.StartsWith('{'))
+            {
+                var bundle = JsonSerializer.Deserialize(json, AppJsonContext.Default.PeriodScheduleBundle);
+                if (bundle is { Profiles.Count: > 0 })
+                {
+                    parsed = bundle.Profiles;
+                }
+                else
+                {
+                    var single = JsonSerializer.Deserialize(json, AppJsonContext.Default.PeriodScheduleProfile);
+                    if (single is { Periods.Count: > 0 })
+                        parsed = [single];
+                }
+            }
+        }
+        catch (JsonException ex)
+        {
+            throw new ArgumentException($"时间表 JSON 格式无效：{ex.Message}", ex);
+        }
+
+        if (parsed is null || parsed.Count == 0)
+            throw new ArgumentException("未在文件中识别到有效的节次时间表（请确认文件为导出的时间表 JSON）");
+
+        var cleaned = new List<PeriodScheduleProfile>();
+        foreach (var p in parsed)
+        {
+            var sorted = (p.Periods ?? []).OrderBy(s => s.Period).ToList();
+            cleaned.Add(new PeriodScheduleProfile
+            {
+                Id = string.IsNullOrWhiteSpace(p.Id) ? $"imp-{Guid.NewGuid():N}"[..12] : p.Id.Trim(),
+                Name = string.IsNullOrWhiteSpace(p.Name) ? $"导入时间表 {cleaned.Count + 1}" : p.Name.Trim(),
+                ActiveWeeks = (p.ActiveWeeks ?? string.Empty).Trim(),
+                ActiveWeekdays = (p.ActiveWeekdays ?? string.Empty).Trim(),
+                LocationKeywords = (p.LocationKeywords ?? string.Empty).Trim(),
+                Periods = sorted,
+            });
+        }
+
+        ValidatePeriodSchedules(cleaned);
+        return cleaned;
+    }
+
     // ---------------- 周次与日期 ----------------
 
     /// <summary>解析 <c>yyyy-MM-dd</c>；非法返回 null。</summary>
@@ -243,6 +898,19 @@ public static class Timetable
         IReadOnlyList<PeriodSlot> periods,
         string? fromDate = null,
         int days = 14,
+        int? term = null) =>
+        Expand(items, termStartDate, profiles: null, fallbackPeriods: periods, fromDate, days, term);
+
+    /// <summary>
+    /// 按周生效的多时间表展开具体日期的课次：每周自动取该周命中的时间表推导上下课时间。
+    /// </summary>
+    public static List<ClassSession> Expand(
+        IEnumerable<ScheduleItem> items,
+        string? termStartDate,
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        IReadOnlyList<PeriodSlot>? fallbackPeriods = null,
+        string? fromDate = null,
+        int days = 14,
         int? term = null)
     {
         var termStart = ParseDate(termStartDate);
@@ -255,13 +923,15 @@ public static class Timetable
         var sessions = new List<ClassSession>();
         foreach (var item in term is null ? items : items.Where(i => i.Term == term))
         {
-            var time = ResolveSessionTime(item, periods);
             for (var week = item.StartWeek; week <= item.EndWeek; week++)
             {
                 if (!ParityMatches(week, item.WeekParity)) continue;
 
                 var date = monday.AddDays((week - 1) * 7 + (item.Weekday - 1));
                 if (date < from || date >= until) continue;
+
+                var coursePeriods = ResolvePeriodsForCourse(profiles, week, item.Weekday, item.Location, fallbackPeriods);
+                var time = ResolveSessionTime(item, coursePeriods);
 
                 sessions.Add(new ClassSession
                 {

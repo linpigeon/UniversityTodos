@@ -85,6 +85,38 @@ public sealed class PeriodSlot
 }
 
 /// <summary>
+/// 一套命名的节次时间表，支持按周次、按星期（按天）及按教室/教学楼关键字自动启用；
+/// 三项条件均可留空（表示不限），同时填写多项时需全部满足，条件更具体者优先匹配。
+/// </summary>
+public sealed class PeriodScheduleProfile
+{
+    /// <summary>稳定标识。</summary>
+    public string Id { get; set; } = string.Empty;
+
+    /// <summary>时间表名称（如「标准作息（明德/至善等）」「错峰作息（博文/敏学/怀德）」）。</summary>
+    public string Name { get; set; } = "标准作息";
+
+    /// <summary>启用周次表达式；留空表示全部周次（如「1-8」「9-16」「1-16(单)」）。</summary>
+    public string ActiveWeeks { get; set; } = string.Empty;
+
+    /// <summary>启用星期表达式（按天）；留空表示每天（如「1-5」「周一,周三,周五」「周末」）。</summary>
+    public string ActiveWeekdays { get; set; } = string.Empty;
+
+    /// <summary>匹配教室 / 教学楼关键字（逗号/顿号/斜杠分隔）；留空表示不限教室（如「博文,二教,敏学,怀德」）。</summary>
+    public string LocationKeywords { get; set; } = string.Empty;
+
+    /// <summary>该时间表下的节次列表。</summary>
+    public List<PeriodSlot> Periods { get; set; } = [];
+}
+
+/// <summary>时间表导出/导入文件（JSON）结构。</summary>
+public sealed class PeriodScheduleBundle
+{
+    public int Version { get; set; } = 1;
+    public List<PeriodScheduleProfile> Profiles { get; set; } = [];
+}
+
+/// <summary>
 /// 某一天要上的课（由 <see cref="ScheduleItem"/> 按周次展开而来）。
 /// 周视图与「今日课程」都用它，避免各自再算一遍周次。
 /// </summary>

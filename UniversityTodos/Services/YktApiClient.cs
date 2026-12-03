@@ -382,8 +382,7 @@ public sealed class YktApiClient : IYktApi, IDisposable
             // 把 403 也当成登录失效会丢掉**仍然有效**的会话：界面提示重新登录、
             // 自动同步被停，而用户重贴同一个 cookie 后每次 POST 依旧 403，陷入死循环。
             if (resp.StatusCode == HttpStatusCode.Unauthorized)
-                throw new YktAuthExpiredException(
-                    $"登录态失效（HTTP {(int)resp.StatusCode}），请重新扫码登录", (int)resp.StatusCode);
+                throw BuildAuthExpiredException(text, (int)resp.StatusCode);
 
             if (string.IsNullOrWhiteSpace(text))
             {
@@ -423,8 +422,8 @@ public sealed class YktApiClient : IYktApi, IDisposable
                 var explicitFailure = root.TryGetProperty("success", out var s)
                                       && s.ValueKind == JsonValueKind.False;
 
-                if (errCode is 401002 or 401)
-                    throw new YktAuthExpiredException("会话已失效（Cookie has no sessionid），请重新登录", errCode);
+                if (errCode is 401000 or 401002 or 401)
+                    throw BuildAuthExpiredException(text, errCode.Value);
 
                 if (explicitFailure || (errCode is not null and not 0))
                 {
@@ -442,6 +441,47 @@ public sealed class YktApiClient : IYktApi, IDisposable
                 return root.TryGetProperty("data", out var data) ? data.Clone() : root.Clone();
             }
         }
+    }
+
+    private static YktAuthExpiredException BuildAuthExpiredException(string responseText, int fallbackCode)
+    {
+        int? errCode = null;
+        string? errMsg = null;
+        if (!string.IsNullOrWhiteSpace(responseText))
+        {
+            try
+            {
+                using var doc = JsonDocument.Parse(responseText);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    errCode = ReadInt(doc.RootElement, "errcode")
+                              ?? ReadInt(doc.RootElement, "error_code")
+                              ?? ReadInt(doc.RootElement, "errorcode");
+                    errMsg = ReadString(doc.RootElement, "errmsg")
+                             ?? ReadString(doc.RootElement, "errormsg")
+                             ?? ReadString(doc.RootElement, "msg")
+                             ?? ReadString(doc.RootElement, "detail");
+                }
+            }
+            catch (JsonException)
+            {
+                // 401 响应体未必是 JSON，回退 HTTP 状态码即可。
+            }
+        }
+
+        var code = errCode ?? fallbackCode;
+        if (code == 401000 || (errMsg?.Contains("Session not exists", StringComparison.OrdinalIgnoreCase) ?? false))
+        {
+            return new YktAuthExpiredException(
+                "雨课堂会话已被服务端清除（可能在其他浏览器或设备重新登录被顶掉），请重新登录或导入共用会话",
+                401000);
+        }
+
+        if (code == 401002)
+            return new YktAuthExpiredException("会话已失效（Cookie has no sessionid），请重新登录", 401002);
+
+        return new YktAuthExpiredException(
+            $"登录态失效（HTTP {fallbackCode}），请重新扫码登录", code);
     }
 
     private static string Truncate(string s) => s.Length <= 200 ? s : s[..200] + "…";

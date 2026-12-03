@@ -188,10 +188,54 @@ public static class JsonSelfTest
                 unauthorized.GetCoursesAsync().GetAwaiter().GetResult();
                 Assert(false, "401 应抛登录失效");
             }
-            catch (YktAuthExpiredException)
+            catch (YktAuthExpiredException ex)
             {
-                // 预期。
+                Assert(ex.ErrorCode == 401002, $"401 + errcode=401002 应透出 401002，实际 {ex.ErrorCode}");
             }
+        });
+
+        Check("雨课堂：401000 被顶号识别与跨端共享会话往返", () =>
+        {
+            using var evicted = YktClientWith((_, _) => new HttpResponseMessage(HttpStatusCode.Unauthorized)
+            {
+                Content = new StringContent("""{"errcode":401000,"errmsg":"Session not exists"}"""),
+            });
+            try
+            {
+                evicted.GetCoursesAsync().GetAwaiter().GetResult();
+                Assert(false, "401000 应抛出登录失效异常");
+            }
+            catch (YktAuthExpiredException ex)
+            {
+                Assert(ex.ErrorCode == 401000, $"应保留服务端错误码 401000，实际 {ex.ErrorCode}");
+                Assert(ex.Message.Contains("顶掉", StringComparison.Ordinal),
+                    $"提示应明确说明可能在其他设备登录被顶掉，实际「{ex.Message}」");
+            }
+
+            using var evicted200 = YktClientWith((_, _) => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"errcode":401000,"errmsg":"Session not exists"}"""),
+            });
+            var threw200 = false;
+            try { evicted200.GetCoursesAsync().GetAwaiter().GetResult(); }
+            catch (YktAuthExpiredException ex) { threw200 = ex.ErrorCode == 401000; }
+            Assert(threw200, "HTTP 200 内嵌 errcode=401000 也应判为被顶号失效");
+
+            Assert(MainViewModel.FormatYktAuthFailureWarning(401000).Contains("顶掉", StringComparison.Ordinal),
+                "401000 警告文案应提示跨设备被顶号与导入共用会话");
+
+            var original = new YktSession
+            {
+                SessionId = "demo-session-token-32-chars-0001",
+                CsrfToken = "demo-csrf-token-32-chars-0000002",
+                LoginType = "wx",
+            };
+            var share = original.ExportShareText();
+            var parsed = YktSession.ParseCookieString(share);
+            Assert(parsed.SessionId == original.SessionId
+                   && parsed.CsrfToken == original.CsrfToken
+                   && parsed.LoginType == original.LoginType,
+                "跨端共享会话导出再解析后应完整还原 sessionid / csrftoken / login_type");
         });
 
         Check("完美校园电费响应解析", () =>
@@ -3430,6 +3474,146 @@ public static class JsonSelfTest
             Assert(editor.Rows.Count == Timetable.DefaultPeriods.Count, "恢复默认应回到内置节次数");
             Assert(editor.SaveAsync().GetAwaiter().GetResult(), "恢复默认后应能保存");
             Assert(saved.Count == Timetable.DefaultPeriods.Count, "恢复默认保存的应是完整默认表");
+        });
+
+        Check("课表：多时间表按教室/星期/周次启用、图示预设与导入导出", () =>
+        {
+            // 1) 图示 3 套错峰作息默认开箱即用
+            var defaults = Timetable.CreateDefaultPeriodSchedules();
+            Assert(defaults.Count == 3, "默认应内置图示完整 3 套错峰作息（标准/博文等/弘毅等）");
+            Assert(Timetable.DefaultPeriods.Count == 10, "默认作息应为图示 10 节");
+            Assert(Timetable.DefaultPeriods[0].StartTime == "08:00" && Timetable.DefaultPeriods[0].EndTime == "08:45",
+                "标准作息第 1 节应为 08:00-08:45");
+            Assert(Timetable.DefaultPeriods[2].StartTime == "10:10" && Timetable.DefaultPeriods[2].EndTime == "10:55",
+                "标准作息第 3 节应为 10:10-10:55");
+            Assert(Timetable.DefaultPeriods[4].StartTime == "14:00" && Timetable.DefaultPeriods[7].EndTime == "17:40",
+                "下午 5-8 节应为 14:00 起至 17:40 止");
+            Assert(Timetable.DefaultPeriods[8].StartTime == "19:00" && Timetable.DefaultPeriods[9].EndTime == "20:40",
+                "晚上 9-10 节应为 19:00 起至 20:40 止");
+
+            Assert(Timetable.StaggeredBowenPeriods[0].StartTime == "08:10" && Timetable.StaggeredBowenPeriods[2].StartTime == "10:20",
+                "博文/敏学/怀德错峰预设第 1、3 节应分别从 08:10、10:20 开始");
+            Assert(Timetable.StaggeredHongyiPeriods[0].StartTime == "08:00" && Timetable.StaggeredHongyiPeriods[2].StartTime == "10:20",
+                "弘毅/国学园区混合错峰第 1 节 08:00、第 3 节 10:20");
+
+            // 2) 同日按教室自动匹配不同时间表（上午错峰、下午统一）
+            var mingde12 = new ScheduleItem { Id = "c-md", Name = "高数", Location = "明德楼B107", Weekday = 1, StartWeek = 1, EndWeek = 16, StartPeriod = 1, EndPeriod = 2 };
+            var bowen12 = new ScheduleItem { Id = "c-bw1", Name = "电工", Location = "博文楼203", Weekday = 1, StartWeek = 1, EndWeek = 16, StartPeriod = 1, EndPeriod = 2 };
+            var bowen56 = new ScheduleItem { Id = "c-bw5", Name = "概统", Location = "博文楼E203", Weekday = 1, StartWeek = 1, EndWeek = 16, StartPeriod = 5, EndPeriod = 6 };
+            var hongyi12 = new ScheduleItem { Id = "c-hy1", Name = "数电", Location = "六教M305", Weekday = 1, StartWeek = 1, EndWeek = 16, StartPeriod = 1, EndPeriod = 2 };
+            var hongyi34 = new ScheduleItem { Id = "c-hy3", Name = "模电", Location = "六教M305", Weekday = 1, StartWeek = 1, EndWeek = 16, StartPeriod = 3, EndPeriod = 4 };
+
+            Assert(Timetable.ResolveSessionTime(mingde12, 1, defaults).StartTime == "08:00", "明德楼 1-2 节应为 08:00");
+            Assert(Timetable.ResolveSessionTime(bowen12, 1, defaults).StartTime == "08:10", "博文楼 1-2 节应自动命中 08:10");
+            Assert(Timetable.ResolveSessionTime(bowen56, 1, defaults).StartTime == "14:00", "博文楼下午 5-6 节全校统一 14:00");
+            Assert(Timetable.ResolveSessionTime(hongyi12, 1, defaults).StartTime == "08:00", "六教 1-2 节应为 08:00");
+            Assert(Timetable.ResolveSessionTime(hongyi34, 1, defaults).StartTime == "10:20", "六教 3-4 节应自动命中 10:20");
+
+            // 周视图投影也应逐课解析时间并标出错峰课块
+            var ttVm = new TimetableViewModels();
+            ttVm.Rebuild([mingde12, bowen12, hongyi34], 1, "2026-09-07", defaults, null, darkTheme: false);
+            var bwBlock = ttVm.Blocks.First(b => b.Model.Id == "c-bw1");
+            var mdBlock = ttVm.Blocks.First(b => b.Model.Id == "c-md");
+            Assert(bwBlock.StartTime == "08:10" && bwBlock.EndTime == "09:50" && bwBlock.IsCustomTime,
+                "周视图中博文楼 1-2 节应解析为 08:10-09:50 并标记为错峰");
+            Assert(mdBlock.StartTime == "08:00" && !mdBlock.IsCustomTime,
+                "周视图中明德楼 1-2 节与基准轴一致，不标记为错峰");
+
+            // 3) 启用周次 + 启用星期（按天）规则解析
+            Assert(Timetable.ParseActiveWeeks("") is null && Timetable.ParseActiveWeeks("全部") is null,
+                "留空或「全部」应解析为全周兜底");
+            Assert(Timetable.ParseActiveWeeks("1-4, 6-8")!.SetEquals([1, 2, 3, 4, 6, 7, 8]), "逗号多区间周次应完整展开");
+            Assert(Timetable.ParseActiveWeeks("1-6(单)")!.SetEquals([1, 3, 5]), "单周规则应只包含奇数周");
+            Assert(Timetable.ParseActiveWeeks("2-6(双)")!.SetEquals([2, 4, 6]), "双周规则应只包含偶数周");
+
+            Assert(Timetable.ParseActiveWeekdays("") is null && Timetable.ParseActiveWeekdays("每天") is null,
+                "留空或「每天」应解析为不限星期");
+            Assert(Timetable.ParseActiveWeekdays("1-5")!.SetEquals([1, 2, 3, 4, 5]), "1-5 应解析为周一至周五");
+            Assert(Timetable.ParseActiveWeekdays("周一,周三,周五")!.SetEquals([1, 3, 5]), "中文星期列表应正确解析");
+            Assert(Timetable.ParseActiveWeekdays("周末")!.SetEquals([6, 7]), "「周末」应解析为周六周日");
+
+            var threwWeek = false;
+            try { _ = Timetable.ParseActiveWeeks("10-5"); } catch (ArgumentException) { threwWeek = true; }
+            Assert(threwWeek, "起始周大于结束周应抛出校验异常");
+
+            var threwDay = false;
+            try { _ = Timetable.ParseActiveWeekdays("周五-周一"); } catch (ArgumentException) { threwDay = true; }
+            Assert(threwDay, "起始星期晚于结束星期应抛出校验异常");
+
+            // 4) 按天（星期几）+ 按周 + 按教室组合展开验证
+            var fridayEarly = Timetable.CreatePresetProfile(Timetable.PresetKeyStandard);
+            fridayEarly.Id = "friday-early";
+            fridayEarly.Name = "周五实验作息";
+            fridayEarly.ActiveWeekdays = "周五";
+            fridayEarly.Periods[0].StartTime = "08:30";
+            fridayEarly.Periods[0].EndTime = "09:15";
+            fridayEarly.Periods[1].StartTime = "09:25";
+            fridayEarly.Periods[1].EndTime = "10:10";
+
+            var week9Bowen = Timetable.CreatePresetProfile(Timetable.PresetKeyBowen);
+            week9Bowen.Id = "w9-bowen";
+            week9Bowen.ActiveWeeks = "9-16";
+            week9Bowen.LocationKeywords = "博文";
+            week9Bowen.Periods[0].StartTime = "08:20";
+            week9Bowen.Periods[0].EndTime = "09:05";
+
+            var mixedProfiles = new List<PeriodScheduleProfile>
+            {
+                defaults[0], defaults[1], defaults[2], fridayEarly, week9Bowen,
+            };
+
+            var friMingde = new ScheduleItem { Id = "c-fri", Name = "实验课", Location = "明德楼A101", Weekday = 5, StartWeek = 1, EndWeek = 10, StartPeriod = 1, EndPeriod = 2 };
+            var monBowen = new ScheduleItem { Id = "c-mb", Name = "线代", Location = "博文楼203", Weekday = 1, StartWeek = 1, EndWeek = 10, StartPeriod = 1, EndPeriod = 2 };
+            const string termStart = "2026-09-07"; // 周一
+            var sessions = Timetable.Expand([friMingde, monBowen], termStart, mixedProfiles, fallbackPeriods: null,
+                fromDate: termStart, days: 10 * 7);
+            var friSessions = sessions.Where(s => s.ScheduleItemId == "c-fri").ToList();
+            var bwSessions = sessions.Where(s => s.ScheduleItemId == "c-mb").ToList();
+            Assert(friSessions[0].StartTime == "08:30", "周五课程应自动命中按天启用的周五作息 08:30");
+            Assert(bwSessions[0].StartTime == "08:10", "第 1 周博文楼应命中 1 维教室规则 08:10");
+            Assert(bwSessions[8].StartTime == "08:20", "第 9 周博文楼应命中 2 维「周次+教室」规则 08:20");
+
+            // 5) JSON 导出与导入往返（含 ActiveWeekdays、LocationKeywords 与 UTF-8 BOM）
+            var exported = Timetable.ExportPeriodSchedulesJson(mixedProfiles);
+            var reimported = Timetable.ImportPeriodSchedulesJson("\uFEFF" + exported);
+            Assert(reimported.Count == 5, "导出的 5 套时间表带 BOM 导入后应完整还原");
+            Assert(reimported[1].LocationKeywords.Contains("博文", StringComparison.Ordinal)
+                   && reimported[3].ActiveWeekdays == "周五",
+                "导入后的教室关键字与启用星期字段应保持完整");
+
+            var invalidImportThrew = false;
+            try { _ = Timetable.ImportPeriodSchedulesJson("{not-json"); }
+            catch (ArgumentException) { invalidImportThrew = true; }
+            Assert(invalidImportThrew, "损坏 JSON 导入应抛出 ArgumentException");
+
+            // 6) PeriodsEditorViewModel 一键载入图示 3 套、多维规则编辑与导入合并
+            IReadOnlyList<PeriodScheduleProfile>? savedProfiles = null;
+            var vm = new PeriodsEditorViewModel
+            {
+                SaveProfilesRequested = list =>
+                {
+                    savedProfiles = list;
+                    return Task.FromResult($"已保存 {list.Count} 套时间表");
+                },
+            };
+            vm.LoadIllustratedBundle();
+            Assert(vm.Profiles.Count == 3 && vm.CanDeleteSelectedProfile, "一键载入应直接加载 3 套图示错峰作息");
+            vm.SelectedProfile = vm.Profiles[1];
+            Assert(vm.LocationKeywordsInput.Contains("博文", StringComparison.Ordinal), "选中博文错峰方案应回显教室关键字");
+
+            vm.AddProfile();
+            vm.ActiveWeekdaysInput = "周一,周三";
+            vm.LocationKeywordsInput = "体育馆";
+            Assert(vm.SaveAsync().GetAwaiter().GetResult(), "新增按天+按教室方案应校验通过并保存");
+            Assert(savedProfiles is { Count: 4 } && savedProfiles[3].ActiveWeekdays == "周一,周三" && savedProfiles[3].LocationKeywords == "体育馆",
+                "保存回调应完整保留启用星期与教室关键字");
+
+            var extraJson = Timetable.ExportPeriodSchedulesJson([fridayEarly]);
+            Assert(vm.ImportJsonAsync(extraJson).GetAwaiter().GetResult(), "导入外部方案 JSON 应成功并触发保存");
+            Assert(vm.Profiles.Count == 5 && savedProfiles is { Count: 5 }, "导入新方案后应追加至 5 套并自动保存");
+
+            vm.DeleteSelectedProfile();
+            Assert(vm.Profiles.Count == 4, "删除当前方案后应剩 4 套");
         });
 
         Check("课表：上课提醒（该提醒谁 / 不重复 / 不补过时）", () =>

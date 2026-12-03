@@ -17,8 +17,13 @@ public sealed class ScheduleFile
 
     public List<ScheduleItem> Items { get; set; } = [];
 
-    /// <summary>节次时间表。为空/非法时整体回退 <see cref="Timetable.DefaultPeriods"/>。</summary>
+    /// <summary>兼容旧版的默认节次时间表。为空/非法时整体回退 <see cref="Timetable.DefaultPeriods"/>。</summary>
     public List<PeriodSlot> Periods { get; set; } = [];
+
+    /// <summary>
+    /// 多套命名节次时间表（可按周启用）。为空时加载层会自动由 <see cref="Periods"/> 迁移生成默认时间表。
+    /// </summary>
+    public List<PeriodScheduleProfile> PeriodSchedules { get; set; } = [];
 }
 
 /// <summary>教务系统配置（jw-profile.json）。<b>只存网址，不存任何凭据</b>。</summary>
@@ -71,6 +76,7 @@ public sealed class ScheduleStore : IScheduleStore
 
             file.Items = Validate(file.Items);
             file.Periods = Timetable.NormalizePeriods(file.Periods);
+            file.PeriodSchedules = Timetable.NormalizePeriodSchedules(file.PeriodSchedules, file.Periods);
             return file;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -83,6 +89,8 @@ public sealed class ScheduleStore : IScheduleStore
     public async Task SaveAsync(ScheduleFile file, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
+        file.PeriodSchedules = Timetable.NormalizePeriodSchedules(file.PeriodSchedules, file.Periods);
+        file.Periods = Timetable.ClonePeriods(Timetable.GetDefaultPeriods(file.PeriodSchedules, file.Periods));
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var json = JsonSerializer.Serialize(file, AppJsonContext.Default.ScheduleFile);
 
@@ -92,7 +100,12 @@ public sealed class ScheduleStore : IScheduleStore
         File.Move(temp, _path, overwrite: true);
     }
 
-    private static ScheduleFile NewFile() => new() { Items = [], Periods = Timetable.CreateDefaultPeriods() };
+    private static ScheduleFile NewFile() => new()
+    {
+        Items = [],
+        Periods = Timetable.CreateDefaultPeriods(),
+        PeriodSchedules = Timetable.CreateDefaultPeriodSchedules(),
+    };
 
     /// <summary>丢弃不合法条目（缺课程名、星期/节次/周次越界、时间格式错）。</summary>
     public static List<ScheduleItem> Validate(IEnumerable<ScheduleItem>? items)

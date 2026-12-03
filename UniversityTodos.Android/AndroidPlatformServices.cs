@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using UniversityTodos.Services;
@@ -63,6 +65,55 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         }
     }
 
+    public void SyncYktWebViewSession(YktSession session)
+    {
+        try
+        {
+            var cm = global::Android.Webkit.CookieManager.Instance;
+            if (cm is null || string.IsNullOrWhiteSpace(session.SessionId)) return;
+
+            foreach (var host in new[] { "https://changjiang.yuketang.cn", "https://changjiang-exam.yuketang.cn" })
+            {
+                cm.SetCookie(host, $"sessionid={session.SessionId}; path=/; Secure; HttpOnly");
+                if (!string.IsNullOrWhiteSpace(session.CsrfToken))
+                    cm.SetCookie(host, $"csrftoken={session.CsrfToken}; path=/; Secure");
+                if (!string.IsNullOrWhiteSpace(session.LoginType))
+                    cm.SetCookie(host, $"login_type={session.LoginType}; path=/; Secure");
+                cm.SetCookie(host, "django_language=zh-cn; path=/; Secure");
+            }
+            cm.Flush();
+        }
+        catch (Exception)
+        {
+            // 写入失败不影响接口同步。
+        }
+    }
+
+    public void SyncYktWebViewCookies(YktSession session)
+    {
+        try
+        {
+            var cm = global::Android.Webkit.CookieManager.Instance;
+            if (cm is null || string.IsNullOrWhiteSpace(session.SessionId)) return;
+
+            var origins = new[] { "https://changjiang.yuketang.cn", "https://changjiang-exam.yuketang.cn" };
+            foreach (var origin in origins)
+            {
+                cm.SetCookie(origin, $"sessionid={session.SessionId}; Path=/; Secure; HttpOnly");
+                if (!string.IsNullOrWhiteSpace(session.CsrfToken))
+                    cm.SetCookie(origin, $"csrftoken={session.CsrfToken}; Path=/; Secure");
+                if (!string.IsNullOrWhiteSpace(session.LoginType))
+                    cm.SetCookie(origin, $"login_type={session.LoginType}; Path=/; Secure");
+                cm.SetCookie(origin, "django_language=zh-cn; Path=/; Secure");
+            }
+            cm.Flush();
+        }
+        catch (Exception)
+        {
+            // 写入失败不影响原生 HTTP 客户端使用会话。
+        }
+    }
+
     /// <summary>
     /// 拉起雨课堂 App。雨课堂只注册了 <c>app://yuketang</c> 这一个深链入口
     /// （manifest 里没有 https applinks）；试卷类作业的路由参数按它推送通知的
@@ -95,11 +146,57 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         }
     }
 
+    public Task<bool>? ConfirmAsync(
+        string title, string message, string confirmText = "确定", string cancelText = "取消")
+    {
+        var activity = MainActivity.CurrentActivity;
+        if (activity is null) return Task.FromResult(false);
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        activity.RunOnUiThread(() =>
+        {
+            try
+            {
+                if (activity.IsFinishing || activity.IsDestroyed)
+                {
+                    tcs.TrySetResult(false);
+                    return;
+                }
+
+                var builder = new AlertDialog.Builder(activity);
+                builder.SetTitle(title);
+                builder.SetMessage(message);
+                builder.SetCancelable(true);
+                builder.SetPositiveButton(confirmText, (_, _) => tcs.TrySetResult(true));
+                builder.SetNegativeButton(cancelText, (_, _) => tcs.TrySetResult(false));
+                builder.SetOnCancelListener(new DialogCancelListener(() => tcs.TrySetResult(false)));
+                var dialog = builder.Create();
+                dialog?.SetOnDismissListener(new DialogDismissListener(() => tcs.TrySetResult(false)));
+                dialog?.Show();
+            }
+            catch (Exception)
+            {
+                tcs.TrySetResult(false);
+            }
+        });
+        return tcs.Task;
+    }
+
+    private sealed class DialogCancelListener(Action onCancel) : Java.Lang.Object, IDialogInterfaceOnCancelListener
+    {
+        public void OnCancel(IDialogInterface? dialog) => onCancel();
+    }
+
+    private sealed class DialogDismissListener(Action onDismiss) : Java.Lang.Object, IDialogInterfaceOnDismissListener
+    {
+        public void OnDismiss(IDialogInterface? dialog) => onDismiss();
+    }
+
     public string? InstallApk(string filePath)
     {
         try
         {
-            if (!System.IO.File.Exists(filePath)) return "找不到已下载的 APK，请重新下载";
+            if (!File.Exists(filePath)) return "找不到已下载的 APK，请重新下载";
 
             if (OperatingSystem.IsAndroidVersionAtLeast(26)
                 && Ctx.PackageManager is { } packageManager
@@ -113,8 +210,12 @@ internal sealed class AndroidPlatformServices : IPlatformServices
                 return "请允许「大学事项综合待办」安装未知应用，然后返回并再次点击「下载并更新」；已下载的 APK 会继续保留";
             }
 
+            // 强制确保 APK 落在 Context.CacheDir/UniversityTodos/update 下：
+            // .NET 的 Path.GetTempPath() 在部分机型/系统版本上可能与 CacheDir 存在符号链接或目录差异，
+            // 直接传给 FileProvider 会抛 IllegalArgumentException。
+            var sharedFile = EnsureInFileProviderCache(filePath);
             var apkUri = global::AndroidX.Core.Content.FileProvider.GetUriForFile(
-                Ctx, $"{Ctx.PackageName}.fileprovider", new Java.IO.File(filePath));
+                Ctx, $"{Ctx.PackageName}.fileprovider", sharedFile);
             var install = new Intent(Intent.ActionView);
             install.SetDataAndType(apkUri, "application/vnd.android.package-archive");
             install.ClipData = ClipData.NewRawUri("APK", apkUri);
@@ -126,5 +227,29 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         {
             return $"无法调起系统安装器：{ex.Message}";
         }
+    }
+
+    private static Java.IO.File EnsureInFileProviderCache(string filePath)
+    {
+        var cacheDir = Ctx.CacheDir?.CanonicalPath ?? Ctx.CacheDir?.AbsolutePath;
+        if (string.IsNullOrWhiteSpace(cacheDir))
+            return new Java.IO.File(filePath);
+
+        var targetDir = Path.Combine(cacheDir, "UniversityTodos", "update");
+        Directory.CreateDirectory(targetDir);
+
+        var srcJava = new Java.IO.File(filePath);
+        var srcCanonical = srcJava.CanonicalPath ?? filePath;
+        var targetPrefix = targetDir.EndsWith(Path.DirectorySeparatorChar)
+            ? targetDir
+            : targetDir + Path.DirectorySeparatorChar;
+        if (srcCanonical.StartsWith(targetPrefix, StringComparison.Ordinal))
+            return new Java.IO.File(srcCanonical);
+
+        var fileName = Path.GetFileName(filePath);
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = "update.apk";
+        var destPath = Path.Combine(targetDir, fileName);
+        File.Copy(filePath, destPath, overwrite: true);
+        return new Java.IO.File(destPath);
     }
 }

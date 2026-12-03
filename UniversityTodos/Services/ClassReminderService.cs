@@ -167,7 +167,7 @@ public sealed class ClassReminderService : IDisposable
         // 不筛就会拿旧课在新学期的日期上继续提醒。
         var items = Timetable.ForTerm(file.Items, _term());
         var sessions = Timetable.Expand(
-            items, termStart, file.Periods,
+            items, termStart, file.PeriodSchedules, file.Periods,
             fromDate: now.ToString("yyyy-MM-dd"), days: 1);
 
         List<Timetable.ClassReminder> due;

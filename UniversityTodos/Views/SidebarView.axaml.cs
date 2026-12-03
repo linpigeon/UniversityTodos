@@ -41,6 +41,13 @@ public partial class SidebarView : UserControl
         }
     }
 
+    private void OnOpenYktHomeTapped(object? sender, TappedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        vm.OpenYuketangHome();
+        vm.DrawerOpen = false;
+    }
+
     private void OnSettingsTapped(object? sender, TappedEventArgs e)
     {
         if (Vm is not { } vm) return;

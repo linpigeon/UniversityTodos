@@ -159,7 +159,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
         // 节次时间表编辑器：保存通道接到这里（编辑器只管校验与编辑，落盘与刷新归 ViewModel）。
         PeriodsEditor.SaveRequested = SavePeriodsAsync;
-        PeriodsEditor.Load(_scheduleFile.Periods);
+        PeriodsEditor.SaveProfilesRequested = SavePeriodSchedulesAsync;
+        PeriodsEditor.LoadProfiles(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
         SyncStatus = "尚未同步";
 
         // 外观：主题、壁纸与背景透明度（持久化在 settings.json）。
@@ -281,8 +282,8 @@ public sealed partial class MainViewModel : ViewModelBase
             // 与手动同步一致：登录态失效必须浮到界面，而不是只在循环日志里空转。
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
-                LoginStatusText = "登录已过期";
-                AuthWarning = "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
+                LoginStatusText = ex.ErrorCode == 401000 ? "会话已被顶掉" : "登录已过期";
+                AuthWarning = FormatYktAuthFailureWarning(ex.ErrorCode);
                 _api?.Dispose();
                 _api = null;
                 NotifyAccountChanged();
@@ -637,17 +638,24 @@ public sealed partial class MainViewModel : ViewModelBase
         SaveSettingsDebounced();
     }
 
+    /// <summary>设置页「外观与材质」卡片内的壁纸操作反馈。</summary>
+    [ObservableProperty]
+    private string _wallpaperStatus = string.Empty;
+
     /// <summary>设置壁纸（视图在文件选择后调用）；加载失败保持原状并提示。</summary>
     public void SetWallpaper(string path)
     {
         if (!LoadWallpaper(path))
         {
-            SyncStatus = "壁纸加载失败：文件不存在或不是有效的图片";
+            WallpaperStatus = "壁纸加载失败：文件不存在或图片格式不受支持";
+            SyncStatus = WallpaperStatus;
             return;
         }
         AppSettings.Current.WallpaperPath = path;
         AppSettings.Current.Save();
+        WallpaperStatus = "壁纸已更新，返回待办列表即可查看效果";
         SyncStatus = "壁纸已更新";
+        ShowToast("壁纸已更新");
     }
 
     /// <summary>清除壁纸，回到桌面磨砂背景。</summary>
@@ -656,7 +664,9 @@ public sealed partial class MainViewModel : ViewModelBase
         AppSettings.Current.WallpaperPath = null;
         AppSettings.Current.Save();
         LoadWallpaper(null);
+        WallpaperStatus = "已清除壁纸";
         SyncStatus = "已清除壁纸";
+        ShowToast("已清除壁纸");
     }
 
     partial void OnHasWallpaperChanged(bool value) => RefreshAppearanceBrushes();
@@ -673,7 +683,17 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         try
         {
-            var next = new Bitmap(path);
+            Bitmap next;
+            if (OperatingSystem.IsAndroid())
+            {
+                // 手机相册原图动辄 1200 万～5000 万像素，直接全分辨率解码易触发内存不足或滚动卡顿。
+                using var fs = File.OpenRead(path);
+                next = Bitmap.DecodeToWidth(fs, 1440);
+            }
+            else
+            {
+                next = new Bitmap(path);
+            }
             var previous = WallpaperImage;
             WallpaperImage = next;
             HasWallpaper = true;
@@ -1441,12 +1461,21 @@ public sealed partial class MainViewModel : ViewModelBase
     /// 未配置「学期第一周」时不编造日期，只按周次展示——见 <see cref="TimetableViewModels.Rebuild"/>。
     /// </para>
     /// </summary>
-    private void RebuildTimetable() => Timetable.Rebuild(
-        Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.Current.Term),
-        Timetable.WeekNumber, CurrentTermStartDate, _scheduleFile.Periods, IsDark,
-        // 没设学期第一周时按「本周为第 1 周」估算日期，至少能预览这周的课；
-        // 提示条仍会显示，说明这是估算值。
-        estimatedAnchor: CurrentTermStartDate is null);
+    /// <summary>当前查看周次正在生效的时间表名称（有多套时间表时便于核对）。</summary>
+    public string ActiveWeekPeriodScheduleName =>
+        Services.Timetable.ResolveProfileForWeek(_scheduleFile.PeriodSchedules, Timetable.WeekNumber)?.Name ?? "标准作息";
+
+    private void RebuildTimetable()
+    {
+        Timetable.Rebuild(
+            Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.Current.Term),
+            Timetable.WeekNumber, CurrentTermStartDate,
+            _scheduleFile.PeriodSchedules, _scheduleFile.Periods, IsDark,
+            // 没设学期第一周时按「本周为第 1 周」估算日期，至少能预览这周的课；
+            // 提示条仍会显示，说明这是估算值。
+            estimatedAnchor: CurrentTermStartDate is null);
+        OnPropertyChanged(nameof(ActiveWeekPeriodScheduleName));
+    }
 
     /// <summary>学期第一周周一（yyyy-MM-dd）；未配置返回 null。</summary>
     private static string? CurrentTermStartDate =>
@@ -1474,25 +1503,33 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <returns>给用户看的结果文案。</returns>
     private async Task<string> SavePeriodsAsync(IReadOnlyList<PeriodSlot> periods)
     {
-        // 抛异常而不是返回 false：调用方需要拿到「到底哪里不合法」。
         Services.Timetable.ValidatePeriods(periods);
+        var normalized = Services.Timetable.NormalizePeriodSchedules(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
+        normalized[0].Periods = Services.Timetable.ClonePeriods(periods);
+        return await SavePeriodSchedulesAsync(normalized).ConfigureAwait(true);
+    }
 
-        _scheduleFile.Periods = periods
-            .Select(p => new PeriodSlot { Period = p.Period, StartTime = p.StartTime, EndTime = p.EndTime })
-            .ToList();
+    /// <summary>保存全部多套命名时间表（按周启用），重算课表时间、刷新周视图/今日课并落盘。</summary>
+    private async Task<string> SavePeriodSchedulesAsync(IReadOnlyList<PeriodScheduleProfile> profiles)
+    {
+        Services.Timetable.ValidatePeriodSchedules(profiles);
 
-        // 时间表变了，条目的起止时间要跟着重算，否则课块上还是旧时间。
+        _scheduleFile.PeriodSchedules = Services.Timetable.NormalizePeriodSchedules(profiles, _scheduleFile.Periods);
+        _scheduleFile.Periods = Services.Timetable.ClonePeriods(
+            Services.Timetable.GetDefaultPeriods(_scheduleFile.PeriodSchedules, _scheduleFile.Periods));
+
+        // 时间表变了，按每门课的起始周 + 星期 + 教室重算兜底起止时间，避免课块与导出残留旧时间。
         foreach (var item in _scheduleFile.Items)
         {
-            var time = Services.Timetable.ResolveSessionTime(item, _scheduleFile.Periods);
+            var time = Services.Timetable.ResolveSessionTime(
+                item, item.StartWeek, _scheduleFile.PeriodSchedules, _scheduleFile.Periods);
             item.StartTime = time.StartTime;
             item.EndTime = time.EndTime;
         }
 
         RebuildTimetable();
+        RefreshTodayClasses();
 
-        // 落盘失败要说清楚：内存里已经生效、下次启动会回退，这种不一致必须让用户知道。
-        // 这里正常 await（不 ConfigureAwait(false)）：续体要回到 UI 线程继续刷界面。
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
@@ -1502,11 +1539,9 @@ public sealed partial class MainViewModel : ViewModelBase
             throw new InvalidOperationException($"写入课表文件失败（改动只在本次运行内有效）：{ex.Message}", ex);
         }
 
-        var enabled = periods.Count(p => !Services.Timetable.IsPeriodDisabled(p));
-        var disabled = periods.Count - enabled;
-        return disabled > 0
-            ? $"时间表已保存：{periods.Count} 节（{enabled} 节启用、{disabled} 节停用）。"
-            : $"时间表已保存：共 {periods.Count} 节。";
+        return _scheduleFile.PeriodSchedules.Count == 1
+            ? $"时间表已保存：共 {_scheduleFile.Periods.Count} 节。"
+            : $"已保存 {_scheduleFile.PeriodSchedules.Count} 套时间表，将按教室、星期与周次自动匹配生效。";
     }
 
     private async Task LoadCredentialsAsync()
@@ -1744,7 +1779,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             var items = Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.Current.Term);
             var sessions = Services.Timetable.Expand(
-                items, CurrentTermStartDate, _scheduleFile.Periods,
+                items, CurrentTermStartDate, _scheduleFile.PeriodSchedules, _scheduleFile.Periods,
                 fromDate: DateTime.Today.ToString("yyyy-MM-dd"), days: 1);
             foreach (var session in sessions)
                 TodayClasses.Add(new ClassSessionViewModel(session));
@@ -1764,6 +1799,15 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public async Task ApplyImportedScheduleAsync(ScheduleFile file, ScheduleMergeResult result)
     {
+        if (file.PeriodSchedules.Count == 0 && _scheduleFile.PeriodSchedules.Count > 0)
+            file.PeriodSchedules = Services.Timetable.NormalizePeriodSchedules(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
+        foreach (var item in file.Items)
+        {
+            var time = Services.Timetable.ResolveSessionTime(item, item.StartWeek, file.PeriodSchedules, file.Periods);
+            item.StartTime = time.StartTime;
+            item.EndTime = time.EndTime;
+        }
+
         SetScheduleFile(file);
         try
         {
@@ -2275,8 +2319,8 @@ public sealed partial class MainViewModel : ViewModelBase
         else if (saved is { HasValue: true, HasUnrecoveredAuthFailure: true })
         {
             SessionDiagnostics.Write("restore-skip-auth-failed", saved);
-            LoginStatusText = "登录已失效";
-            AuthWarning = "雨课堂上一次请求已返回登录失效，请到 设置 → 账号 重新登录。";
+            LoginStatusText = saved.LastAuthFailureCode == 401000 ? "会话已被顶掉" : "登录已失效";
+            AuthWarning = FormatYktAuthFailureWarning(saved.LastAuthFailureCode);
             saved = null;
         }
 
@@ -2287,6 +2331,7 @@ public sealed partial class MainViewModel : ViewModelBase
             _loginCts?.Cancel();
 
             _session = saved.ToSession();
+            PlatformServices?.SyncYktWebViewSession(_session);
             _api = CreateYktApi(_session);
             NotifyAccountChanged();
             State = AppState.Syncing;
@@ -2505,6 +2550,89 @@ public sealed partial class MainViewModel : ViewModelBase
         return true;
     }
 
+    /// <summary>是否展开「雨课堂跨端共享会话」面板。</summary>
+    [ObservableProperty]
+    private bool _showYktSharePanel;
+
+    /// <summary>跨端共享会话区的状态反馈。</summary>
+    [ObservableProperty]
+    private string _yktShareStatus = string.Empty;
+
+    [ObservableProperty]
+    private bool _yktShareStatusIsError;
+
+    public bool HasYktShareStatus => YktShareStatus.Length > 0;
+
+    partial void OnYktShareStatusChanged(string value) => OnPropertyChanged(nameof(HasYktShareStatus));
+
+    public void ToggleYktSharePanel() => ShowYktSharePanel = !ShowYktSharePanel;
+
+    /// <summary>导出当前雨课堂共享会话串（供电脑端与安卓端共用同一 sessionid，避免互踢）。</summary>
+    public string? GetYktShareText() => _session?.ExportShareText();
+
+    /// <summary>导入另一台设备复制过来的雨课堂共享会话串并立即验证生效。</summary>
+    public async Task<bool> ImportYktShareTextAsync(string rawText)
+    {
+        if (string.IsNullOrWhiteSpace(rawText))
+        {
+            YktShareStatusIsError = true;
+            YktShareStatus = "会话内容为空，请先复制另一台设备的雨课堂会话。";
+            return false;
+        }
+
+        try
+        {
+            var session = YktSession.ParseCookieString(rawText);
+            YktShareStatusIsError = false;
+            YktShareStatus = "正在验证并同步共享会话…";
+
+            var ok = await AdoptSessionAsync(session).ConfigureAwait(true);
+            if (ok && _api is not null)
+            {
+                YktShareStatusIsError = false;
+                YktShareStatus = "已导入共用会话并验证通过，双端现共用同一登录态。";
+                ShowToast("已导入雨课堂共享会话");
+                return true;
+            }
+
+            YktShareStatusIsError = true;
+            YktShareStatus = string.IsNullOrWhiteSpace(AuthWarning)
+                ? "导入的会话未能通过雨课堂校验，请确认来源设备仍处于已登录状态。"
+                : AuthWarning;
+            return false;
+        }
+        catch (ArgumentException ex)
+        {
+            YktShareStatusIsError = true;
+            YktShareStatus = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>在应用内免登打开长江雨课堂主页，避免去外部浏览器重新扫码触发单端互踢。</summary>
+    public void OpenYuketangHome()
+    {
+        const string url = "https://changjiang.yuketang.cn/v2/web/index";
+        if (OperatingSystem.IsAndroid())
+        {
+            if (_session is not null) PlatformServices?.SyncYktWebViewSession(_session);
+            ExamWebUrl = url;
+            return;
+        }
+
+        if (InAppWebRequested is { } openInApp)
+        {
+            openInApp(url, "长江雨课堂");
+            return;
+        }
+
+        PlatformServices?.OpenUrl(url);
+    }
+
+    internal static string FormatYktAuthFailureWarning(int? errorCode) => errorCode == 401000
+        ? "雨课堂会话已被服务端清除（可能在其他浏览器或设备登录被顶掉），请到 设置 → 账号 重新登录或导入共用会话。"
+        : "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
+
     /// <summary>
     /// 兜底登录：直接使用粘贴的 cookie 字符串建立会话。
     /// 适用于 WebView2 运行时缺失、扫码窗口无法显示的机器。
@@ -2613,6 +2741,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _loginCts?.Cancel();
 
         _session = session;
+        PlatformServices?.SyncYktWebViewSession(session);
 
         // 先停自动同步：它的循环可能正用着旧 _api（自动同步不走 _isSyncing，
         // 仅靠下面的 WaitForSyncToStopAsync 等不到它）。
@@ -3023,8 +3152,8 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         SettingsTabIndex = index;
 
-        // 进课表选项卡时把编辑器刷成当前时间表：上次编辑没保存的残留不该带进来。
-        if (index == 2) PeriodsEditor.Load(_scheduleFile.Periods);
+        // 进课表选项卡时把编辑器刷成当前全部时间表：上次编辑没保存的残留不该带进来。
+        if (index == 2) PeriodsEditor.LoadProfiles(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
     }
 
     /// <summary>打开设置页（侧边栏齿轮按钮）。</summary>
@@ -3716,8 +3845,8 @@ public sealed partial class MainViewModel : ViewModelBase
         catch (YktAuthExpiredException ex)
         {
             await RecordSessionAuthFailureAsync(ex).ConfigureAwait(true);
-            LoginStatusText = "登录已过期";
-            AuthWarning = "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
+            LoginStatusText = ex.ErrorCode == 401000 ? "会话已被顶掉" : "登录已过期";
+            AuthWarning = FormatYktAuthFailureWarning(ex.ErrorCode);
             ErrorMessage = string.Empty;
             _api?.Dispose();
             _api = null;
@@ -3787,10 +3916,10 @@ public sealed partial class MainViewModel : ViewModelBase
         if (localStateVersionAtLoad == _localStateVersion)
             _localState = localState;
 
-        if (batch.YktAuthFailure is not null)
+        if (batch.YktAuthFailure is { } yktAuthFailure)
         {
-            LoginStatusText = "登录已过期";
-            AuthWarning = "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
+            LoginStatusText = yktAuthFailure.ErrorCode == 401000 ? "会话已被顶掉" : "登录已过期";
+            AuthWarning = FormatYktAuthFailureWarning(yktAuthFailure.ErrorCode);
             ErrorMessage = string.Empty;
             _api?.Dispose();
             _api = null;

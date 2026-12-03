@@ -59,6 +59,16 @@ public sealed partial class PeriodRowViewModel : ViewModelBase
 
     public bool HasDisabledHint => IsDisabled;
 
+    /// <summary>时段提示（上午/下午/晚上），便于对照学校作息表核对。</summary>
+    public string SessionBand => Period switch
+    {
+        <= 4 => "上午",
+        <= 8 => "下午",
+        _ => "晚上",
+    };
+
+    partial void OnPeriodChanged(int value) => OnPropertyChanged(nameof(SessionBand));
+
     partial void OnStartTimeChanged(string value)
     {
         OnPropertyChanged(nameof(StartTimeValue));
@@ -84,24 +94,106 @@ public sealed partial class PeriodRowViewModel : ViewModelBase
     }
 }
 
+/// <summary>时间表选择器中的单套方案项。</summary>
+public sealed partial class PeriodProfileItemViewModel : ViewModelBase
+{
+    public PeriodProfileItemViewModel(PeriodScheduleProfile profile)
+    {
+        Id = string.IsNullOrWhiteSpace(profile.Id) ? $"ps-{Guid.NewGuid():N}"[..11] : profile.Id.Trim();
+        _name = string.IsNullOrWhiteSpace(profile.Name) ? "标准作息" : profile.Name.Trim();
+        _activeWeeks = (profile.ActiveWeeks ?? string.Empty).Trim();
+        _activeWeekdays = (profile.ActiveWeekdays ?? string.Empty).Trim();
+        _locationKeywords = (profile.LocationKeywords ?? string.Empty).Trim();
+        Periods = Timetable.ClonePeriods(profile.Periods.Count > 0 ? profile.Periods : Timetable.DefaultPeriods);
+    }
+
+    public string Id { get; }
+
+    [ObservableProperty]
+    private string _name;
+
+    [ObservableProperty]
+    private string _activeWeeks;
+
+    [ObservableProperty]
+    private string _activeWeekdays;
+
+    [ObservableProperty]
+    private string _locationKeywords;
+
+    public List<PeriodSlot> Periods { get; set; }
+
+    public string ActiveWeeksBadge => Timetable.FormatActiveWeeksLabel(ActiveWeeks);
+
+    public string RuleSummary => Timetable.FormatProfileRuleSummary(ActiveWeeks, ActiveWeekdays, LocationKeywords);
+
+    public string DisplayLabel => $"{Name} · {RuleSummary}";
+
+    partial void OnNameChanged(string value) => OnPropertyChanged(nameof(DisplayLabel));
+
+    partial void OnActiveWeeksChanged(string value)
+    {
+        OnPropertyChanged(nameof(ActiveWeeksBadge));
+        OnPropertyChanged(nameof(RuleSummary));
+        OnPropertyChanged(nameof(DisplayLabel));
+    }
+
+    partial void OnActiveWeekdaysChanged(string value)
+    {
+        OnPropertyChanged(nameof(RuleSummary));
+        OnPropertyChanged(nameof(DisplayLabel));
+    }
+
+    partial void OnLocationKeywordsChanged(string value)
+    {
+        OnPropertyChanged(nameof(RuleSummary));
+        OnPropertyChanged(nameof(DisplayLabel));
+    }
+
+    public PeriodScheduleProfile ToModel() => new()
+    {
+        Id = Id,
+        Name = Name.Trim(),
+        ActiveWeeks = ActiveWeeks.Trim(),
+        ActiveWeekdays = ActiveWeekdays.Trim(),
+        LocationKeywords = LocationKeywords.Trim(),
+        Periods = Timetable.ClonePeriods(Periods),
+    };
+}
+
 /// <summary>
 /// 「设置 → 课表」里的节次时间表编辑器。
-/// <para>
-/// <b>为什么要能编辑</b>：各校作息不同（有的上午 4 节、有的 5 节，晚上最晚到 22:30 还是 21:00），
-/// 内置的默认时间表只是常见值。时间表是周视图、待办、提醒三处时间的**唯一来源**
-/// （见 <see cref="Services.Timetable.ResolveSessionTime"/>），所以改这里等于全校正。
-/// </para>
-/// <para>
-/// <b>编辑的是一份副本</b>：只有点保存并通过校验后才写盘并刷新周视图，
-/// 中途关掉设置页不会留下半套时间。
-/// </para>
+/// 支持维护多套命名时间表（按教室、星期几、周次组合启用）、一键套用图示 3 套错峰作息，以及 JSON 导出与导入。
 /// </summary>
 public sealed partial class PeriodsEditorViewModel : ViewModelBase
 {
     /// <summary>节次数量上限（与 <see cref="Services.Timetable.MaxPeriod"/> 一致）。</summary>
     public static int MaxPeriods => Timetable.MaxPeriod;
 
-    /// <summary>可编辑的节次行。</summary>
+    /// <summary>全部命名时间表方案。</summary>
+    public ObservableCollection<PeriodProfileItemViewModel> Profiles { get; } = [];
+
+    /// <summary>当前正在编辑的时间表方案。</summary>
+    [ObservableProperty]
+    private PeriodProfileItemViewModel? _selectedProfile;
+
+    /// <summary>当前编辑方案的名称。</summary>
+    [ObservableProperty]
+    private string _profileNameInput = string.Empty;
+
+    /// <summary>当前编辑方案的启用周次（留空 = 全部周；支持如「1-8」「9-16」「1-16(单)」）。</summary>
+    [ObservableProperty]
+    private string _activeWeeksInput = string.Empty;
+
+    /// <summary>当前编辑方案的启用星期（按天，留空 = 每天；支持如「1-5」「周一,周三」「周末」）。</summary>
+    [ObservableProperty]
+    private string _activeWeekdaysInput = string.Empty;
+
+    /// <summary>当前编辑方案的匹配教室/教学楼关键字（逗号/顿号分隔，留空 = 不限教室）。</summary>
+    [ObservableProperty]
+    private string _locationKeywordsInput = string.Empty;
+
+    /// <summary>当前编辑方案的节次行。</summary>
     public ObservableCollection<PeriodRowViewModel> Rows { get; } = [];
 
     [ObservableProperty]
@@ -129,40 +221,195 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
     [ObservableProperty]
     private bool _isDirty;
 
-    /// <summary>保存回调：把校验通过的节次表写盘并刷新周视图。由 MainViewModel 注入。</summary>
+    public bool CanDeleteSelectedProfile => Profiles.Count > 1;
+    public string ProfilesSummary => $"共 {Profiles.Count} 套时间表";
+
+    /// <summary>旧版单表保存回调（保留以兼容既有单测）。</summary>
     public Func<IReadOnlyList<PeriodSlot>, Task<string>>? SaveRequested { get; set; }
 
-    /// <summary>用当前时间表填充编辑区（进入选项卡 / 保存成功后调用）。</summary>
+    /// <summary>多时间表保存回调：把校验通过的全部方案写盘并刷新周视图、今日课程与提醒。</summary>
+    public Func<IReadOnlyList<PeriodScheduleProfile>, Task<string>>? SaveProfilesRequested { get; set; }
+
+    private bool _suppressSelectionSync;
+    private PeriodProfileItemViewModel? _activeProfile;
+
+    /// <summary>兼容旧接口：加载单套时间表进入编辑区。</summary>
     public void Load(IReadOnlyList<PeriodSlot> periods)
     {
-        foreach (var row in Rows) row.PropertyChanged -= OnRowChanged;
-        Rows.Clear();
-
         var source = periods.Count > 0 ? periods : Timetable.DefaultPeriods;
-        foreach (var slot in source)
-        {
-            var row = new PeriodRowViewModel(slot.Period, slot.StartTime, slot.EndTime)
+        LoadProfiles(
+        [
+            new PeriodScheduleProfile
             {
-                CompactMode = CompactMode,
-            };
-            // 逐行订阅：用户直接在输入框里改时间也要算「有改动」，
-            // 否则「未保存」提示永远不会亮，切走时也无从提醒。
-            row.PropertyChanged += OnRowChanged;
-            Rows.Add(row);
+                Id = "default-standard",
+                Name = "标准作息（明德/至善等）",
+                ActiveWeeks = string.Empty,
+                Periods = Timetable.ClonePeriods(source),
+            },
+        ]);
+    }
+
+    /// <summary>加载多套命名时间表进入编辑区。</summary>
+    public void LoadProfiles(
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        IReadOnlyList<PeriodSlot>? fallback = null,
+        string? preferredProfileId = null)
+    {
+        var normalized = Timetable.NormalizePeriodSchedules(profiles, fallback);
+
+        _suppressSelectionSync = true;
+        try
+        {
+            _activeProfile = null;
+            Profiles.Clear();
+            foreach (var p in normalized)
+                Profiles.Add(new PeriodProfileItemViewModel(p));
+
+            var target = Profiles.FirstOrDefault(p => p.Id == preferredProfileId) ?? Profiles.FirstOrDefault();
+            SelectedProfile = target;
+            _activeProfile = target;
+            LoadRowsFromProfile(target);
         }
-        Renumber();
+        finally
+        {
+            _suppressSelectionSync = false;
+        }
+
         IsDirty = false;
+        NotifyProfilesMetaChanged();
         SetStatus(string.Empty, isError: false);
     }
 
-    /// <summary>行内时间被改动 → 标记为有未保存改动，并清掉上一次的校验提示（它已经过期了）。</summary>
-    private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    partial void OnSelectedProfileChanged(PeriodProfileItemViewModel? value)
     {
-        if (e.PropertyName is not (nameof(PeriodRowViewModel.StartTime) or nameof(PeriodRowViewModel.EndTime)))
-            return;
+        if (_suppressSelectionSync) return;
 
+        FlushCurrentProfileDraft();
+        _activeProfile = value;
+        LoadRowsFromProfile(value);
+    }
+
+    partial void OnProfileNameInputChanged(string value)
+    {
+        if (_suppressSelectionSync || _activeProfile is null) return;
+        _activeProfile.Name = value;
         IsDirty = true;
         if (StatusIsError) SetStatus(string.Empty, isError: false);
+    }
+
+    partial void OnActiveWeeksInputChanged(string value)
+    {
+        if (_suppressSelectionSync || _activeProfile is null) return;
+        _activeProfile.ActiveWeeks = value;
+        IsDirty = true;
+        if (StatusIsError) SetStatus(string.Empty, isError: false);
+    }
+
+    partial void OnActiveWeekdaysInputChanged(string value)
+    {
+        if (_suppressSelectionSync || _activeProfile is null) return;
+        _activeProfile.ActiveWeekdays = value;
+        IsDirty = true;
+        if (StatusIsError) SetStatus(string.Empty, isError: false);
+    }
+
+    partial void OnLocationKeywordsInputChanged(string value)
+    {
+        if (_suppressSelectionSync || _activeProfile is null) return;
+        _activeProfile.LocationKeywords = value;
+        IsDirty = true;
+        if (StatusIsError) SetStatus(string.Empty, isError: false);
+    }
+
+    /// <summary>一键载入图示完整的 3 套错峰作息（标准兜底 + 博文/敏学/怀德 + 弘毅/国学园区，按教室自动区分）。</summary>
+    public void LoadIllustratedBundle()
+    {
+        LoadProfiles(Timetable.CreateDefaultPeriodSchedules());
+        IsDirty = true;
+        SetStatus("已载入图示 3 套错峰作息（按教室自动区分 08:00/08:10 与 10:10/10:20），点「保存时间表」即可生效。", isError: false);
+    }
+
+    /// <summary>新增一套时间表（默认复制当前节次，便于微调并指定启用周次）。</summary>
+    public void AddProfile()
+    {
+        FlushCurrentProfileDraft();
+        var basePeriods = Rows.Count > 0
+            ? BuildCurrentRowsDraft()
+            : Timetable.CreateDefaultPeriods();
+
+        var created = new PeriodProfileItemViewModel(new PeriodScheduleProfile
+        {
+            Id = $"ps-{Guid.NewGuid():N}"[..11],
+            Name = $"时间表 {Profiles.Count + 1}",
+            ActiveWeeks = string.Empty,
+            Periods = basePeriods,
+        });
+        Profiles.Add(created);
+        SelectedProfile = created;
+        IsDirty = true;
+        NotifyProfilesMetaChanged();
+        SetStatus($"已新增「{created.Name}」，可填写启用周次后点「保存时间表」。", isError: false);
+    }
+
+    /// <summary>按图示预设新建一套时间表（标准作息 / 博文等错峰 / 弘毅等混合错峰）。</summary>
+    public void AddPresetProfile(string presetKey)
+    {
+        FlushCurrentProfileDraft();
+        var model = Timetable.CreatePresetProfile(presetKey);
+        if (Profiles.Any(p => p.Id == model.Id))
+            model.Id = $"ps-{Guid.NewGuid():N}"[..11];
+
+        var created = new PeriodProfileItemViewModel(model);
+        Profiles.Add(created);
+        SelectedProfile = created;
+        IsDirty = true;
+        NotifyProfilesMetaChanged();
+        SetStatus($"已新增图示预设「{created.Name}」，可设置启用周次后保存。", isError: false);
+    }
+
+    /// <summary>把图示预设套用到当前正在编辑的时间表。</summary>
+    public void ApplyPresetToCurrent(string presetKey)
+    {
+        var model = Timetable.CreatePresetProfile(presetKey);
+        LoadRows(model.Periods);
+        if (_activeProfile is not null)
+        {
+            _activeProfile.Periods = Timetable.ClonePeriods(model.Periods);
+            ProfileNameInput = model.Name;
+            LocationKeywordsInput = model.LocationKeywords;
+        }
+        IsDirty = true;
+        SetStatus($"已套用图示预设「{model.Name}」，记得点「保存时间表」。", isError: false);
+    }
+
+    /// <summary>删除当前选中的时间表（至少保留 1 套）。</summary>
+    public void DeleteSelectedProfile()
+    {
+        if (Profiles.Count <= 1 || _activeProfile is null)
+        {
+            SetStatus("至少需要保留 1 套时间表。", isError: true);
+            return;
+        }
+
+        var removed = _activeProfile;
+        var idx = Profiles.IndexOf(removed);
+        _suppressSelectionSync = true;
+        try
+        {
+            Profiles.Remove(removed);
+            var next = Profiles[Math.Clamp(idx - 1, 0, Profiles.Count - 1)];
+            SelectedProfile = next;
+            _activeProfile = next;
+            LoadRowsFromProfile(next);
+        }
+        finally
+        {
+            _suppressSelectionSync = false;
+        }
+
+        IsDirty = true;
+        NotifyProfilesMetaChanged();
+        SetStatus($"已删除「{removed.Name}」，记得点「保存时间表」。", isError: false);
     }
 
     /// <summary>在末尾追加一个节次（时间从上一节往后推，否则给个合理默认）。</summary>
@@ -182,6 +429,7 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         row.PropertyChanged += OnRowChanged;
         Rows.Add(row);
         Renumber();
+        FlushCurrentProfileDraft();
         IsDirty = true;
         SetStatus($"已新增第 {Rows.Count} 节，记得点「保存时间表」。", isError: false);
     }
@@ -199,26 +447,26 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         removed.PropertyChanged -= OnRowChanged;
         Rows.RemoveAt(Rows.Count - 1);
         Renumber();
+        FlushCurrentProfileDraft();
         IsDirty = true;
         SetStatus($"已删除末节，现在共 {Rows.Count} 节，记得保存。", isError: false);
     }
 
-    /// <summary>恢复内置默认时间表（一天 12 节）。</summary>
+    /// <summary>恢复图示默认 10 节标准作息到当前时间表。</summary>
     public void ResetToDefault()
     {
-        Load(Timetable.DefaultPeriods);
+        LoadRows(Timetable.DefaultPeriods);
+        FlushCurrentProfileDraft();
         IsDirty = true;
-        SetStatus("已恢复默认时间表，记得点「保存时间表」。", isError: false);
+        SetStatus("已恢复图示标准 10 节作息，记得点「保存时间表」。", isError: false);
     }
 
-    /// <summary>
-    /// 把某一行整节设为停用（起止都写 00:00）。
-    /// <para>停用的节次不显示、不排课，也不参与先后/重叠校验——学校某天只有 11 节时不必删节次。</para>
-    /// </summary>
+    /// <summary>把某一行整节设为停用（起止都写 00:00）。</summary>
     public void Disable(PeriodRowViewModel row)
     {
         row.StartTime = Timetable.DisabledPeriodTime;
         row.EndTime = Timetable.DisabledPeriodTime;
+        FlushCurrentProfileDraft();
         IsDirty = true;
     }
 
@@ -229,33 +477,109 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         var (start, end) = SuggestTimeFor(row.Period);
         row.StartTime = start;
         row.EndTime = end;
+        FlushCurrentProfileDraft();
         IsDirty = true;
     }
 
-    /// <summary>
-    /// 校验并保存。
-    /// <para>
-    /// <b>先校验、再落盘</b>：<see cref="Services.Timetable.ValidatePeriods"/> 会抛出带具体原因的异常
-    /// （序号不连续、时间格式不对、开始不早于结束、相邻节次重叠），这里把原因原样显示给用户，
-    /// 而不是静默改回默认值——写坏时间表会让整张课表的时间都错，必须让用户知道。
-    /// </para>
-    /// </summary>
-    public async Task<bool> SaveAsync()
+    /// <summary>导出当前全部时间表为 JSON 文本（先校验，避免导出损坏文件）。</summary>
+    public string ExportJson()
     {
-        var drafts = Rows.Select(r => new PeriodSlot
-        {
-            Period = r.Period,
-            StartTime = r.StartTime.Trim(),
-            EndTime = r.EndTime.Trim(),
-        }).ToList();
+        FlushCurrentProfileDraft();
+        var models = BuildAllProfilesDraft();
+        return Timetable.ExportPeriodSchedulesJson(models);
+    }
 
+    /// <summary>
+    /// 从 JSON 导入时间表并追加/合并到现有时间表列表中（按 Id 覆盖同名 Id、其余追加），随后自动保存。
+    /// </summary>
+    public async Task<bool> ImportJsonAsync(string json)
+    {
+        List<PeriodScheduleProfile> imported;
         try
         {
-            Timetable.ValidatePeriods(drafts);
+            imported = Timetable.ImportPeriodSchedulesJson(json);
         }
         catch (ArgumentException ex)
         {
-            // 校验失败：不写盘、不改内存，保持用户输入原样，让他接着改。
+            SetStatus($"导入失败：{ex.Message}", isError: true);
+            return false;
+        }
+
+        FlushCurrentProfileDraft();
+        var merged = BuildAllProfilesDraft();
+        var replaced = 0;
+        var added = 0;
+
+        foreach (var item in imported)
+        {
+            var existingIdx = merged.FindIndex(p => string.Equals(p.Id, item.Id, StringComparison.Ordinal));
+            if (existingIdx >= 0)
+            {
+                merged[existingIdx] = item;
+                replaced++;
+            }
+            else
+            {
+                merged.Add(item);
+                added++;
+            }
+        }
+
+        LoadProfiles(merged, preferredProfileId: imported[0].Id);
+        IsDirty = true;
+
+        if (SaveProfilesRequested is not null)
+        {
+            var ok = await SaveAsync().ConfigureAwait(true);
+            if (ok)
+                SetStatus($"已导入 {imported.Count} 套时间表（新增 {added}、更新 {replaced}）并保存。", isError: false);
+            return ok;
+        }
+
+        SetStatus($"已导入 {imported.Count} 套时间表（新增 {added}、更新 {replaced}），记得保存。", isError: false);
+        return true;
+    }
+
+    /// <summary>校验并保存全部时间表。</summary>
+    public async Task<bool> SaveAsync()
+    {
+        FlushCurrentProfileDraft();
+
+        if (SaveProfilesRequested is not null)
+        {
+            var drafts = BuildAllProfilesDraft();
+            try
+            {
+                Timetable.ValidatePeriodSchedules(drafts);
+            }
+            catch (ArgumentException ex)
+            {
+                SetStatus($"时间表有误：{ex.Message}", isError: true);
+                return false;
+            }
+
+            try
+            {
+                var message = await SaveProfilesRequested(drafts).ConfigureAwait(true);
+                IsDirty = false;
+                SetStatus(message, isError: false);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"保存失败：{ex.Message}", isError: true);
+                return false;
+            }
+        }
+
+        // 兼容仅挂接旧版 SaveRequested 的测试路径
+        var rowDrafts = BuildCurrentRowsDraft();
+        try
+        {
+            Timetable.ValidatePeriods(rowDrafts);
+        }
+        catch (ArgumentException ex)
+        {
             SetStatus($"时间表有误：{ex.Message}", isError: true);
             return false;
         }
@@ -268,7 +592,7 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
 
         try
         {
-            var message = await SaveRequested(drafts).ConfigureAwait(true);
+            var message = await SaveRequested(rowDrafts).ConfigureAwait(true);
             IsDirty = false;
             SetStatus(message, isError: false);
             return true;
@@ -282,7 +606,74 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
 
     // ---------------- 内部 ----------------
 
-    /// <summary>节次序号统一按行序重排（删掉中间一节后不能留下断号）。</summary>
+    private void LoadRowsFromProfile(PeriodProfileItemViewModel? profile)
+    {
+        _suppressSelectionSync = true;
+        try
+        {
+            ProfileNameInput = profile?.Name ?? string.Empty;
+            ActiveWeeksInput = profile?.ActiveWeeks ?? string.Empty;
+            ActiveWeekdaysInput = profile?.ActiveWeekdays ?? string.Empty;
+            LocationKeywordsInput = profile?.LocationKeywords ?? string.Empty;
+            LoadRows(profile?.Periods ?? Timetable.DefaultPeriods);
+        }
+        finally
+        {
+            _suppressSelectionSync = false;
+        }
+    }
+
+    private void LoadRows(IReadOnlyList<PeriodSlot> periods)
+    {
+        foreach (var row in Rows) row.PropertyChanged -= OnRowChanged;
+        Rows.Clear();
+
+        var source = periods.Count > 0 ? periods : Timetable.DefaultPeriods;
+        foreach (var slot in source)
+        {
+            var row = new PeriodRowViewModel(slot.Period, slot.StartTime, slot.EndTime)
+            {
+                CompactMode = CompactMode,
+            };
+            row.PropertyChanged += OnRowChanged;
+            Rows.Add(row);
+        }
+        Renumber();
+    }
+
+    private void FlushCurrentProfileDraft()
+    {
+        if (_activeProfile is null || Rows.Count == 0) return;
+        _activeProfile.Periods = BuildCurrentRowsDraft();
+    }
+
+    private List<PeriodSlot> BuildCurrentRowsDraft() =>
+        Rows.Select(r => new PeriodSlot
+        {
+            Period = r.Period,
+            StartTime = r.StartTime.Trim(),
+            EndTime = r.EndTime.Trim(),
+        }).ToList();
+
+    private List<PeriodScheduleProfile> BuildAllProfilesDraft() =>
+        Profiles.Select(p => p.ToModel()).ToList();
+
+    private void OnRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (nameof(PeriodRowViewModel.StartTime) or nameof(PeriodRowViewModel.EndTime)))
+            return;
+
+        FlushCurrentProfileDraft();
+        IsDirty = true;
+        if (StatusIsError) SetStatus(string.Empty, isError: false);
+    }
+
+    private void NotifyProfilesMetaChanged()
+    {
+        OnPropertyChanged(nameof(CanDeleteSelectedProfile));
+        OnPropertyChanged(nameof(ProfilesSummary));
+    }
+
     private void Renumber()
     {
         for (var i = 0; i < Rows.Count; i++) Rows[i].Period = i + 1;
@@ -293,7 +684,6 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         var last = Rows.LastOrDefault(r => !r.IsDisabled);
         if (last is null) return ("08:00", "08:45");
 
-        // 上一节结束后隔 10 分钟，每节 45 分钟——与内置默认表的口径一致。
         if (!TryParseMinutes(last.EndTime, out var end)) return ("08:00", "08:45");
         var start = Math.Min(end + 10, 23 * 60 + 15);
         return (Format(start), Format(start + 45));
@@ -301,7 +691,6 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
 
     private (string Start, string End) SuggestTimeFor(int period)
     {
-        // 优先沿用内置默认表里同一节的时间；越界则按「第 N 节从 08:00 起每节 50 分钟」推。
         if (period >= 1 && period <= Timetable.DefaultPeriods.Count)
         {
             var slot = Timetable.DefaultPeriods[period - 1];

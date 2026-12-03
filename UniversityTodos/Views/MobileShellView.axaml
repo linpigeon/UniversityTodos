@@ -28,9 +28,9 @@
   -->
   <Grid RowDefinitions="*,Auto">
 
-    <!-- 列表底下的不透明层：TodoListView 的 ListBrush 带 alpha（壁纸透明度），
-         没有这层时 Android 壁纸会透上来，正文对比度不足。 -->
-    <Border Grid.Row="0" Background="{DynamicResource TodoDialogBackground}" />
+    <!-- 无壁纸时的不透明底；有壁纸时让出底层，由 MainView 的壁纸与遮罩层按透明度透出。 -->
+    <Border Grid.Row="0" Background="{DynamicResource TodoDialogBackground}"
+            IsVisible="{Binding !HasWallpaper}" />
 
     <!-- 全屏待办列表（DrawerMode=true：头部按钮切抽屉） -->
     <views:TodoListView Name="MobileTodoList" Grid.Row="0" DrawerMode="True"

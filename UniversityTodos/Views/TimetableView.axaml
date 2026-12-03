@@ -321,6 +321,10 @@
                                IsVisible="{Binding CanShowLocation}"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{Binding TextColor}" Opacity="0.85" />
+                    <TextBlock Text="{Binding TimeText}" FontSize="9"
+                               IsVisible="{Binding ShowBlockTime}"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{Binding TextColor}" Opacity="0.82" />
                     <TextBlock Classes="course-teacher" Text="{Binding Teacher}"
                                IsVisible="{Binding ShowTeacher}" TextWrapping="Wrap"
                                TextTrimming="None" Foreground="{Binding TextColor}" Opacity="0.85" />
@@ -389,7 +393,8 @@
 
               <Border Background="{Binding Fill}" BorderBrush="{Binding Line}"
                       BorderThickness="1" CornerRadius="3" Padding="8,6">
-                <TextBlock Text="{Binding TimeText}" FontSize="12" Foreground="{Binding TextColor}" />
+                <TextBlock Text="{Binding DetailTimeText}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{Binding TextColor}" />
               </Border>
 
               <StackPanel Spacing="5">

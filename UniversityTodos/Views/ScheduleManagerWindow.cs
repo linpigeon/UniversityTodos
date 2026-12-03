@@ -37,10 +37,8 @@ internal static class ScheduleManagerWindow
         var file = new ScheduleFile
         {
             Items = source.Items.Select(Clone).ToList(),
-            Periods = source.Periods.Select(p => new PeriodSlot
-            {
-                Period = p.Period, StartTime = p.StartTime, EndTime = p.EndTime,
-            }).ToList(),
+            Periods = Timetable.ClonePeriods(source.Periods),
+            PeriodSchedules = Timetable.NormalizePeriodSchedules(source.PeriodSchedules, source.Periods),
         };
 
         var list = new ListBox { MinHeight = 220, MaxHeight = 320 };

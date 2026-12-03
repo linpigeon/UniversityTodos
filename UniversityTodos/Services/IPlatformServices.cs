@@ -39,6 +39,17 @@ public interface IPlatformServices
     void PrepareExamWebSession() { }
 
     /// <summary>
+    /// 将雨课堂会话 Cookie 同步写入平台 WebView（主要用于 Android 导入桌面端共享会话后直接免登打开雨课堂）。
+    /// </summary>
+    void SyncYktWebViewSession(YktSession session) { }
+
+    /// <summary>
+    /// 把导入或恢复的雨课堂会话同步写入平台原生 WebView 的 Cookie 存储（Android 端使用，
+    /// 使跨端导入共享会话后应用内打开雨课堂与答题页同样免登录）。
+    /// </summary>
+    void SyncYktWebViewCookies(YktSession session) { }
+
+    /// <summary>
     /// 「为安装更新而退出应用」。
     /// <para>
     /// 实现方应重写到本平台**正常的退出路径**上：桌面头要在退出前持久化小组件位置
@@ -68,6 +79,13 @@ public interface IPlatformServices
     /// 否则是给用户看的原因；文件路径由平台实现转换为可授权读取的 URI。
     /// </summary>
     string? InstallApk(string filePath) => "当前平台不支持 APK 安装";
+
+    /// <summary>
+    /// 平台原生确认框（用于没有桌面 Window 的单视图平台，如 Android 的 AlertDialog）。
+    /// 返回 null 表示当前平台未提供原生确认框，调用方按桌面 MessageBox 或安全默认值处理。
+    /// </summary>
+    System.Threading.Tasks.Task<bool>? ConfirmAsync(
+        string title, string message, string confirmText = "确定", string cancelText = "取消") => null;
 
     /// <summary>
     /// 设置/取消开机自启。返回 null 表示成功，否则是给用户看的原因。

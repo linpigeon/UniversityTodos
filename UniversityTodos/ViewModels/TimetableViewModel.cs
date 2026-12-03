@@ -17,7 +17,14 @@ namespace UniversityTodos.ViewModels;
 /// </summary>
 public sealed partial class TimetableBlockViewModel : ViewModelBase
 {
-    public TimetableBlockViewModel(ScheduleItem item, TimetableViewModels owner, TimetableLayout.BlockRect rect)
+    public TimetableBlockViewModel(
+        ScheduleItem item,
+        TimetableViewModels owner,
+        TimetableLayout.BlockRect rect,
+        string? resolvedStartTime = null,
+        string? resolvedEndTime = null,
+        string? matchedScheduleName = null,
+        bool isCustomTime = false)
     {
         Model = item;
         Rect = rect;
@@ -28,6 +35,10 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
         Name = string.IsNullOrWhiteSpace(item.Name) ? "（未命名课程）" : item.Name;
         DetailText = string.Join(" · ",
             new[] { item.Teacher, item.Location }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        StartTime = string.IsNullOrWhiteSpace(resolvedStartTime) ? item.StartTime : resolvedStartTime;
+        EndTime = string.IsNullOrWhiteSpace(resolvedEndTime) ? item.EndTime : resolvedEndTime;
+        MatchedScheduleName = matchedScheduleName ?? string.Empty;
+        IsCustomTime = isCustomTime;
         _isCurrentWeek = owner.IsCourseActiveInWeek(item);
     }
 
@@ -74,8 +85,28 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
         ? $"第 {Model.StartPeriod} 节"
         : $"{Model.StartPeriod}-{Model.EndPeriod} 节";
 
-    /// <summary>时间文案（由节次时间表推导，见 <see cref="Services.Timetable.ResolveSessionTime"/>）。</summary>
-    public string TimeText => $"{Model.StartTime}-{Model.EndTime}";
+    /// <summary>本课块实际解析出的上课开始时间（按周次/星期/教室命中对应时间表）。</summary>
+    public string StartTime { get; }
+
+    /// <summary>本课块实际解析出的下课结束时间。</summary>
+    public string EndTime { get; }
+
+    /// <summary>时间文案（由命中的节次时间表推导）。</summary>
+    public string TimeText => $"{StartTime}-{EndTime}";
+
+    /// <summary>命中的时间表方案名（如「错峰作息（博文/敏学/怀德）」）。</summary>
+    public string MatchedScheduleName { get; }
+
+    /// <summary>是否命中与左侧基准时间轴不同的错峰/定制时间。</summary>
+    public bool IsCustomTime { get; }
+
+    /// <summary>桌面课块内是否直接显示错峰时间（仅当与左侧基准不同且卡片足够高宽时展示，避免拥挤）。</summary>
+    public bool ShowBlockTime => !CompactMode && IsCustomTime && CanShowDetail && CanShowLocation;
+
+    /// <summary>详情面板时间横幅文案：错峰时同时给出命中的方案名便于核对。</summary>
+    public string DetailTimeText => IsCustomTime && MatchedScheduleName.Length > 0
+        ? $"{TimeText} · {MatchedScheduleName}"
+        : TimeText;
 
     /// <summary>周次文案（如「1-16 周」或「1-15 周(单)」）。</summary>
     public string WeekText
@@ -131,7 +162,7 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
         get
         {
             var head = IsCurrentWeek ? Name : $"{Name}（{WeekText}，本周不上）";
-            return $"{head}\n{PeriodText} {TimeText}\n{WeekText}"
+            return $"{head}\n{PeriodText} {DetailTimeText}\n{WeekText}"
                    + (HasDetail ? $"\n{DetailText}" : string.Empty);
         }
     }
@@ -385,7 +416,19 @@ public sealed partial class TimetableViewModels : ViewModelBase
 
     private int _lastMaxUsedPeriod;
 
-    /// <summary>用指定周次的条目重建网格。</summary>
+    /// <summary>用指定周次的条目与单一节次时间表重建网格。</summary>
+    public void Rebuild(
+        IReadOnlyList<ScheduleItem> items,
+        int weekNumber,
+        string? termStartDate,
+        IReadOnlyList<PeriodSlot> periods,
+        bool darkTheme,
+        bool estimatedAnchor = false) =>
+        Rebuild(items, weekNumber, termStartDate, profiles: null, fallbackPeriods: periods, darkTheme, estimatedAnchor);
+
+    /// <summary>
+    /// 用指定周次的条目与多套命名时间表（支持按教室、按星期、按周次自动匹配）重建网格。
+    /// </summary>
     /// <param name="estimatedAnchor">
     /// 未设置学期第一周时，是否按「本周为第 1 周」估算出日期用于预览。
     /// 估算只影响显示：<see cref="HasTermAnchor"/> 仍为 false，界面会保留提示。
@@ -394,11 +437,13 @@ public sealed partial class TimetableViewModels : ViewModelBase
         IReadOnlyList<ScheduleItem> items,
         int weekNumber,
         string? termStartDate,
-        IReadOnlyList<PeriodSlot> periods,
+        IReadOnlyList<PeriodScheduleProfile>? profiles,
+        IReadOnlyList<PeriodSlot>? fallbackPeriods,
         bool darkTheme,
         bool estimatedAnchor = false)
     {
         IsDarkTheme = darkTheme;
+        var periods = Services.Timetable.ResolvePeriodsForWeek(profiles, weekNumber, fallbackPeriods);
 
         var weekStart = Services.Timetable.WeekStartDate(termStartDate, weekNumber);
         var hasRealAnchor = weekStart is not null;
@@ -445,7 +490,9 @@ public sealed partial class TimetableViewModels : ViewModelBase
         var drawable = new List<(ScheduleItem Item, int Start, int End)>();
         foreach (var item in candidates)
         {
-            if (Services.Timetable.RangeIncludesDisabled(periods, item.StartPeriod, item.EndPeriod)) continue;
+            var coursePeriods = Services.Timetable.ResolvePeriodsForCourse(
+                profiles, weekNumber, item.Weekday, item.Location, periods);
+            if (Services.Timetable.RangeIncludesDisabled(coursePeriods, item.StartPeriod, item.EndPeriod)) continue;
             drawable.Add((item, item.StartPeriod, item.EndPeriod));
         }
 
@@ -503,7 +550,18 @@ public sealed partial class TimetableViewModels : ViewModelBase
                 var (column, columnCount) = columns[i];
                 var rect = TimetableLayout.Measure(
                     item.Weekday, start, end, DaysWidth, column, columnCount, dayCount);
-                nextBlocks.Add(new TimetableBlockViewModel(item, this, rect));
+
+                var resolved = Services.Timetable.ResolveSessionTime(item, weekNumber, profiles, periods);
+                var axisTime = Services.Timetable.ResolveSessionTime(item, periods);
+                var isCustomTime = !string.Equals(resolved.StartTime, axisTime.StartTime, StringComparison.Ordinal)
+                                   || !string.Equals(resolved.EndTime, axisTime.EndTime, StringComparison.Ordinal);
+
+                nextBlocks.Add(new TimetableBlockViewModel(
+                    item, this, rect,
+                    resolvedStartTime: resolved.StartTime,
+                    resolvedEndTime: resolved.EndTime,
+                    matchedScheduleName: resolved.ProfileName,
+                    isCustomTime: isCustomTime));
             }
         }
 
@@ -577,12 +635,12 @@ public sealed partial class TimetableViewModels : ViewModelBase
 
         var upcoming = blocks
             .Where(b => b.IsCurrentWeek && b.Model.Weekday == todayWeekday
-                        && string.CompareOrdinal(b.Model.StartTime, now) > 0)
-            .OrderBy(b => b.Model.StartTime, StringComparer.Ordinal)
+                        && string.CompareOrdinal(b.StartTime, now) > 0)
+            .OrderBy(b => b.StartTime, StringComparer.Ordinal)
             .FirstOrDefault();
 
         if (upcoming is not null)
-            return $"下一节：{upcoming.Name} · {upcoming.Model.StartTime}"
+            return $"下一节：{upcoming.Name} · {upcoming.StartTime}"
                    + (upcoming.Location is { Length: > 0 } loc ? $" · {loc}" : string.Empty);
 
         // 今天没有后续课程 → 报明天的第一节（若明天在本周内）。
@@ -590,12 +648,12 @@ public sealed partial class TimetableViewModels : ViewModelBase
         var tomorrow = todayWeekday + 1;
         var first = blocks
             .Where(b => b.IsCurrentWeek && b.Model.Weekday == tomorrow)
-            .OrderBy(b => b.Model.StartTime, StringComparer.Ordinal)
+            .OrderBy(b => b.StartTime, StringComparer.Ordinal)
             .FirstOrDefault();
 
         return first is null
             ? string.Empty
-            : $"明天第一节：{first.Name} · {first.Model.StartTime}"
+            : $"明天第一节：{first.Name} · {first.StartTime}"
               + (first.Location is { Length: > 0 } loc2 ? $" · {loc2}" : string.Empty);
     }
 

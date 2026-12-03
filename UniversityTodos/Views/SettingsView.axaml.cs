@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
@@ -69,6 +70,8 @@ public partial class SettingsView : UserControl
         SetTwoFieldGrid(CxCredGrid, CxPasswordField, wide);
         SetTwoFieldGrid(PgCredGrid, PgPasswordField, wide);
         SetTwoFieldGrid(WaterCredGrid, WaterPasswordField, wide);
+        SetTwoFieldGrid(PeriodProfileMetaGrid, PeriodProfileWeeksField, wide);
+        SetTwoFieldGrid(PeriodProfileConditionGrid, PeriodProfileLocationField, wide);
 
         JwUrlGrid.ColumnDefinitions = new ColumnDefinitions(wide ? "*,Auto" : "*");
         Grid.SetRow(JwSaveButton, wide ? 0 : 1);
@@ -217,18 +220,22 @@ public partial class SettingsView : UserControl
             Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
-    /// <summary>弹确认框问用户是否现在更新。</summary>
+    /// <summary>弹确认框问用户是否现在更新（桌面端用 MessageBox，Android 用平台原生 AlertDialog）。</summary>
     private async Task<bool> ConfirmUpdateAsync(string title, string message)
     {
-        // 没有可用的窗口时**返回 false**（不同意）——更新属于「不该在没人确认时擅自发生」的操作。
-        if (TopLevel.GetTopLevel(this) is not Window owner) return false;
         try
         {
-            return await MessageBox.ConfirmAsync(owner, title, message);
+            if (TopLevel.GetTopLevel(this) is Window owner)
+                return await MessageBox.ConfirmAsync(owner, title, message);
+
+            if (MainViewModel.PlatformServices?.ConfirmAsync(title, message, "立即更新", "稍后再说") is { } platformConfirm)
+                return await platformConfirm;
+
+            // 无头自检或未提供确认框的平台返回 false（不擅自更新）。
+            return false;
         }
         catch (Exception)
         {
-            // 弹窗失败不能让更新流程把异常抛到界面外，按「不同意」处理。
             return false;
         }
     }
@@ -312,6 +319,8 @@ public partial class SettingsView : UserControl
                     new FilePickerFileType("图片")
                     {
                         Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"],
+                        MimeTypes = ["image/*"],
+                        AppleUniformTypeIdentifiers = ["public.image"],
                     },
                 ],
             });
@@ -319,20 +328,36 @@ public partial class SettingsView : UserControl
             if (files.Count == 0 || files[0] is not { } file) return;
 
             // 复制到应用数据目录再设置：Android 的 SAF 返回 content://（没有本地路径，
-            // TryGetLocalPath 为 null）；桌面端同理受益——源文件被移动/删除后壁纸仍在。
-            var ext = System.IO.Path.GetExtension(file.Name);
-            if (string.IsNullOrEmpty(ext)) ext = ".png";
-            var dest = System.IO.Path.Combine(AppPaths.DataDirectory, "wallpaper" + ext);
+            // TryGetLocalPath 为 null）；每次用独立文件名避免覆盖仍被旧 Bitmap 占用的句柄，
+            // 加载成功后再清理历史壁纸文件。
+            var rawExt = System.IO.Path.GetExtension(file.Name ?? string.Empty).ToLowerInvariant();
+            var ext = rawExt is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp" ? rawExt : ".img";
+            System.IO.Directory.CreateDirectory(AppPaths.DataDirectory);
+            var dest = System.IO.Path.Combine(
+                AppPaths.DataDirectory,
+                $"wallpaper-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}{ext}");
             await using (var src = await file.OpenReadAsync())
             await using (var dst = System.IO.File.Create(dest))
             {
                 await src.CopyToAsync(dst);
             }
+            var prev = AppSettings.Current.WallpaperPath;
             vm.SetWallpaper(dest);
+            if (!string.Equals(AppSettings.Current.WallpaperPath, dest, StringComparison.OrdinalIgnoreCase))
+            {
+                try { System.IO.File.Delete(dest); } catch { }
+            }
+            else if (!string.IsNullOrWhiteSpace(prev)
+                     && !string.Equals(prev, dest, StringComparison.OrdinalIgnoreCase)
+                     && prev.StartsWith(AppPaths.DataDirectory, StringComparison.OrdinalIgnoreCase))
+            {
+                try { if (System.IO.File.Exists(prev)) System.IO.File.Delete(prev); } catch { }
+            }
         }
         catch (Exception ex)
         {
-            vm.SyncStatus = $"壁纸读取失败：{ex.Message}";
+            vm.WallpaperStatus = $"壁纸读取失败：{ex.Message}";
+            vm.SyncStatus = vm.WallpaperStatus;
         }
     }
 
@@ -371,7 +396,116 @@ public partial class SettingsView : UserControl
         Vm?.ShowSettingsTab(3);
     }
 
-    // ---------------- 节次时间表编辑器 ----------------
+    // ---------------- 节次时间表编辑器（多时间表 + 预设 + 导入导出） ----------------
+
+    private void OnAddPeriodProfileClick(object? sender, RoutedEventArgs e) => Vm?.PeriodsEditor.AddProfile();
+
+    private void OnDeletePeriodProfileClick(object? sender, RoutedEventArgs e) => Vm?.PeriodsEditor.DeleteSelectedProfile();
+
+    private void OnLoadIllustratedBundleClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.LoadIllustratedBundle();
+
+    private void OnAddPresetStandardClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.AddPresetProfile(Timetable.PresetKeyStandard);
+
+    private void OnAddPresetBowenClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.AddPresetProfile(Timetable.PresetKeyBowen);
+
+    private void OnAddPresetHongyiClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.AddPresetProfile(Timetable.PresetKeyHongyi);
+
+    private void OnApplyPresetStandardClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.ApplyPresetToCurrent(Timetable.PresetKeyStandard);
+
+    private void OnApplyPresetBowenClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.ApplyPresetToCurrent(Timetable.PresetKeyBowen);
+
+    private void OnApplyPresetHongyiClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.ApplyPresetToCurrent(Timetable.PresetKeyHongyi);
+
+    private async void OnExportPeriodSchedulesClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            string json;
+            try
+            {
+                json = vm.PeriodsEditor.ExportJson();
+            }
+            catch (ArgumentException ex)
+            {
+                vm.PeriodsEditor.Status = $"导出前校验失败：{ex.Message}";
+                vm.PeriodsEditor.StatusIsError = true;
+                return;
+            }
+
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出节次时间表",
+                SuggestedFileName = "period-schedules.json",
+                DefaultExtension = "json",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("时间表 JSON")
+                    {
+                        Patterns = ["*.json"],
+                        MimeTypes = ["application/json"],
+                    },
+                ],
+            });
+            if (file is null) return;
+
+            await using var stream = await file.OpenWriteAsync();
+            await using var writer = new System.IO.StreamWriter(stream, new System.Text.UTF8Encoding(false));
+            await writer.WriteAsync(json);
+            await writer.FlushAsync();
+
+            vm.PeriodsEditor.Status = $"已导出 {vm.PeriodsEditor.Profiles.Count} 套时间表到 {file.Name}。";
+            vm.PeriodsEditor.StatusIsError = false;
+            vm.ShowToast("时间表已导出");
+        }
+        catch (Exception ex)
+        {
+            vm.PeriodsEditor.Status = $"导出失败：{ex.Message}";
+            vm.PeriodsEditor.StatusIsError = true;
+        }
+    }
+
+    private async void OnImportPeriodSchedulesClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入节次时间表",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("时间表 JSON")
+                    {
+                        Patterns = ["*.json"],
+                        MimeTypes = ["application/json", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new System.IO.StreamReader(stream, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var json = await reader.ReadToEndAsync();
+            if (await vm.PeriodsEditor.ImportJsonAsync(json))
+                vm.ShowToast("时间表已导入并保存");
+        }
+        catch (Exception ex)
+        {
+            vm.PeriodsEditor.Status = $"导入失败：{ex.Message}";
+            vm.PeriodsEditor.StatusIsError = true;
+        }
+    }
 
     private void OnAddPeriodClick(object? sender, RoutedEventArgs e) => Vm?.PeriodsEditor.AddPeriod();
 
@@ -415,6 +549,96 @@ public partial class SettingsView : UserControl
     private void OnYktLoginClick(object? sender, RoutedEventArgs e)
     {
         Vm?.OpenYktLogin();
+    }
+
+    private void OnOpenYktHomeClick(object? sender, RoutedEventArgs e)
+    {
+        Vm?.OpenYuketangHome();
+    }
+
+    private void OnToggleYktShareClick(object? sender, RoutedEventArgs e)
+    {
+        Vm?.ToggleYktSharePanel();
+    }
+
+    private async void OnCopyYktSessionClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var shareText = vm.GetYktShareText();
+            if (string.IsNullOrWhiteSpace(shareText))
+            {
+                vm.YktShareStatusIsError = true;
+                vm.YktShareStatus = "当前尚未登录雨课堂，暂无可复制的会话。";
+                return;
+            }
+
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                vm.YktShareStatusIsError = true;
+                vm.YktShareStatus = "当前环境无法访问剪贴板。";
+                return;
+            }
+
+            await clipboard.SetTextAsync(shareText);
+            vm.YktShareStatusIsError = false;
+            vm.YktShareStatus = "已复制雨课堂会话到剪贴板（仅限本人跨设备共用，切勿发给他人）。";
+            vm.ShowToast("已复制雨课堂会话");
+        }
+        catch (Exception ex)
+        {
+            vm.YktShareStatusIsError = true;
+            vm.YktShareStatus = $"复制失败：{ex.Message}";
+        }
+    }
+
+    private async void OnImportYktSessionFromClipboardClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                vm.YktShareStatusIsError = true;
+                vm.YktShareStatus = "当前环境无法读取剪贴板，请直接粘贴到下方输入框后点「导入」。";
+                return;
+            }
+
+            var text = await clipboard.TryGetTextAsync();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                vm.YktShareStatusIsError = true;
+                vm.YktShareStatus = "剪贴板为空，请先在另一台设备点击「复制当前会话」。";
+                return;
+            }
+
+            if (await vm.ImportYktShareTextAsync(text))
+                YktShareCookieInput.Text = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            vm.YktShareStatusIsError = true;
+            vm.YktShareStatus = $"读取剪贴板失败：{ex.Message}";
+        }
+    }
+
+    private async void OnImportYktSessionInputClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var text = YktShareCookieInput.Text ?? string.Empty;
+            if (await vm.ImportYktShareTextAsync(text))
+                YktShareCookieInput.Text = string.Empty;
+        }
+        catch (Exception ex)
+        {
+            vm.YktShareStatusIsError = true;
+            vm.YktShareStatus = $"导入失败：{ex.Message}";
+        }
     }
 
     private async void OnYktLogoutClick(object? sender, RoutedEventArgs e)

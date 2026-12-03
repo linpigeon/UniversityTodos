@@ -80,14 +80,17 @@
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="壁纸" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource TodoTextSecondary}" />
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
                   <Button Classes="outline" Content="选择壁纸…"
                           Click="OnPickWallpaperClick" Padding="10,5" FontSize="12" />
                   <Button Classes="tool" Content="清除壁纸"
                           Click="OnClearWallpaperClick"
                           IsVisible="{Binding HasWallpaper}" />
-                </StackPanel>
+                </WrapPanel>
               </Grid>
+              <TextBlock Text="{Binding WallpaperStatus}" FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoAccent}"
+                         IsVisible="{Binding WallpaperStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
               <StackPanel Spacing="2">
                 <TextBlock FontSize="11" TextWrapping="Wrap"
@@ -485,20 +488,55 @@
                   <WrapPanel x:Name="YktHeaderActions" Grid.Row="0" Grid.Column="1"
                              Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
                              VerticalAlignment="Center">
+                    <Button Classes="outline" Content="打开雨课堂" Padding="10,5" FontSize="12"
+                            Click="OnOpenYktHomeClick"
+                            ToolTip.Tip="在应用内免登打开长江雨课堂，共用当前会话不互踢" />
                     <Button Classes="primary" Content="扫码 / 重新登录" Padding="12,5" FontSize="12"
                             Click="OnYktLoginClick" />
+                    <Button Classes="outline" Content="跨端共享" Padding="10,5" FontSize="12"
+                            Click="OnToggleYktShareClick"
+                            ToolTip.Tip="复制或导入雨课堂会话，让电脑端与安卓端共用同一登录态" />
                     <Button Classes="tool" Content="退出登录" Padding="10,5" FontSize="12"
                             Click="OnYktLogoutClick"
                             IsVisible="{Binding !NoYktAccount}" />
                   </WrapPanel>
                 </Grid>
 
+                <!-- 跨端共享雨课堂会话子面板（折叠显示，避免电脑与安卓各自扫码互踢） -->
+                <Border Classes="account-subpanel" IsVisible="{Binding ShowYktSharePanel}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="跨端共用同一登录态（电脑与手机不互踢）" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}"
+                               Text="雨课堂网页端会踢掉旧设备会话。先在一台设备扫码登录后点「复制当前会话」发到另一台设备导入，双端即可共用同一 sessionid；日常看课也建议点「打开雨课堂」走应用内免登窗口。" />
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="outline" Content="复制当前会话" Padding="11,5" FontSize="12"
+                              Click="OnCopyYktSessionClick"
+                              IsVisible="{Binding !NoYktAccount}" />
+                      <Button Classes="primary" Content="从剪贴板导入" Padding="12,5" FontSize="12"
+                              Click="OnImportYktSessionFromClipboardClick" />
+                    </WrapPanel>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBox Grid.Column="0" x:Name="YktShareCookieInput"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="或在此粘贴另一台设备复制的会话（sessionid=...）" />
+                      <Button Grid.Column="1" Classes="outline" Content="导入" Padding="12,5" FontSize="12"
+                              VerticalAlignment="Center"
+                              Click="OnImportYktSessionInputClick" />
+                    </Grid>
+                    <TextBlock Text="{Binding YktShareStatus}" FontSize="11.5" TextWrapping="Wrap"
+                               IsVisible="{Binding HasYktShareStatus}"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </StackPanel>
+                </Border>
+
                 <TextBlock Text="{Binding LogoutCookieReport}" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource TodoTextTertiary}"
                            IsVisible="{Binding LogoutCookieReport, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource TodoTextTertiary}"
-                           Text="在 WebView 中手动登录（支持扫码、账密或粘贴 Cookie），应用不保存或自动提交雨课堂账密。" />
+                           Text="支持应用内免登打开雨课堂与跨端共享同一会话；若在外部浏览器重新扫码，雨课堂服务端可能会顶掉当前会话。" />
               </StackPanel>
             </Border>
 
@@ -761,46 +799,135 @@
             </StackPanel>
             </Border>
 
-            <!-- 节次时间表 -->
+            <!-- 节次时间表（多套作息、按周启用、图示预设与导入导出） -->
             <Border Classes="settings-card">
-            <StackPanel Spacing="10">
-              <TextBlock Text="节次时间表" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="教务系统只给「第几节」，具体几点由这张表推导——周视图、待办提醒三处都用它，改这里等于全校正。各校作息不同，按自己学校填。" />
+            <StackPanel Spacing="12">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="sc-icon">
+                  <TextBlock Classes="icon" Text="&#xF017;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                  <TextBlock Text="节次时间表" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="支持按教室/教学楼、星期几与周次自动匹配多套作息，并支持 JSON 导入导出" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border Grid.Column="2" Classes="badge" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding PeriodsEditor.ProfilesSummary}" />
+                </Border>
+              </Grid>
 
-              <!-- 说明：00:00 是停用哨兵，必须写清楚，否则用户不知道该怎么停用某节 -->
-              <Border Background="{DynamicResource TodoAccentSoft}" CornerRadius="4" Padding="10,8">
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextPrimary}"
-                           Text="起止时间都填 00:00 表示该节停用：整天不排课、也不参与时间先后与重叠校验。学校的作息与默认值不同（例如某天只有 11 节、晚上 21:00 就结束）时，改时间或停用即可，不必删节次。" />
+              <!-- 多时间表管理子面板 -->
+              <Border Classes="account-subpanel">
+                <StackPanel Spacing="10">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="选择要编辑的时间表" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <ComboBox ItemsSource="{Binding PeriodsEditor.Profiles}"
+                              SelectedItem="{Binding PeriodsEditor.SelectedProfile, Mode=TwoWay}"
+                              HorizontalAlignment="Stretch">
+                      <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="vm:PeriodProfileItemViewModel">
+                          <TextBlock Text="{Binding DisplayLabel}" FontSize="12.5"
+                                     TextTrimming="CharacterEllipsis" />
+                        </DataTemplate>
+                      </ComboBox.ItemTemplate>
+                    </ComboBox>
+                  </StackPanel>
+
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                    <Button Classes="outline" Content="新建时间表" Padding="10,5" FontSize="12"
+                            Click="OnAddPeriodProfileClick" />
+                    <Button Classes="outline" Content="图示预设 ▾" Padding="10,5" FontSize="12"
+                            ToolTip.Tip="一键载入图示 3 套按教室错峰作息，或单独新增/套用预设">
+                      <Button.Flyout>
+                        <MenuFlyout>
+                          <MenuItem Header="一键载入图示 3 套错峰作息（按教室自动区分）" Click="OnLoadIllustratedBundleClick" />
+                          <Separator />
+                          <MenuItem Header="新增：标准作息（明德/至善/雅韵/知行/体育）" Click="OnAddPresetStandardClick" />
+                          <MenuItem Header="新增：错峰作息（博文/敏学/怀德）" Click="OnAddPresetBowenClick" />
+                          <MenuItem Header="新增：混合错峰（弘毅/国学园区）" Click="OnAddPresetHongyiClick" />
+                          <Separator />
+                          <MenuItem Header="套用到当前：标准作息（08:00 / 10:10）" Click="OnApplyPresetStandardClick" />
+                          <MenuItem Header="套用到当前：错峰作息（08:10 / 10:20）" Click="OnApplyPresetBowenClick" />
+                          <MenuItem Header="套用到当前：混合错峰（08:00 / 10:20）" Click="OnApplyPresetHongyiClick" />
+                        </MenuFlyout>
+                      </Button.Flyout>
+                    </Button>
+                    <Button Classes="tool" Content="删除此表" Padding="10,5" FontSize="12"
+                            Click="OnDeletePeriodProfileClick"
+                            IsVisible="{Binding PeriodsEditor.CanDeleteSelectedProfile}" />
+                    <Button Classes="outline" Content="导出时间表…" Padding="10,5" FontSize="12"
+                            Click="OnExportPeriodSchedulesClick" />
+                    <Button Classes="outline" Content="导入时间表…" Padding="10,5" FontSize="12"
+                            Click="OnImportPeriodSchedulesClick" />
+                  </WrapPanel>
+
+                  <Grid x:Name="PeriodProfileMetaGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                        ColumnSpacing="12" RowSpacing="8">
+                    <StackPanel x:Name="PeriodProfileNameField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                      <TextBlock Text="时间表名称" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PeriodsEditor.ProfileNameInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="如：标准作息 / 博文楼错峰" />
+                    </StackPanel>
+                    <StackPanel x:Name="PeriodProfileWeeksField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                      <TextBlock Text="启用周次（留空 = 全部周）" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PeriodsEditor.ActiveWeeksInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="留空为全周，例：1-8、9-16 或 1-16(单)" />
+                    </StackPanel>
+                  </Grid>
+
+                  <Grid x:Name="PeriodProfileConditionGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                        ColumnSpacing="12" RowSpacing="8">
+                    <StackPanel x:Name="PeriodProfileWeekdaysField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                      <TextBlock Text="启用星期 / 按天（留空 = 每天）" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PeriodsEditor.ActiveWeekdaysInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="留空为每天，例：1-5、周一,周三 或 周末" />
+                    </StackPanel>
+                    <StackPanel x:Name="PeriodProfileLocationField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                      <TextBlock Text="匹配教室 / 教学楼（留空 = 不限）" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PeriodsEditor.LocationKeywordsInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="逗号分隔关键字，例：博文,二教,敏学,怀德" />
+                    </StackPanel>
+                  </Grid>
+
+                  <TextBlock FontSize="11" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             Text="条件留空表示不限；同时填写周次、星期与教室时需全部满足。系统优先匹配条件更具体的时间表（教室 &gt; 星期 &gt; 周次），未命中则回退默认兜底方案。单节起止均填 00:00 表示该节停用。" />
+                </StackPanel>
               </Border>
 
               <ItemsControl ItemsSource="{Binding PeriodsEditor.Rows}">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate x:DataType="vm:PeriodRowViewModel">
                     <Grid>
-                    <Grid ColumnDefinitions="64,150,18,150,Auto,Auto" ColumnSpacing="6" Margin="0,3"
+                    <Grid ColumnDefinitions="36,64,150,18,150,Auto,Auto" ColumnSpacing="6" Margin="0,3"
                           IsVisible="{Binding !CompactMode}">
-                      <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="12"
+                      <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center" HorizontalAlignment="Left">
+                        <TextBlock Text="{Binding SessionBand}" FontSize="10" />
+                      </Border>
+                      <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12"
                                  Foreground="{DynamicResource TodoTextSecondary}"
                                  Text="{Binding Period, StringFormat='第 {0} 节'}" />
-                      <TimePicker Grid.Column="1" Classes="period-time"
+                      <TimePicker Grid.Column="2" Classes="period-time"
                                   Width="150" MinWidth="0" MaxWidth="150"
                                   SelectedTime="{Binding StartTimeValue, Mode=TwoWay}"
                                   ClockIdentifier="24HourClock" UseSeconds="False" MinuteIncrement="1" />
-                      <TextBlock Grid.Column="2" VerticalAlignment="Center" HorizontalAlignment="Center"
+                      <TextBlock Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center"
                                  FontSize="12" Foreground="{DynamicResource TodoTextTertiary}" Text="—" />
-                      <TimePicker Grid.Column="3" Classes="period-time"
+                      <TimePicker Grid.Column="4" Classes="period-time"
                                   Width="150" MinWidth="0" MaxWidth="150"
                                   SelectedTime="{Binding EndTimeValue, Mode=TwoWay}"
                                   ClockIdentifier="24HourClock" UseSeconds="False" MinuteIncrement="1" />
-                      <TextBlock Grid.Column="4" VerticalAlignment="Center" FontSize="11" Margin="6,0,0,0"
+                      <TextBlock Grid.Column="5" VerticalAlignment="Center" FontSize="11" Margin="6,0,0,0"
                                  IsVisible="{Binding HasDisabledHint}"
                                  Foreground="{DynamicResource TodoTextTertiary}"
                                  Text="{Binding DisabledHint}" />
-                      <StackPanel Grid.Column="5" Orientation="Horizontal" Spacing="4">
+                      <StackPanel Grid.Column="6" Orientation="Horizontal" Spacing="4">
                         <Button Classes="tool" Content="停用" Padding="8,3" FontSize="11"
                                 Click="OnDisablePeriodClick"
                                 IsVisible="{Binding !IsDisabled}"
@@ -814,11 +941,14 @@
 
                     <Border Classes="period-edit-card" IsVisible="{Binding CompactMode}">
                       <Grid RowDefinitions="Auto,Auto,Auto">
-                        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                          <TextBlock Grid.Column="0" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                          <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SessionBand}" FontSize="10" />
+                          </Border>
+                          <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
                                      Foreground="{DynamicResource TodoTextPrimary}"
                                      Text="{Binding Period, StringFormat='第 {0} 节'}" />
-                          <StackPanel Grid.Column="1" Orientation="Horizontal">
+                          <StackPanel Grid.Column="2" Orientation="Horizontal">
                             <Button Classes="tool" Content="停用" Padding="8,3" FontSize="11"
                                     Click="OnDisablePeriodClick" IsVisible="{Binding !IsDisabled}"
                                     ToolTip.Tip="把这一节设为 00:00-00:00（停用）" />
@@ -848,26 +978,26 @@
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
 
-              <StackPanel Orientation="Horizontal" Spacing="8"
-                          IsVisible="{Binding !PeriodsEditor.CompactMode}">
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6"
+                         IsVisible="{Binding !PeriodsEditor.CompactMode}">
                 <Button Classes="outline" Content="新增一节" Padding="10,5" FontSize="12"
                         Click="OnAddPeriodClick" />
                 <Button Classes="outline" Content="删除末节" Padding="10,5" FontSize="12"
                         Click="OnRemovePeriodClick" />
-                <Button Classes="outline" Content="恢复默认" Padding="10,5" FontSize="12"
+                <Button Classes="outline" Content="恢复图示默认" Padding="10,5" FontSize="12"
                         Click="OnResetPeriodsClick" />
-                <Button Classes="primary" Content="保存时间表" Padding="12,5" FontSize="12"
+                <Button Classes="primary" Content="保存全部时间表" Padding="12,5" FontSize="12"
                         Click="OnSavePeriodsClick" />
-              </StackPanel>
+              </WrapPanel>
               <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8"
                     IsVisible="{Binding PeriodsEditor.CompactMode}">
                 <Button Grid.Row="0" Grid.Column="0" Classes="outline" Content="新增一节"
                         Click="OnAddPeriodClick" />
                 <Button Grid.Row="0" Grid.Column="1" Classes="outline" Content="删除末节"
                         Click="OnRemovePeriodClick" />
-                <Button Grid.Row="1" Grid.Column="0" Classes="outline" Content="恢复默认"
+                <Button Grid.Row="1" Grid.Column="0" Classes="outline" Content="恢复图示默认"
                         Click="OnResetPeriodsClick" />
-                <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Classes="primary" Content="保存时间表"
+                <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Classes="primary" Content="保存全部时间表"
                         Click="OnSavePeriodsClick" />
               </Grid>
 
@@ -902,7 +1032,7 @@
               <CheckBox Classes="todo" Content="接收预发布版更新（测试用）" FontSize="12"
                         Foreground="{DynamicResource TodoTextSecondary}"
                         IsChecked="{Binding IncludePrereleaseUpdates}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                 <Button Classes="outline" Content="检查更新" Padding="10,5" FontSize="12"
                         Command="{Binding CheckUpdateCommand}"
                         IsEnabled="{Binding !IsCheckingUpdate}" />
@@ -919,7 +1049,7 @@
                 <Button Classes="outline" Content="前往下载" Padding="10,5" FontSize="12"
                         Click="OnOpenUpdatePageClick"
                         IsVisible="{Binding HasUpdateUrl}" />
-              </StackPanel>
+              </WrapPanel>
               <TextBlock Text="{Binding UpdateDownloadProgress}" FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoAccent}"
                          IsVisible="{Binding UpdateDownloadProgress, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -951,14 +1081,15 @@
             <StackPanel Spacing="8">
               <TextBlock Text="数据" FontSize="14" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoTextPrimary}" />
-              <StackPanel Orientation="Horizontal" Spacing="8">
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                 <Button Classes="outline" Content="导出数据备份…" Padding="10,5" FontSize="12"
                         Click="OnExportBackupClick" />
                 <Button Classes="outline" Content="从备份恢复…" Padding="10,5" FontSize="12"
                         Click="OnRestoreBackupClick" />
                 <Button Classes="outline" Content="打开数据目录" Padding="10,5" FontSize="12"
+                        IsVisible="{Binding ShowDesktopSettings}"
                         Click="OnOpenDataDirectoryClick" />
-              </StackPanel>
+              </WrapPanel>
               <TextBlock Text="{Binding DataStorageModeText}" FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextSecondary}" />
               <TextBlock Text="{Binding DataDirectoryText}" FontSize="11" TextWrapping="Wrap"
