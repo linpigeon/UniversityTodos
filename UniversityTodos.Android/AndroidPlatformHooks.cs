@@ -30,9 +30,32 @@ internal static class AndroidPlatformHooks
         CredentialStore.UnprotectOverride = AndroidCredentialProtection.Unprotect;
     }
 
-    /// <summary>读出 pigai.org 域的整条 Cookie（含 HttpOnly；PHPSESSID 必须在）。</summary>
+    /// <summary>读出 pigai.org 域的整条 Cookie（含 HttpOnly；先 Flush 并合并 www / m / 根域，避免移动站漏读）。</summary>
     private static Task<string?> ReadPigaiCookie()
-        => Task.FromResult(global::Android.Webkit.CookieManager.Instance?.GetCookie(PigaiUrl));
+    {
+        var cm = global::Android.Webkit.CookieManager.Instance;
+        if (cm is null) return Task.FromResult<string?>(null);
+        cm.Flush();
+
+        var merged = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var url in new[] { PigaiUrl, "http://www.pigai.org", "https://m.pigai.org", "https://pigai.org", "http://pigai.org" })
+        {
+            var raw = cm.GetCookie(url);
+            if (string.IsNullOrWhiteSpace(raw)) continue;
+            foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var kv = part.Split('=', 2);
+                if (kv.Length != 2) continue;
+                var name = kv[0].Trim();
+                var value = kv[1].Trim();
+                if (name.Length > 0 && !merged.ContainsKey(name))
+                    merged[name] = value;
+            }
+        }
+
+        return Task.FromResult<string?>(
+            merged.Count == 0 ? null : string.Join("; ", merged.Select(kv => $"{kv.Key}={kv.Value}")));
+    }
 
     private const string YktUrl = "https://changjiang.yuketang.cn";
     private const string ChaoxingUrl = "https://i.chaoxing.com";
@@ -45,8 +68,11 @@ internal static class AndroidPlatformHooks
     private static Task ClearPigaiCookies()
     {
         var cm = global::Android.Webkit.CookieManager.Instance;
-        foreach (var name in new[] { "_JKU", "_JUKU_USER", "PHPSESSID" })
-            cm?.SetCookie("https://www.pigai.org", $"{name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+        foreach (var url in new[] { PigaiUrl, "https://m.pigai.org", "https://pigai.org" })
+        {
+            foreach (var name in new[] { "_JKU", "_JUKU_USER", "PHPSESSID" })
+                cm?.SetCookie(url, $"{name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/");
+        }
         cm?.Flush();
         return Task.CompletedTask;
     }

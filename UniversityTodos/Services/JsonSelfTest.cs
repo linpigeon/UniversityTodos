@@ -5062,6 +5062,67 @@ public static class JsonSelfTest
                 $"按科目分组应合并同名课程，实际：{list.VisibleItems[0].GroupLabel}");
         });
 
+        Check("课表：宽高随窗口视口自适应缩放（宽窗拉伸、窄窗铺满且单次合并重建）", () =>
+        {
+            var periods = Services.Timetable.DefaultPeriods;
+            var items = new List<ScheduleItem>
+            {
+                new() { Id = "r1", Name = "高等数学", Weekday = 1, StartPeriod = 1, EndPeriod = 2, StartWeek = 1, EndWeek = 16 },
+                new() { Id = "r2", Name = "大学物理", Weekday = 5, StartPeriod = 9, EndPeriod = 10, StartWeek = 1, EndWeek = 16 },
+            };
+
+            var vm = new TimetableViewModels { TodayDate = "2026-09-07" };
+            var rebuildCount = 0;
+            vm.RebuildRequested = () =>
+            {
+                rebuildCount++;
+                vm.Rebuild(items, 1, "2026-09-07", periods, darkTheme: false);
+            };
+
+            // 模拟 1440×900 大窗：宽高一次性更新只触发 1 次重建，行高平滑放大铺满视口
+            vm.UpdateViewportSize(1200, 820);
+            Assert(rebuildCount == 1, $"宽高合并更新应只触发 1 次重建，实际 {rebuildCount}");
+            Assert(vm.CurrentRowHeight > TimetableLayout.PeriodRowHeight,
+                $"大窗应拉伸单节行高（> {TimetableLayout.PeriodRowHeight}），实际 {vm.CurrentRowHeight}");
+            Assert(vm.DaysWidth >= 1200 - TimetableViewModels.PeriodColumnWidth - 1,
+                $"大窗 7 天宽度应铺满可视区，实际 {vm.DaysWidth}");
+            Assert(Math.Abs(vm.Periods[^1].Top + vm.CurrentRowHeight - vm.GridHeight) < 0.01,
+                "拉伸后最后一节底部必须仍与 GridHeight 严格对齐");
+
+            // 模拟 960×640 窄桌面窗：行高紧凑收缩、7 天宽度不强迫横滚
+            vm.UpdateViewportSize(700, 500);
+            Assert(rebuildCount == 2, $"再次缩放应触发第 2 次重建，实际 {rebuildCount}");
+            Assert(vm.CurrentRowHeight < TimetableLayout.PeriodRowHeight && vm.CurrentRowHeight >= 44,
+                $"矮窗应紧凑收缩单节行高至 [44, 56)，实际 {vm.CurrentRowHeight}");
+            Assert(Math.Abs(vm.DaysWidth - (700 - TimetableViewModels.PeriodColumnWidth)) < 1,
+                $"窄桌面窗 700px 应铺满七列不横滚，实际 DaysWidth={vm.DaysWidth}");
+        });
+
+        Check("快捷入口：二级菜单默认收起、切换展开且四平台跳转网址有效", () =>
+        {
+            var main = new MainViewModel();
+            Assert(!main.QuickLinksExpanded, "常用平台二级菜单默认应处于收起状态");
+            Assert(main.QuickLinksChevronGlyph == "\uF054", "收起态应显示右向箭头");
+            main.ToggleQuickLinks();
+            Assert(main.QuickLinksExpanded && main.QuickLinksChevronGlyph == "\uF078",
+                "展开后应切换为下向箭头");
+
+            var opened = new List<(string Url, string? Title)>();
+            main.InAppWebRequested += (url, title) => opened.Add((url, title));
+            main.OpenYuketangHome();
+            main.OpenChaoxingHome();
+            main.OpenPigaiHome();
+            main.OpenJwPortal();
+            main.OpenSchoolOa();
+
+            Assert(opened.Count == 5, $"应依次触发 5 个平台跳转，实际 {opened.Count}");
+            Assert(opened[0].Url.Contains("yuketang.cn", StringComparison.OrdinalIgnoreCase), "第 1 项应为雨课堂");
+            Assert(opened[1].Url.Contains("chaoxing.com", StringComparison.OrdinalIgnoreCase), "第 2 项应为学习通");
+            Assert(opened[2].Url.Contains("pigai.org", StringComparison.OrdinalIgnoreCase), "第 3 项应为批改网");
+            Assert(opened[3].Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase), "第 4 项教务系统应为有效 https 网址");
+            Assert(opened[4].Url.Contains("oa.zcst.edu.cn", StringComparison.OrdinalIgnoreCase), "第 5 项应为学校 OA");
+        });
+
         await Task.CompletedTask.ConfigureAwait(false);
 
         Console.WriteLine();

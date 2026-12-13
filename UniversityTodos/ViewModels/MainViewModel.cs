@@ -586,11 +586,19 @@ public sealed partial class MainViewModel : ViewModelBase
         (Avalonia.Application.Current?.ActualThemeVariant ?? Avalonia.Styling.ThemeVariant.Light)
         == Avalonia.Styling.ThemeVariant.Dark;
 
+    public bool IsThemeLight => ThemeModeIndex == 0;
+    public bool IsThemeDark => ThemeModeIndex == 1;
+    public bool IsThemeSystem => ThemeModeIndex == 2;
+
     partial void OnThemeModeIndexChanged(int value)
     {
         AppSettings.Current.ThemeModeIndex = value;
         SaveSettingsDebounced();
         ApplyTheme();
+        OnPropertyChanged(nameof(IsThemeLight));
+        OnPropertyChanged(nameof(IsThemeDark));
+        OnPropertyChanged(nameof(IsThemeSystem));
+        OnPropertyChanged(nameof(SettingsThemeSummary));
     }
 
     /// <summary>应用当前主题设置，并重算面板/遮罩画刷。</summary>
@@ -921,6 +929,8 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool PigaiLoginOpen => LoginPageOpen == "pigai";
     public bool WaterLoginOpen => LoginPageOpen == "water";
     public bool PigaiPreferWeChat { get; private set; }
+    public bool PigaiAutoSubmitCredentials { get; private set; }
+    public bool ChaoxingAutoSubmitCredentials { get; private set; }
     public bool LoginBackgroundRequested { get; private set; }
 
     partial void OnLoginPageOpenChanged(string? value)
@@ -955,11 +965,16 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void OpenWaterLogin() => OpenLogin("water", background: false);
 
-    public void OpenChaoxingLogin(bool background = false) => OpenLogin("chaoxing", background);
+    public void OpenChaoxingLogin(bool background = false)
+    {
+        ChaoxingAutoSubmitCredentials = background;
+        OpenLogin("chaoxing", background);
+    }
 
     public void OpenPigaiLogin()
     {
         PigaiPreferWeChat = false;
+        PigaiAutoSubmitCredentials = false;
         OpenLogin("pigai", background: false);
     }
 
@@ -1028,6 +1043,7 @@ public sealed partial class MainViewModel : ViewModelBase
             ? $"{result.Message} 正在后台尝试官方登录页…"
             : result.Message;
         PigaiPreferWeChat = false;
+        PigaiAutoSubmitCredentials = true;
         OpenLogin("pigai", background: true);
     }
 
@@ -1035,6 +1051,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private void OpenPigaiWeChatLogin()
     {
         PigaiPreferWeChat = true;
+        PigaiAutoSubmitCredentials = false;
         PigaiStatusText = "请在打开的页面中点击“微信授权登录”，再在微信中允许授权…";
         OpenLogin("pigai", background: false);
     }
@@ -1048,6 +1065,8 @@ public sealed partial class MainViewModel : ViewModelBase
         LoginBackgroundRequested = false;
         LoginPageOpen = null;
         PigaiPreferWeChat = false;
+        PigaiAutoSubmitCredentials = false;
+        ChaoxingAutoSubmitCredentials = false;
     }
 
     /// <summary>雨课堂登录态失效时的提示（列表顶部横幅）。</summary>
@@ -1064,10 +1083,13 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenAccountSettings()
     {
         SettingsTabIndex = 1;
+        SettingsMobileSubpage = 1;
         SettingsOpen = true;
         TimetableOpen = false;
         ExamInfoOpen = false;
+        ElectricityOpen = false;
         DrawerOpen = false;
+        NotifySettingsHubSummaries();
     }
 
     // ---------------- 学习通（超星） ----------------
@@ -1094,7 +1116,12 @@ public sealed partial class MainViewModel : ViewModelBase
         _pigaiCookie = session.CookieHeader;
         HasPigaiSession = true;
         PigaiStatusText = $"已登录（{session.Account} · {session.SavedAt:MM-dd HH:mm}）";
+        LoginBackground = false;
+        LoginBackgroundRequested = false;
+        PigaiPreferWeChat = false;
+        PigaiAutoSubmitCredentials = false;
         LoginPageOpen = null;
+        NotifyAccountChanged();
         // 登录成功顺手同步一次，让未完成作文立刻出现在列表里。
         await RefreshAsync().ConfigureAwait(true);
         PigaiLoginService.Log($"adopt: 同步完成 State={State} SyncStatus={SyncStatus}");
@@ -1159,7 +1186,11 @@ public sealed partial class MainViewModel : ViewModelBase
         _chaoxingCookie = session.CookieHeader;
         HasChaoxingSession = true;
         ChaoxingStatusText = $"已登录（uid {session.Uid} · {session.SavedAt:MM-dd HH:mm}）";
+        LoginBackground = false;
+        LoginBackgroundRequested = false;
+        ChaoxingAutoSubmitCredentials = false;
         LoginPageOpen = null;
+        NotifyAccountChanged();
         // 登录成功顺手同步一次，让学习通作业立刻出现在列表里。
         await RefreshAsync().ConfigureAwait(true);
     }
@@ -2609,24 +2640,68 @@ public sealed partial class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>侧栏「打开雨课堂」下方的常用平台二级快捷菜单是否展开（默认收起）。</summary>
+    [ObservableProperty]
+    private bool _quickLinksExpanded;
+
+    public string QuickLinksChevronGlyph => QuickLinksExpanded ? "\uF078" : "\uF054";
+
+    partial void OnQuickLinksExpandedChanged(bool value) => OnPropertyChanged(nameof(QuickLinksChevronGlyph));
+
+    public void ToggleQuickLinks() => QuickLinksExpanded = !QuickLinksExpanded;
+
     /// <summary>在应用内免登打开长江雨课堂主页，避免去外部浏览器重新扫码触发单端互踢。</summary>
-    public void OpenYuketangHome()
+    public void OpenYuketangHome() =>
+        OpenPortalSite("https://changjiang.yuketang.cn/v2/web/index", "长江雨课堂", syncYktSession: true);
+
+    /// <summary>快捷打开学习通主页（应用内复用已登录会话）。</summary>
+    public void OpenChaoxingHome() =>
+        OpenPortalSite("https://i.chaoxing.com", "学习通");
+
+    /// <summary>快捷打开批改网主页（应用内复用已登录会话）。</summary>
+    public void OpenPigaiHome() =>
+        OpenPortalSite("https://www.pigai.org/", "批改网");
+
+    /// <summary>快捷打开教务系统（优先使用设置页已保存的网址，未配置时回落默认地址）。</summary>
+    public void OpenJwPortal()
     {
-        const string url = "https://changjiang.yuketang.cn/v2/web/index";
+        var configured = JwEffectiveLoginUrl;
+        var url = PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed)
+            ? parsed.AbsoluteUri
+            : "https://jw.zcst.edu.cn/";
+        OpenPortalSite(url, "教务系统");
+    }
+
+    /// <summary>快捷打开学校 OA 门户（默认 https://oa.zcst.edu.cn）。</summary>
+    public void OpenSchoolOa()
+    {
+        var configured = AppSettings.Current.SchoolOaUrl;
+        var url = PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed)
+            ? parsed.AbsoluteUri
+            : AppSettings.DefaultSchoolOaUrl;
+        OpenPortalSite(url, "学校 OA");
+    }
+
+    private void OpenPortalSite(string url, string title, bool syncYktSession = false)
+    {
+        if (!PlatformUrlValidator.TryGetSafeWebUri(url, out var safeUri)) return;
+        var target = safeUri.AbsoluteUri;
+
         if (OperatingSystem.IsAndroid())
         {
-            if (_session is not null) PlatformServices?.SyncYktWebViewSession(_session);
-            ExamWebUrl = url;
+            if (syncYktSession && _session is not null)
+                PlatformServices?.SyncYktWebViewSession(_session);
+            ExamWebUrl = target;
             return;
         }
 
         if (InAppWebRequested is { } openInApp)
         {
-            openInApp(url, "长江雨课堂");
+            openInApp(target, title);
             return;
         }
 
-        PlatformServices?.OpenUrl(url);
+        PlatformServices?.OpenUrl(target);
     }
 
     internal static string FormatYktAuthFailureWarning(int? errorCode) => errorCode == 401000
@@ -3002,11 +3077,21 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private int _autoRefreshMinutes = AppSettings.Current.AutoRefreshMinutes;
 
+    public bool IsAutoSyncOff => AutoRefreshMinutes == 0;
+    public bool IsAutoSync15 => AutoRefreshMinutes == 15;
+    public bool IsAutoSync30 => AutoRefreshMinutes == 30;
+    public bool IsAutoSync60 => AutoRefreshMinutes == 60;
+
     partial void OnAutoRefreshMinutesChanged(int value)
     {
         var minutes = AppSettings.NormalizeRefreshMinutes(value);
         AppSettings.Current.AutoRefreshMinutes = minutes;
         SaveSettingsDebounced();
+        OnPropertyChanged(nameof(IsAutoSyncOff));
+        OnPropertyChanged(nameof(IsAutoSync15));
+        OnPropertyChanged(nameof(IsAutoSync30));
+        OnPropertyChanged(nameof(IsAutoSync60));
+        OnPropertyChanged(nameof(SettingsReminderSummary));
         // 只重启正在跑/该跑的自动同步：未登录或同步未就绪时不碰，避免空转。
         // 不能只看 _api：只登录学习通/批改网的用户 _api 恒为 null，而自动同步是跑着的
         // （InitializeAsync/RefreshAsync 在任一附加来源存在时都会启动它）——
@@ -3030,11 +3115,21 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private int _classReminderMinutes = AppSettings.Current.ClassReminderMinutes;
 
+    public bool IsClassRemindOff => ClassReminderMinutes == 0;
+    public bool IsClassRemind10 => ClassReminderMinutes == 10;
+    public bool IsClassRemind15 => ClassReminderMinutes == 15;
+    public bool IsClassRemind30 => ClassReminderMinutes == 30;
+
     partial void OnClassReminderMinutesChanged(int value)
     {
         var minutes = AppSettings.NormalizeClassReminderMinutes(value);
         AppSettings.Current.ClassReminderMinutes = minutes;
         SaveSettingsDebounced();
+        OnPropertyChanged(nameof(IsClassRemindOff));
+        OnPropertyChanged(nameof(IsClassRemind10));
+        OnPropertyChanged(nameof(IsClassRemind15));
+        OnPropertyChanged(nameof(IsClassRemind30));
+        OnPropertyChanged(nameof(SettingsReminderSummary));
 
         // 按新值启停：0 或「没设学期基准」都不跑，避免空转。
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
@@ -3147,28 +3242,122 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(SettingsTab3Active));
     }
 
-    /// <summary>切换设置页选项卡（0 = 设置，1 = 账号，2 = 课表，3 = 关于）。</summary>
+    /// <summary>移动端设置页层级：-1 = Material 3 分组主页；0~3 = 对应二级详情页。</summary>
+    [ObservableProperty]
+    private int _settingsMobileSubpage = -1;
+
+    public bool SettingsMobileAtHub => SettingsMobileSubpage < 0;
+    public bool SettingsMobileInSubpage => SettingsMobileSubpage >= 0;
+
+    public string SettingsMobileSubpageTitle => SettingsMobileSubpage switch
+    {
+        0 => "通用与提醒",
+        1 => "平台账号与资料",
+        2 => "课程表与作息",
+        3 => "关于与更新",
+        _ => "设置",
+    };
+
+    partial void OnSettingsMobileSubpageChanged(int value)
+    {
+        OnPropertyChanged(nameof(SettingsMobileAtHub));
+        OnPropertyChanged(nameof(SettingsMobileInSubpage));
+        OnPropertyChanged(nameof(SettingsMobileSubpageTitle));
+    }
+
+    public string SettingsThemeSummary
+    {
+        get
+        {
+            var theme = ThemeModeIndex switch
+            {
+                0 => "浅色主题",
+                1 => "深色主题",
+                _ => "跟随系统",
+            };
+            return HasWallpaper ? $"{theme} · 自定义壁纸" : theme;
+        }
+    }
+
+    public string SettingsAccountSummary
+    {
+        get
+        {
+            var connected = new List<string>();
+            if (!NoYktAccount) connected.Add("雨课堂");
+            if (HasChaoxingSession) connected.Add("学习通");
+            if (HasPigaiSession) connected.Add("批改网");
+            return connected.Count > 0
+                ? $"已连接 {string.Join(" · ", connected)}"
+                : "雨课堂 · 学习通 · 批改网 · 教务";
+        }
+    }
+
+    public string SettingsTimetableSummary =>
+        $"{PeriodsEditor.ProfilesSummary} · {ScheduleItemCount} 门课程";
+
+    public string SettingsReminderSummary =>
+        (AutoRefreshMinutes <= 0 ? "手动同步" : $"每 {AutoRefreshMinutes} 分钟同步")
+        + " · "
+        + (ClassReminderMinutes <= 0 ? "关闭课前提醒" : $"课前 {ClassReminderMinutes} 分钟提醒");
+
+    public string SettingsUtilitySummary =>
+        string.IsNullOrWhiteSpace(Electricity.Account)
+            ? "未绑定完美校园学号"
+            : $"学号 {Electricity.Account} · 低于 {Electricity.LowBalanceThreshold:0} 度预警";
+
+    public void NotifySettingsHubSummaries()
+    {
+        OnPropertyChanged(nameof(SettingsThemeSummary));
+        OnPropertyChanged(nameof(SettingsAccountSummary));
+        OnPropertyChanged(nameof(SettingsTimetableSummary));
+        OnPropertyChanged(nameof(SettingsReminderSummary));
+        OnPropertyChanged(nameof(SettingsUtilitySummary));
+    }
+
+    /// <summary>切换设置页选项卡（0 = 设置，1 = 账号，2 = 课表，3 = 关于），移动端同步进入对应二级页。</summary>
     public void ShowSettingsTab(int index)
     {
         SettingsTabIndex = index;
+        SettingsMobileSubpage = index;
 
         // 进课表选项卡时把编辑器刷成当前全部时间表：上次编辑没保存的残留不该带进来。
         if (index == 2) PeriodsEditor.LoadProfiles(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
     }
 
-    /// <summary>打开设置页（侧边栏齿轮按钮）。</summary>
+    /// <summary>移动端从设置二级页返回 M3 分组主页。</summary>
+    public void CloseSettingsSubpage()
+    {
+        SettingsMobileSubpage = -1;
+        NotifySettingsHubSummaries();
+    }
+
+    /// <summary>打开设置页（侧边栏齿轮按钮 / 移动底部导航「设置」）。</summary>
     public void OpenSettings()
     {
+        SettingsMobileSubpage = -1;
         SettingsOpen = true;
         // 设置与课表都是整页覆盖，同时打开会互相遮挡。
         TimetableOpen = false;
         ExamInfoOpen = false;
         ElectricityOpen = false;
         DrawerOpen = false;
+        NotifySettingsHubSummaries();
     }
+
+    /// <summary>通知设置页滚动定位到「同步与上课提醒」配置卡片。</summary>
+    public event Action? ScrollToSyncSettingsRequested;
 
     /// <summary>通知设置页滚动定位到「宿舍水电费」配置卡片。</summary>
     public event Action? ScrollToUtilitySettingsRequested;
+
+    /// <summary>移动端从设置主页钻入二级页（可选滚动定位到具体分组卡片）。</summary>
+    public void OpenSettingsSubpage(int index, string? section = null)
+    {
+        ShowSettingsTab(index);
+        if (section == "sync") ScrollToSyncSettingsRequested?.Invoke();
+        else if (section == "utility") ScrollToUtilitySettingsRequested?.Invoke();
+    }
 
     /// <summary>从水电费页快捷进入设置页「通用 → 宿舍水电费」。</summary>
     [RelayCommand]

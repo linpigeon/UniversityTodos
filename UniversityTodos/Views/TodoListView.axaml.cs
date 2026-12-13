@@ -1,10 +1,13 @@
 using System;
+using System.ComponentModel;
 using System.Linq;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Layout;
 using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using UniversityTodos.Models;
@@ -17,12 +20,21 @@ public partial class TodoListView : UserControl
 {
     private readonly StackPanel? _overviewDesktopParent;
     private readonly int _overviewDesktopIndex;
+    private readonly ITemplate<Panel?> _overviewDesktopPanelTemplate;
+    private static readonly ITemplate<Panel?> OverviewMobilePanelTemplate =
+        new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 });
+
+    private bool _mobileSearchExpanded;
+    private MainViewModel? _hookedVm;
+    private PropertyChangedEventHandler? _vmHandler;
 
     public TodoListView()
     {
         InitializeComponent();
         _overviewDesktopParent = TodayOverviewPanel.Parent as StackPanel;
         _overviewDesktopIndex = _overviewDesktopParent?.Children.IndexOf(TodayOverviewPanel) ?? -1;
+        _overviewDesktopPanelTemplate = OverviewCardsItems.ItemsPanel;
+        DataContextChanged += (_, _) => HookVm(DataContext as MainViewModel);
         UpdateScrollLayout();
         SizeChanged += (_, _) => UpdateResponsiveOverviewLayout();
     }
@@ -65,18 +77,25 @@ public partial class TodoListView : UserControl
 
         MobileMergedScrollViewer.IsVisible = DrawerMode;
         TodoListScrollViewer.IsVisible = !DrawerMode;
+        OverviewCardsItems.ItemsPanel = DrawerMode
+            ? OverviewMobilePanelTemplate
+            : _overviewDesktopPanelTemplate;
+        UpdateMobileSearchVisibility();
         UpdateResponsiveOverviewLayout();
     }
 
     private void UpdateResponsiveOverviewLayout()
     {
-        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(16, 4, 8, 8) : new Thickness(0, 2, 0, 2);
+        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(16, 2, 16, 6) : new Thickness(0, 2, 0, 2);
 
         foreach (var scroller in TodayOverviewPanel.GetLogicalDescendants().OfType<ScrollViewer>())
         {
             scroller.VerticalScrollBarVisibility = DrawerMode
                 ? ScrollBarVisibility.Disabled
                 : ScrollBarVisibility.Auto;
+            scroller.HorizontalScrollBarVisibility = DrawerMode
+                ? ScrollBarVisibility.Hidden
+                : ScrollBarVisibility.Disabled;
         }
 
         var width = Bounds.Width;
@@ -96,6 +115,59 @@ public partial class TodoListView : UserControl
 
         var totalHeight = Bounds.Height > 1 ? Bounds.Height : 700;
         OverviewCardsScroller.MaxHeight = Math.Clamp(totalHeight * 0.28, 120, 230);
+    }
+
+    private void HookVm(MainViewModel? vm)
+    {
+        UnhookVm();
+        if (vm is null)
+        {
+            UpdateMobileSearchVisibility();
+            return;
+        }
+
+        _hookedVm = vm;
+        _vmHandler = (_, e) =>
+        {
+            if (e.PropertyName is nameof(MainViewModel.IsSearching) or nameof(MainViewModel.SearchText))
+                UpdateMobileSearchVisibility();
+        };
+        vm.PropertyChanged += _vmHandler;
+        UpdateMobileSearchVisibility();
+    }
+
+    private void UnhookVm()
+    {
+        if (_hookedVm is not null && _vmHandler is not null)
+            _hookedVm.PropertyChanged -= _vmHandler;
+        _hookedVm = null;
+        _vmHandler = null;
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        UnhookVm();
+    }
+
+    private void UpdateMobileSearchVisibility()
+    {
+        var open = DrawerMode && (_mobileSearchExpanded || Vm?.IsSearching == true);
+        MobileSearchPanel.IsVisible = open;
+        MobileSearchToggleButton.Classes.Set("active", open);
+    }
+
+    /// <summary>供移动外壳系统返回键调用：若搜索栏处于展开态则先收起并清空搜索词。</summary>
+    public bool CollapseMobileSearchIfOpen()
+    {
+        if (!DrawerMode || (!MobileSearchPanel.IsVisible && Vm?.IsSearching != true))
+            return false;
+
+        _mobileSearchExpanded = false;
+        if (Vm is { } vm && !string.IsNullOrEmpty(vm.SearchText))
+            vm.SearchText = string.Empty;
+        UpdateMobileSearchVisibility();
+        return true;
     }
 
     /// <summary>
@@ -330,9 +402,37 @@ public partial class TodoListView : UserControl
         }
     }
 
+    private void OnToggleMobileSearchClick(object? sender, RoutedEventArgs e)
+    {
+        if (!DrawerMode) return;
+        if (_mobileSearchExpanded || Vm?.IsSearching == true)
+        {
+            _mobileSearchExpanded = false;
+            if (Vm is { } vm && !string.IsNullOrEmpty(vm.SearchText))
+                vm.SearchText = string.Empty;
+            UpdateMobileSearchVisibility();
+            return;
+        }
+
+        _mobileSearchExpanded = true;
+        UpdateMobileSearchVisibility();
+        MobileSearchBox.Focus();
+    }
+
+    private void OnToggleHideDoneClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm)
+            vm.List.HideLocallyDone = !vm.List.HideLocallyDone;
+    }
+
     private void OnClearSearchClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is { } vm) vm.SearchText = string.Empty;
+        if (DrawerMode)
+        {
+            _mobileSearchExpanded = false;
+            UpdateMobileSearchVisibility();
+        }
     }
 
     private void OnCourseTapped(object? sender, TappedEventArgs e)

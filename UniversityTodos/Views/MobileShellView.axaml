@@ -28,8 +28,8 @@
   -->
   <Grid RowDefinitions="*,Auto">
 
-    <!-- 无壁纸时的不透明底；有壁纸时让出底层，由 MainView 的壁纸与遮罩层按透明度透出。 -->
-    <Border Grid.Row="0" Background="{DynamicResource TodoDialogBackground}"
+    <!-- 无壁纸时的不透明底（M3 浅冷灰 / 深炭底）；有壁纸时让出底层，由 MainView 的壁纸与遮罩层按透明度透出。 -->
+    <Border Grid.Row="0" Classes="m3-page-bg" Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding !HasWallpaper}" />
 
     <!-- 全屏待办列表（DrawerMode=true：头部按钮切抽屉） -->
@@ -116,38 +116,28 @@
     <!-- 详情二级页：选中事项后全屏覆盖，左上角返回。
          背景必须不透明：SurfaceBrush 为壁纸效果带透明度，浮层会透出列表。 -->
     <Border Grid.RowSpan="2"
+            Classes="m3-page-bg"
             Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
       <Grid RowDefinitions="Auto,*">
-        <Button Grid.Row="0" Classes="tool" Click="OnDetailBackClick"
-                Margin="10,10,0,0" HorizontalAlignment="Left"
-                ToolTip.Tip="返回列表">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Classes="icon" Text="&#xF060;" />
-            <TextBlock Text="返回" FontSize="13" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TodoTextSecondary}" />
-          </StackPanel>
-        </Button>
-        <views:TodoDetailView Grid.Row="1" />
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="8,8,16,0">
+          <Button Grid.Column="0" Classes="tool" Click="OnDetailBackClick"
+                  ToolTip.Tip="返回列表">
+            <TextBlock Classes="icon" Text="&#xF060;" FontSize="15" />
+          </Button>
+          <TextBlock Grid.Column="1" Text="任务详情" FontSize="19" FontWeight="SemiBold"
+                     VerticalAlignment="Center" Foreground="{DynamicResource TodoTextPrimary}" />
+        </Grid>
+        <views:TodoDetailView Grid.Row="1" CompactMode="True" />
       </Grid>
     </Border>
 
-    <!-- 设置页占内容区，底部导航保持可见；左上角仍可返回列表。 -->
+    <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。 -->
     <Border Grid.Row="0"
+            Classes="m3-page-bg"
             Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding SettingsOpen}">
-      <Grid RowDefinitions="Auto,*">
-        <Button Grid.Row="0" Classes="tool" Click="OnSettingsBackClick"
-                Margin="10,10,0,0" HorizontalAlignment="Left"
-                ToolTip.Tip="返回列表">
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <TextBlock Classes="icon" Text="&#xF060;" />
-            <TextBlock Text="返回" FontSize="13" VerticalAlignment="Center"
-                       Foreground="{DynamicResource TodoTextSecondary}" />
-          </StackPanel>
-        </Button>
-        <views:SettingsView Grid.Row="1" CompactMode="True" />
-      </Grid>
+      <views:SettingsView CompactMode="True" />
     </Border>
 
     <!-- 应用内答题页（移动版考试 H5，WebView 全局 cookie 自带登录态），左上角返回 -->

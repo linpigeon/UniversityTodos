@@ -158,11 +158,24 @@ public partial class MobileShellView : UserControl
         if (vm.ExamWebUrl is not null) { vm.CloseExamWeb(); e.Handled = true; return; }
         if (vm.JwImportOpen) { vm.CloseJwImport(); e.Handled = true; return; }
         if (vm.ExamInfoOpen) { vm.CloseExamInfo(); e.Handled = true; return; }
-        if (vm.SettingsOpen) { vm.SettingsOpen = false; e.Handled = true; return; }
+        if (vm.SettingsOpen)
+        {
+            if (vm.SettingsMobileInSubpage) vm.CloseSettingsSubpage();
+            else vm.SettingsOpen = false;
+            e.Handled = true;
+            return;
+        }
         if (vm.SelectedItem is not null) { vm.SelectedItem = null; e.Handled = true; return; }
-        if (vm.TimetableOpen) { vm.CloseTimetable(); e.Handled = true; return; }
+        if (vm.TimetableOpen)
+        {
+            if (vm.Timetable.HasSelection) vm.Timetable.SelectedBlock = null;
+            else vm.CloseTimetable();
+            e.Handled = true;
+            return;
+        }
         if (vm.ElectricityOpen) { vm.CloseElectricityCommand.Execute(null); e.Handled = true; return; }
-        if (vm.DrawerOpen) { vm.DrawerOpen = false; e.Handled = true; }
+        if (vm.DrawerOpen) { vm.DrawerOpen = false; e.Handled = true; return; }
+        if (MobileTodoList.CollapseMobileSearchIfOpen()) { e.Handled = true; }
     }
 
     private void UpdateTimetablePage()
@@ -186,7 +199,7 @@ public partial class MobileShellView : UserControl
             return;
         }
 
-        _electricityView ??= new ElectricityView();
+        _electricityView ??= new ElectricityView { CompactMode = true };
         if (!ReferenceEquals(ElectricityContentHost.Content, _electricityView))
             ElectricityContentHost.Content = _electricityView;
     }

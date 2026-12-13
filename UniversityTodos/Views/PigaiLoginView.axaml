@@ -11,13 +11,21 @@
 
   <!-- 批改网登录页：WebView 加载批改网首页（账号密码表单就在首页上），登录成功自动捕获会话并关闭。 -->
   <Grid RowDefinitions="Auto,*">
-    <StackPanel Grid.Row="0" Margin="36,22,36,0">
-      <TextBlock Text="登录批改网" FontSize="20" FontWeight="SemiBold"
-                 Foreground="{DynamicResource TodoTextPrimary}" />
-      <TextBlock Text="句酷批改网 · 在下方输入账号密码，登录成功后自动返回"
-                 FontSize="12" Margin="0,3,0,0"
-                 Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-    </StackPanel>
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="20,12,20,4">
+      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+        <TextBlock Text="登录批改网" FontSize="20" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TodoTextPrimary}" />
+        <TextBlock Name="LoginStatusLabel"
+                   Text="登录成功后自动返回；若已进入作文页可点右侧按钮立即完成"
+                   FontSize="12"
+                   Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+      </StackPanel>
+      <Button Grid.Column="1" Name="ManualVerifyButton"
+              Classes="outline m3-tonal-btn" Content="我已登录"
+              Padding="14,7" FontSize="12.5" VerticalAlignment="Center"
+              Click="OnManualVerifyClick"
+              ToolTip.Tip="已在下方网页登录成功时，点击立刻读取会话并返回" />
+    </Grid>
 
     <Panel Grid.Row="1" Margin="16,10,16,16">
       <controls:NativeWebView Name="PigaiWebView" IsVisible="False" />

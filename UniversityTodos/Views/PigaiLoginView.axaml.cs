@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using UniversityTodos.Services;
 using UniversityTodos.ViewModels;
 
@@ -36,9 +38,15 @@ public partial class PigaiLoginView : UserControl
     private CancellationTokenSource? _silentCts;
     private readonly PageReadyGate _pageGate = new();
 
+    private MainViewModel? _hookedVm;
+
     public PigaiLoginView()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) =>
+        {
+            if (this.IsAttachedToVisualTree()) HookVm(Vm);
+        };
 
         PigaiWebView.AdapterCreated += (_, _) =>
         {
@@ -60,6 +68,8 @@ public partial class PigaiLoginView : UserControl
         {
             _pageGate.MarkReady();
             PigaiLoginService.Log($"NavigationCompleted success={e.IsSuccess} src={PigaiWebView.Source}");
+            if (Vm is { PigaiLoginOpen: true })
+                StartWaiting();
             await TryAutoLoginAsync();
         };
     }
@@ -68,6 +78,7 @@ public partial class PigaiLoginView : UserControl
     {
         if (!_pageGate.HasCompletedNavigation) return;
         if (Vm?.PigaiPreferWeChat == true
+            || Vm?.PigaiAutoSubmitCredentials != true
             || _credentialSubmitted || Vm?.PigaiCredential.HasCredential != true) return;
         _credentialSubmitted = true;
         if (Vm is { } vm)
@@ -116,17 +127,38 @@ public partial class PigaiLoginView : UserControl
         // 注意不要复用雨课堂/学习通的 accessor——三个登录页各有自己的 WebView。
         MainViewModel.PigaiWebViewAccessor = () => PigaiWebView;
 
-        if (Vm is { } vm) vm.PropertyChanged += OnVmPropertyChanged;
-
-        NavigateIfNeeded();
+        HookVm(Vm);
+        if (Vm is not { PigaiLoginOpen: true })
+            NavigateIfNeeded();
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
-        if (Vm is { } vm) vm.PropertyChanged -= OnVmPropertyChanged;
+        UnhookVm();
         StopSilentFallback();
         StopWaiting();
+    }
+
+    private void HookVm(MainViewModel? vm)
+    {
+        if (ReferenceEquals(_hookedVm, vm)) return;
+        UnhookVm();
+        _hookedVm = vm;
+        if (vm is null) return;
+
+        vm.PropertyChanged += OnVmPropertyChanged;
+        // Android 端 MobileShellView 在 LoginPageOpen 已变成 "pigai" 之后才动态创建本视图，
+        // OnVmPropertyChanged 不会为本次打开触发；因此挂树或 DataContext 到达时必须立刻启动轮询。
+        if (vm.PigaiLoginOpen)
+            BeginLoginFlow();
+    }
+
+    private void UnhookVm()
+    {
+        if (_hookedVm is not null)
+            _hookedVm.PropertyChanged -= OnVmPropertyChanged;
+        _hookedVm = null;
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -149,6 +181,11 @@ public partial class PigaiLoginView : UserControl
             return;
         }
 
+        BeginLoginFlow();
+    }
+
+    private void BeginLoginFlow()
+    {
         _navigated = false;
         _credentialSubmitted = false;
         WebViewPlaceholder.IsVisible = !_webViewReady;
@@ -209,7 +246,11 @@ public partial class PigaiLoginView : UserControl
             // 与雨课堂同款：循环内部 Task.Delay + ConfigureAwait(true)，
             // 保证每次探测都回到 UI 线程；探测自身在服务里带 3s 超时。
             var session = await PigaiLoginService
-                .WaitForLoginAsync(PigaiWebView, pageGate: _pageGate, ct: ct)
+                .WaitForLoginAsync(
+                    PigaiWebView,
+                    pageGate: _pageGate,
+                    onStatus: msg => LoginStatusLabel.Text = msg,
+                    ct: ct)
                 .ConfigureAwait(true);
 
             if (session is null)
@@ -229,11 +270,37 @@ public partial class PigaiLoginView : UserControl
         catch (Exception ex)
         {
             // 不能从 async void / fire-and-forget 路径逃逸异常：会终止进程。
+            LoginStatusLabel.Text = $"登录检测异常：{ex.Message}";
             PigaiLoginService.Log($"wait: 异常 {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
             _running = false;
+        }
+    }
+
+    private async void OnManualVerifyClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { PigaiLoginOpen: true } vm) return;
+        ManualVerifyButton.IsEnabled = false;
+        LoginStatusLabel.Text = "正在向批改网核验当前登录状态…";
+        try
+        {
+            var (session, message) = await PigaiLoginService.TryVerifyNowAsync(PigaiWebView).ConfigureAwait(true);
+            LoginStatusLabel.Text = message;
+            if (session is not null && vm.PigaiLoginOpen)
+            {
+                StopWaiting();
+                await vm.AdoptPigaiSessionAsync(session).ConfigureAwait(true);
+            }
+        }
+        catch (Exception ex)
+        {
+            LoginStatusLabel.Text = $"校验失败：{ex.Message}";
+        }
+        finally
+        {
+            ManualVerifyButton.IsEnabled = true;
         }
     }
 }

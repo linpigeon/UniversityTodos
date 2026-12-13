@@ -9,14 +9,36 @@ namespace UniversityTodos.Views;
 /// <summary>待办详情（宽屏右列与窄屏二级页共用）的交互。</summary>
 public partial class TodoDetailView : UserControl
 {
+    public static readonly Avalonia.StyledProperty<bool> CompactModeProperty =
+        Avalonia.AvaloniaProperty.Register<TodoDetailView, bool>(nameof(CompactMode));
+
+    public bool CompactMode
+    {
+        get => GetValue(CompactModeProperty);
+        set => SetValue(CompactModeProperty, value);
+    }
+
     public TodoDetailView()
     {
         InitializeComponent();
-        var isDesktop = !OperatingSystem.IsAndroid();
-        ExternalOpenButton.IsVisible = isDesktop;
-        ExternalCourseOpenButton.IsVisible = isDesktop;
-        CloseTodoDetailButton.IsVisible = isDesktop;
-        CloseCourseDetailButton.IsVisible = isDesktop;
+        ApplyCompactMode();
+    }
+
+    protected override void OnPropertyChanged(Avalonia.AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == CompactModeProperty) ApplyCompactMode();
+    }
+
+    private void ApplyCompactMode()
+    {
+        var showDesktopChrome = !OperatingSystem.IsAndroid() && !CompactMode;
+        CourseDetailDesktopHeader.IsVisible = showDesktopChrome;
+        TodoDetailDesktopHeader.IsVisible = showDesktopChrome;
+        ExternalOpenButton.IsVisible = showDesktopChrome;
+        ExternalCourseOpenButton.IsVisible = showDesktopChrome;
+        CloseTodoDetailButton.IsVisible = showDesktopChrome;
+        CloseCourseDetailButton.IsVisible = showDesktopChrome;
     }
 
     private void OnCloseDetailClick(object? sender, RoutedEventArgs e) => Vm?.CloseDetail();

@@ -44,7 +44,8 @@ public partial class ChaoxingLoginView : UserControl
     private async System.Threading.Tasks.Task TryAutoLoginAsync()
     {
         if (!_pageGate.HasCompletedNavigation) return;
-        if (_credentialSubmitted || Vm?.ChaoxingCredential.HasCredential != true) return;
+        if (Vm?.ChaoxingAutoSubmitCredentials != true
+            || _credentialSubmitted || Vm?.ChaoxingCredential.HasCredential != true) return;
         _credentialSubmitted = true;
         if (Vm is { } vm)
         {
@@ -95,6 +96,7 @@ public partial class ChaoxingLoginView : UserControl
         if (Vm is { } vm)
         {
             vm.PropertyChanged += OnVmPropertyChanged;
+            if (vm.ChaoxingLoginOpen) StartSilentFallback();
         }
 
         NavigateIfNeeded();

@@ -105,6 +105,64 @@ public partial class SettingsView : UserControl
     private void ApplyCompactMode()
     {
         if (Vm is { } vm) vm.PeriodsEditor.CompactMode = CompactMode;
+        UpdateMobileSettingsMode();
+    }
+
+    private void UpdateMobileSettingsMode()
+    {
+        var mobile = CompactMode;
+        var atHub = mobile && (Vm?.SettingsMobileAtHub ?? true);
+
+        DesktopSettingsHeader.IsVisible = !mobile;
+        MobileSettingsHubScroller.IsVisible = atHub;
+        MobileSubpageHeader.IsVisible = mobile && !atHub;
+        SettingsContentGrid.IsVisible = !atHub;
+        SettingsContentGrid.Margin = mobile
+            ? new Thickness(16, 4, 16, 20)
+            : new Thickness(26, 8, 26, 22);
+
+        AppearanceTitleDesktop.IsVisible = !mobile;
+        AppearanceTitleMobile.IsVisible = mobile;
+        AppearanceSubtitleDesktop.IsVisible = !mobile;
+        AppearanceSubtitleMobile.IsVisible = mobile;
+        OpacityDescDesktop.IsVisible = !mobile;
+        OpacityDescMobile.IsVisible = mobile;
+        ThemeComboRow.IsVisible = !mobile;
+        ThemeSegmentedRow.IsVisible = mobile;
+        AutoSyncPresetBar.IsVisible = mobile;
+        ClassRemindPresetBar.IsVisible = mobile;
+    }
+
+    private void OnMobileSubpageBackClick(object? sender, RoutedEventArgs e) => Vm?.CloseSettingsSubpage();
+
+    private void OnHubOpenAccountTapped(object? sender, TappedEventArgs e) => Vm?.OpenSettingsSubpage(1);
+
+    private void OnHubOpenAppearanceTapped(object? sender, TappedEventArgs e) => Vm?.OpenSettingsSubpage(0);
+
+    private void OnHubOpenTimetableTapped(object? sender, TappedEventArgs e) => Vm?.OpenSettingsSubpage(2);
+
+    private void OnHubOpenSyncTapped(object? sender, TappedEventArgs e) => Vm?.OpenSettingsSubpage(0, "sync");
+
+    private void OnHubOpenUtilityTapped(object? sender, TappedEventArgs e) => Vm?.OpenSettingsSubpage(0, "utility");
+
+    private void OnHubOpenAboutTapped(object? sender, TappedEventArgs e) => Vm?.OpenSettingsSubpage(3);
+
+    private void OnSelectThemeSegmentClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { Tag: string raw } && int.TryParse(raw, out var idx))
+            vm.ThemeModeIndex = idx;
+    }
+
+    private void OnAutoSyncPresetClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { Tag: string raw } && int.TryParse(raw, out var minutes))
+            vm.AutoRefreshMinutes = minutes;
+    }
+
+    private void OnClassRemindPresetClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm && sender is Button { Tag: string raw } && int.TryParse(raw, out var minutes))
+            vm.ClassReminderMinutes = minutes;
     }
 
     /// <summary>打开课表管理（手工增删改课程 + CSV 导入）。</summary>
@@ -203,14 +261,32 @@ public partial class SettingsView : UserControl
         if (_attachedVm is not null)
         {
             _attachedVm.ScrollToUtilitySettingsRequested -= OnScrollToUtilitySettingsRequested;
+            _attachedVm.ScrollToSyncSettingsRequested -= OnScrollToSyncSettingsRequested;
+            _attachedVm.PropertyChanged -= OnAttachedVmPropertyChanged;
             _attachedVm = null;
         }
         if (Vm is { } vm)
         {
             vm.ConfirmUpdateRequested = ConfirmUpdateAsync;
             vm.ScrollToUtilitySettingsRequested += OnScrollToUtilitySettingsRequested;
+            vm.ScrollToSyncSettingsRequested += OnScrollToSyncSettingsRequested;
+            vm.PropertyChanged += OnAttachedVmPropertyChanged;
             _attachedVm = vm;
         }
+        UpdateMobileSettingsMode();
+    }
+
+    private void OnAttachedVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.SettingsMobileSubpage) or nameof(MainViewModel.SettingsOpen))
+            UpdateMobileSettingsMode();
+    }
+
+    private void OnScrollToSyncSettingsRequested()
+    {
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => SyncReminderCard?.BringIntoView(),
+            Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnScrollToUtilitySettingsRequested()
@@ -246,7 +322,7 @@ public partial class SettingsView : UserControl
 
     private void OnTabSwipePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!CompactMode || !e.Pointer.IsPrimary) return;
+        if (!CompactMode || Vm?.SettingsMobileAtHub == true || !e.Pointer.IsPrimary) return;
         if (e.Source is not Visual visual) return;
 
         // 输入框、按钮、开关、滑块等控件保留自己的手势，不触发页面切换。

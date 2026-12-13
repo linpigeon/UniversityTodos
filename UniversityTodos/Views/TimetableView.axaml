@@ -51,12 +51,12 @@
     课表页是整页覆盖，半透明背景会把壁纸/底下的列表透出来，正文对比度掉得很快
     （实测：壁纸亮部压在白底课块旁，周次与时间几乎读不出来）。
   -->
-  <Border Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="timetable-root" Background="{DynamicResource TodoDialogBackground}">
   <Grid RowDefinitions="Auto,Auto,*" ClipToBounds="True">
     <!-- 顶部：标题 + 周次切换 + 操作 -->
     <!-- 手机竖屏放不下这一整行（1440px 宽 @3x = 480dip），所以按钮区可横向滚动：
          宁可让用户滑一下，也不能让「导入课表」被挤出屏幕外点不到。 -->
-    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" Margin="24,18,24,0"
+    <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="24,16,24,0"
           IsVisible="{Binding !Timetable.CompactMode}">
       <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
         <StackPanel Orientation="Horizontal" Spacing="8">
@@ -71,65 +71,55 @@
                    Foreground="{DynamicResource TodoTextSecondary}" />
       </StackPanel>
 
-      <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto"
-                    VerticalScrollBarVisibility="Disabled"
-                    HorizontalAlignment="Right" VerticalAlignment="Center">
-        <StackPanel Orientation="Horizontal" Spacing="6">
-          <!--
-            返回键**放在最左**：这一段是横向滚动的，放最右时在手机上会被裁到屏幕外，
-            而它是离开课表页的唯一入口（Android 上这一页盖住了抽屉，进不去设置）。
-            宁可让「导入课表」需要滑一下，也不能让「返回」点不到。
-          -->
-          <Button Classes="tool" Click="OnCloseClick" ToolTip.Tip="返回待办">
-            <TextBlock Classes="icon" Text="&#xF00D;" />
-          </Button>
+      <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                 HorizontalAlignment="Right" VerticalAlignment="Center">
+        <Button Classes="tool" Click="OnCloseClick" ToolTip.Tip="返回待办">
+          <TextBlock Classes="icon" Text="&#xF00D;" />
+        </Button>
 
-          <Button Classes="tool" Click="OnPrevWeekClick" ToolTip.Tip="上一周">
-            <TextBlock Classes="icon" Text="&#xF053;" />
-          </Button>
-          <Button Classes="outline" Content="本周" Padding="10,5" FontSize="12"
-                  Click="OnCurrentWeekClick" ToolTip.Tip="跳到今天所在的周" />
-          <Button Classes="tool" Click="OnNextWeekClick" ToolTip.Tip="下一周">
-            <TextBlock Classes="icon" Text="&#xF054;" />
-          </Button>
+        <Button Classes="tool" Click="OnPrevWeekClick" ToolTip.Tip="上一周">
+          <TextBlock Classes="icon" Text="&#xF053;" />
+        </Button>
+        <Button Classes="outline" Content="本周" Padding="10,5" FontSize="12"
+                Click="OnCurrentWeekClick" ToolTip.Tip="跳到今天所在的周" />
+        <Button Classes="tool" Click="OnNextWeekClick" ToolTip.Tip="下一周">
+          <TextBlock Classes="icon" Text="&#xF054;" />
+        </Button>
 
-          <Border Width="1" Background="{DynamicResource TodoBorder}" Margin="4,6" />
+        <Border Width="1" Height="18" Background="{DynamicResource TodoBorder}"
+                VerticalAlignment="Center" Margin="2,0" />
 
-          <ToggleButton Classes="tt-toggle" IsChecked="{Binding Timetable.ShowOtherWeeks}"
-                        ToolTip.Tip="把整学期有、但本周不上的课也画出来（淡化显示并标注实际周次）">
-            <TextBlock Text="显示非本周" FontSize="12" />
-          </ToggleButton>
-          <ToggleButton Classes="tt-toggle" IsChecked="{Binding Timetable.ShowWeekend}"
-                        ToolTip.Tip="是否显示周六、周日">
-            <TextBlock Text="周末" FontSize="12" />
-          </ToggleButton>
+        <ToggleButton Classes="tt-toggle" IsChecked="{Binding Timetable.ShowOtherWeeks}"
+                      ToolTip.Tip="把整学期有、但本周不上的课也画出来（淡化显示并标注实际周次）">
+          <TextBlock Text="显示非本周" FontSize="12" />
+        </ToggleButton>
+        <ToggleButton Classes="tt-toggle" IsChecked="{Binding Timetable.ShowWeekend}"
+                      ToolTip.Tip="是否显示周六、周日">
+          <TextBlock Text="周末" FontSize="12" />
+        </ToggleButton>
 
-          <Button Classes="outline" Content="考试信息" Padding="10,5" FontSize="12"
-                  Click="OnExamsClick" ToolTip.Tip="查看教务系统考试安排" />
-          <Button Classes="primary" Content="导入课表" Padding="10,5" FontSize="12"
-                  Click="OnImportClick" ToolTip.Tip="打开教务系统，登录后在课表页点悬浮球抓取" />
-        </StackPanel>
-      </ScrollViewer>
+        <Button Classes="outline" Content="考试信息" Padding="10,5" FontSize="12"
+                Click="OnExamsClick" ToolTip.Tip="查看教务系统考试安排" />
+        <Button Classes="primary" Content="导入课表" Padding="10,5" FontSize="12"
+                Click="OnImportClick" ToolTip.Tip="打开教务系统，登录后在课表页点悬浮球抓取" />
+      </WrapPanel>
     </Grid>
 
-    <!-- 移动紧凑头部（仅 CompactMode=true）：标题行 + 单行周次/开关控制。 -->
+    <!-- 移动紧凑头部（仅 CompactMode=true）：标题行（课表为底部一级 Tab，不叠冗余返回键） + 单行周次/开关控制。 -->
     <Grid Grid.Row="0" Classes="compact-header" RowDefinitions="Auto,Auto"
           IsVisible="{Binding Timetable.CompactMode}">
-      <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto,Auto">
-        <Button Grid.Column="0" Classes="tool" Click="OnCloseClick" ToolTip.Tip="返回待办">
-          <TextBlock Classes="icon" Text="&#xF060;" />
-        </Button>
-        <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
-          <TextBlock Text="课表" FontSize="22" FontWeight="SemiBold"
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto">
+        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center" Margin="6,2,0,0">
+          <TextBlock Text="课表" FontSize="24" FontWeight="SemiBold"
                      Foreground="{DynamicResource TodoTextPrimary}" />
           <TextBlock Text="{Binding Timetable.WeekNumber, StringFormat='第 {0} 周'}"
-                     FontSize="11" TextTrimming="CharacterEllipsis"
+                     FontSize="11.5" TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextSecondary}" />
         </StackPanel>
-        <Button Grid.Column="2" Classes="tool" Click="OnExamsClick" ToolTip.Tip="考试信息">
+        <Button Grid.Column="1" Classes="tool" Click="OnExamsClick" ToolTip.Tip="考试信息">
           <TextBlock Classes="icon" Text="&#xF073;" />
         </Button>
-        <Button Grid.Column="3" Classes="tool" Click="OnImportClick" ToolTip.Tip="导入课表">
+        <Button Grid.Column="2" Classes="tool" Click="OnImportClick" ToolTip.Tip="导入课表">
           <TextBlock Classes="icon" Text="&#xF019;" />
         </Button>
       </Grid>
@@ -249,7 +239,7 @@
         <ScrollViewer Grid.Column="0" Name="PeriodScroll" Classes="period-scroll"
                       VerticalScrollBarVisibility="Hidden"
                       HorizontalScrollBarVisibility="Disabled"
-                      VerticalAlignment="Top"
+                      VerticalAlignment="Stretch"
                       Width="{Binding Timetable.VisiblePeriodColumnWidth}">
           <ItemsControl Name="PeriodItems" ItemsSource="{Binding Timetable.Periods}"
                         Height="{Binding Timetable.GridHeight}"
@@ -294,7 +284,7 @@
 
         <!-- 课块画布 -->
         <ScrollViewer Grid.Column="1" Name="GridScroll"
-                      VerticalAlignment="Top"
+                      VerticalAlignment="Stretch"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
           <ItemsControl Name="BlockItems" ItemsSource="{Binding Timetable.Blocks}"
                         Width="{Binding Timetable.DaysWidth}"
@@ -368,7 +358,9 @@
       （实测每帧十条）。改成 ContentControl 后详情只在有选中时才实例化，
       模板里的 DataContext 就是那个课块，绑定天然不会落空。
     -->
+    <!-- 桌面端课程详情：保留右下角浮动卡片；移动端改由下方 M3 Modal Bottom Sheet 承载 -->
     <ContentControl Grid.Row="2" Content="{Binding Timetable.SelectedBlock}"
+                    IsVisible="{Binding !Timetable.CompactMode}"
                     HorizontalAlignment="Right" VerticalAlignment="Bottom"
                     Margin="0,0,34,26" IsTabStop="False">
       <ContentControl.ContentTemplate>
@@ -429,6 +421,78 @@
               </Border>
             </StackPanel>
           </Border>
+        </DataTemplate>
+      </ContentControl.ContentTemplate>
+    </ContentControl>
+
+    <!-- 移动端课程详情：M3 Modal Bottom Sheet（半透明遮罩 + 底部圆角拖条弹窗，点遮罩或返回键收起） -->
+    <ContentControl Grid.RowSpan="3" Content="{Binding Timetable.SelectedBlock}"
+                    IsVisible="{Binding Timetable.CompactMode}"
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                    IsTabStop="False">
+      <ContentControl.ContentTemplate>
+        <DataTemplate x:DataType="vm:TimetableBlockViewModel">
+          <Grid>
+            <Border Background="#55000000" PointerPressed="OnDetailScrimPressed" />
+            <Border Classes="tt-detail tt-bottom-sheet"
+                    VerticalAlignment="Bottom" HorizontalAlignment="Stretch">
+              <StackPanel Spacing="12">
+                <!-- M3 Bottom Sheet 顶部拖拽指示条 -->
+                <Border Width="36" Height="4" CornerRadius="2"
+                        Background="{DynamicResource TodoBorder}"
+                        HorizontalAlignment="Center" Margin="0,0,0,2" />
+
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0" Text="{Binding Name}"
+                             FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <Button Grid.Column="1" Classes="tool" Click="OnCloseDetailClick" ToolTip.Tip="关闭">
+                    <TextBlock Classes="icon" Text="&#xF00D;" FontSize="13" />
+                  </Button>
+                </Grid>
+
+                <Border Background="{Binding Fill}" BorderBrush="{Binding Line}"
+                        BorderThickness="0" CornerRadius="14" Padding="12,10">
+                  <TextBlock Text="{Binding DetailTimeText}" FontSize="13" FontWeight="Medium"
+                             TextWrapping="Wrap" Foreground="{Binding TextColor}" />
+                </Border>
+
+                <StackPanel Spacing="8" Margin="2,0">
+                  <Grid ColumnDefinitions="20,*" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Classes="icon" Text="&#xF017;" FontSize="13"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoAccent}" />
+                    <TextBlock Grid.Column="1" FontSize="13.5" Foreground="{DynamicResource TodoTextPrimary}"
+                               Text="{Binding PeriodText}" VerticalAlignment="Center" />
+                  </Grid>
+                  <Grid ColumnDefinitions="20,*" ColumnSpacing="8" IsVisible="{Binding HasDetail}">
+                    <TextBlock Grid.Column="0" Classes="icon" Text="&#xF3C5;" FontSize="13"
+                               HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,2,0,0"
+                               Foreground="{DynamicResource TodoAccent}" />
+                    <TextBlock Grid.Column="1" FontSize="13.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextPrimary}"
+                               Text="{Binding DetailText}" />
+                  </Grid>
+                  <Grid ColumnDefinitions="20,*" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Classes="icon" Text="&#xF073;" FontSize="13"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoAccent}" />
+                    <TextBlock Grid.Column="1" FontSize="13.5" Foreground="{DynamicResource TodoTextPrimary}"
+                               Text="{Binding WeekText}" VerticalAlignment="Center" />
+                  </Grid>
+                </StackPanel>
+
+                <Border IsVisible="{Binding IsOtherWeek}"
+                        Background="{DynamicResource TodoWarningBackground}"
+                        CornerRadius="12" Padding="12,9">
+                  <TextBlock FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextPrimary}"
+                             Text="本周不上这门课，它只在上面标注的周次上课。" />
+                </Border>
+              </StackPanel>
+            </Border>
+          </Grid>
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>

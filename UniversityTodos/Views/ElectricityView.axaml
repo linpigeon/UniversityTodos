@@ -4,7 +4,7 @@
              xmlns:models="using:UniversityTodos.Models"
              x:Class="UniversityTodos.Views.ElectricityView"
              x:DataType="vm:MainViewModel">
-  <Border Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="electricity-root" Background="{DynamicResource TodoDialogBackground}">
     <Grid RowDefinitions="Auto,*">
 
       <!-- 顶部标题栏：窄屏自动换行到第二行，避免按钮与标题挤压 -->
@@ -31,7 +31,7 @@
           <Button Classes="primary" Content="立即刷新" Padding="12,6" FontSize="12"
                   Command="{Binding RefreshElectricityCommand}"
                   IsEnabled="{Binding !Electricity.IsLoading}" />
-          <Button Classes="outline" Content="返回" Padding="11,6" FontSize="12"
+          <Button x:Name="CloseElectricityButton" Classes="outline" Content="返回" Padding="11,6" FontSize="12"
                   Command="{Binding CloseElectricityCommand}" />
         </StackPanel>
       </Grid>
@@ -477,7 +477,7 @@
                 </Border>
               </Grid>
 
-              <TextBlock Text="— 表示暂无可计算数据；电费从两次查询形成读数差值后开始统计，悬停柱条可查看明细。"
+              <TextBlock Text="— 表示暂无可计算数据；电费从两次查询形成读数差值后开始统计，柱条上方显示具体数值。"
                          FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}" />
             </StackPanel>

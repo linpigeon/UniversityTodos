@@ -43,8 +43,42 @@ public partial class SidebarView : UserControl
 
     private void OnOpenYktHomeTapped(object? sender, TappedEventArgs e)
     {
+        if (e.Source is Avalonia.Visual v && v.FindAncestorOfType<Button>() is not null)
+            return;
         if (Vm is not { } vm) return;
         vm.OpenYuketangHome();
+        vm.DrawerOpen = false;
+    }
+
+    private void OnToggleQuickLinksClick(object? sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        Vm?.ToggleQuickLinks();
+    }
+
+    private void OnOpenYktHomeMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        vm.OpenYuketangHome();
+        vm.DrawerOpen = false;
+    }
+
+    private void OnOpenChaoxingHomeTapped(object? sender, TappedEventArgs e) => OpenQuickLink(vm => vm.OpenChaoxingHome());
+    private void OnOpenChaoxingHomeMenuClick(object? sender, RoutedEventArgs e) => OpenQuickLink(vm => vm.OpenChaoxingHome());
+
+    private void OnOpenPigaiHomeTapped(object? sender, TappedEventArgs e) => OpenQuickLink(vm => vm.OpenPigaiHome());
+    private void OnOpenPigaiHomeMenuClick(object? sender, RoutedEventArgs e) => OpenQuickLink(vm => vm.OpenPigaiHome());
+
+    private void OnOpenJwPortalTapped(object? sender, TappedEventArgs e) => OpenQuickLink(vm => vm.OpenJwPortal());
+    private void OnOpenJwPortalMenuClick(object? sender, RoutedEventArgs e) => OpenQuickLink(vm => vm.OpenJwPortal());
+
+    private void OnOpenSchoolOaTapped(object? sender, TappedEventArgs e) => OpenQuickLink(vm => vm.OpenSchoolOa());
+    private void OnOpenSchoolOaMenuClick(object? sender, RoutedEventArgs e) => OpenQuickLink(vm => vm.OpenSchoolOa());
+
+    private void OpenQuickLink(Action<MainViewModel> open)
+    {
+        if (Vm is not { } vm) return;
+        open(vm);
         vm.DrawerOpen = false;
     }
 

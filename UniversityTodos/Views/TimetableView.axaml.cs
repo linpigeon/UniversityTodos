@@ -40,10 +40,19 @@ public partial class TimetableView : UserControl
             SyncGridHorizontal();
         };
 
-        // 课块是绝对定位的，画布宽度必须先知道 → 宽度变化时告诉 ViewModel 重算。
-        // GridWidth 是**总宽**（含节次刻度列）：这里把 viewport 加回当前有效刻度列宽，
-        // ViewModel 再只扣一次，避免以前 viewport 被重复扣掉 68/38。
-        GridScroll.SizeChanged += (_, _) => SetGridWidthFromViewport();
+        // 课块是绝对定位的，画布宽高必须随窗口缩放/最大化/侧栏折展同步重算。
+        // 不能只读 Viewport（SizeChanged 当下 Viewport 往往滞后一帧），需同时监听
+        // SizeChanged、ViewportProperty 与 LayoutUpdated（带 0.5px 防抖），确保宽高实时铺满窗口。
+        GridScroll.SizeChanged += (_, _) => SyncGridDimensions();
+        TimetableGrid.SizeChanged += (_, _) => SyncGridDimensions();
+        SizeChanged += (_, _) => SyncGridDimensions();
+        GridScroll.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == ScrollViewer.ViewportProperty) SyncGridDimensions();
+        };
+        AttachedToVisualTree += (_, _) =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                SyncGridDimensions, Avalonia.Threading.DispatcherPriority.Loaded);
 
         // DataContext 可能晚于 CompactMode 到达：两者任一变化都要把紧凑模式同步给 VM。
         DataContextChanged += (_, _) => ApplyCompactMode();
@@ -53,6 +62,7 @@ public partial class TimetableView : UserControl
         // 并加一条设备日志：这类几何在真机上出错时，只有实测量能定位。
         LayoutUpdated += (_, _) =>
         {
+            SyncGridDimensions();
             ApplyEmptyStateBounds();
             if (Vm?.Timetable.HasSelection == true) ApplyDetailCardWidth();
             else _detailCard = null;
@@ -94,13 +104,14 @@ public partial class TimetableView : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property == CompactModeProperty) ApplyCompactMode();
+        else if (change.Property == IsVisibleProperty && IsVisible) SyncGridDimensions();
     }
 
     private void ApplyCompactMode()
     {
         if (Vm is not { } vm) return;
         vm.Timetable.CompactMode = CompactMode;
-        SetGridWidthFromViewport();
+        SyncGridDimensions();
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
@@ -157,8 +168,9 @@ public partial class TimetableView : UserControl
     /// </summary>
     private void ApplyDetailCardWidth()
     {
+        if (CompactMode) return;
         _detailCard ??= this.GetVisualDescendants().OfType<Border>()
-            .FirstOrDefault(b => b.Classes.Contains("tt-detail"));
+            .FirstOrDefault(b => b.Classes.Contains("tt-detail") && !b.Classes.Contains("tt-bottom-sheet"));
         if (_detailCard is null) return;
 
         var width = Math.Clamp(GridScroll.Bounds.Width - 34, 200, 296);
@@ -196,23 +208,34 @@ public partial class TimetableView : UserControl
     private bool _syncing;
 
     /// <summary>
-    /// GridWidth 的语义是**总宽**：课块可视区 + 当前有效节次列宽。
-    /// ViewModel 只扣一次 VisiblePeriodColumnWidth，避免重复扣减。
+    /// 同步课表网格可用宽与高到 ViewModel：
+    /// <list type="bullet">
+    ///   <item>GridWidth = 课块可视宽 + 当前有效节次列宽（ViewModel 只扣一次）；</item>
+    ///   <item>GridViewportHeight = 课块可视区高度（驱动单节行高随窗口缩放平滑拉伸或紧凑排布）。</item>
+    /// </list>
+    /// 优先采用非滞后的实测尺寸：若滚动条占用了 ≤ 20dp，则采用 Viewport；否则直接用 Bounds，
+    /// 避免窗口拖拽缩放、最大化还原或侧边栏展开/收起时课表停留在旧宽度。
     /// </summary>
-    private void SetGridWidthFromViewport()
+    private void SyncGridDimensions()
     {
-        if (Vm is not { } vm) return;
-        var viewport = GridScroll.Viewport.Width;
-        if (viewport <= 0) return;
+        if (Vm is not { } vm || !IsVisible) return;
 
-        SetGridWidth(viewport + vm.Timetable.VisiblePeriodColumnWidth);
-    }
+        var boundsW = GridScroll.Bounds.Width;
+        var vpW = GridScroll.Viewport.Width;
+        var availW = boundsW > 0
+            ? (vpW > 0 && vpW <= boundsW && boundsW - vpW <= 20 ? vpW : boundsW)
+            : vpW;
 
-    private void SetGridWidth(double width)
-    {
-        if (Vm is not { } vm || width <= 0) return;
-        if (Math.Abs(vm.Timetable.GridWidth - width) < 0.5) return;
-        vm.Timetable.GridWidth = width;
+        var boundsH = GridScroll.Bounds.Height;
+        var vpH = GridScroll.Viewport.Height;
+        var availH = boundsH > 0
+            ? (vpH > 0 && vpH <= boundsH && boundsH - vpH <= 20 ? vpH : boundsH)
+            : vpH;
+
+        if (availW <= 0 && availH <= 0) return;
+
+        var totalWidth = availW > 0 ? availW + vm.Timetable.VisiblePeriodColumnWidth : 0;
+        vm.Timetable.UpdateViewportSize(totalWidth, availH);
     }
 
     private void SyncVertical(ScrollViewer source, ScrollViewer target)
@@ -301,6 +324,12 @@ public partial class TimetableView : UserControl
     private void OnCloseDetailClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is { } vm) vm.Timetable.SelectedBlock = null;
+    }
+
+    private void OnDetailScrimPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (Vm is { } vm) vm.Timetable.SelectedBlock = null;
+        e.Handled = true;
     }
 
     private void OnWeekSwipePressed(object? sender, PointerPressedEventArgs e)

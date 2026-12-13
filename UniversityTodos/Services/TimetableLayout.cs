@@ -44,18 +44,31 @@ public static class TimetableLayout
     /// <summary>分栏后单栏的最小可读宽度；低于它就让整张网格横向滚动。</summary>
     public const double MinColumnWidth = 78;
 
-    /// <summary>
-    /// 相邻两节之间的**行距**（行顶到行顶）。
-    /// <para>
-    /// 必须含行间距，否则「第 1 节行高 56 + 行间距 4」的下一节会从 56 开始，
-    /// 与上一节的底部（56）重合——课块之间无缝，视觉上黏成一片；
-    /// 而跨 2 节的课块高 116 又比两节的行距 120 矮，接缝处露出 4px 的空洞。
-    /// </para>
-    /// </summary>
+    /// <summary>相邻两节之间的行距（默认基准行高 + 行间距）。</summary>
     public static double RowPitch => PeriodRowHeight + RowGap;
 
+    /// <summary>指定行高下的行距（行顶到行顶）。</summary>
+    public static double RowPitchFor(double rowHeight) => rowHeight + RowGap;
+
+    /// <summary>
+    /// 按当前视口可用高度自适应计算单节行高：
+    /// 窗口拉高/最大化时行高平滑拉伸铺满可见区，窗口压矮时在可读下限内紧凑排布；
+    /// 视口高度未传入（≤ 0，如离线测试）时回退到默认 <see cref="PeriodRowHeight"/>。
+    /// </summary>
+    public static double ComputeAdaptiveRowHeight(
+        double viewportHeight,
+        int rowCount,
+        double minRowHeight = PeriodRowHeight,
+        double maxRowHeight = 96)
+    {
+        if (viewportHeight <= 0 || rowCount <= 0) return PeriodRowHeight;
+        var raw = (viewportHeight - (rowCount - 1) * RowGap) / rowCount;
+        return Math.Clamp(raw, minRowHeight, maxRowHeight);
+    }
+
     /// <summary>第 <paramref name="period"/> 节（1 基）行顶部的 Y 坐标。</summary>
-    public static double RowTop(int period) => (period - 1) * RowPitch;
+    public static double RowTop(int period, double rowHeight = PeriodRowHeight) =>
+        (period - 1) * RowPitchFor(rowHeight);
 
     /// <summary>
     /// 跨 <paramref name="periodCount"/> 个节次的行高。
@@ -64,15 +77,15 @@ public static class TimetableLayout
     /// （<c>RowTop(n+1)</c>），否则与下面那节的课之间会露出空缝。
     /// </para>
     /// </summary>
-    public static double RowSpanHeight(int periodCount)
+    public static double RowSpanHeight(int periodCount, double rowHeight = PeriodRowHeight)
     {
         var count = Math.Max(1, periodCount);
-        return count * PeriodRowHeight + (count - 1) * RowGap;
+        return count * rowHeight + (count - 1) * RowGap;
     }
 
     /// <summary>整张网格（节次行部分）的总高度。</summary>
-    public static double GridHeight(int periodCount) =>
-        periodCount <= 0 ? 0 : RowTop(periodCount) + PeriodRowHeight;
+    public static double GridHeight(int periodCount, double rowHeight = PeriodRowHeight) =>
+        periodCount <= 0 ? 0 : RowTop(periodCount, rowHeight) + rowHeight;
 
     /// <summary>把天数换算成「一行铺满」所需的宽度。</summary>
     public static double WidthForDays(int dayCount) =>
@@ -174,7 +187,8 @@ public static class TimetableLayout
     /// <param name="dayCount">显示几天（5 = 只显示工作日，7 = 含周末）。</param>
     public static BlockRect Measure(
         int weekday, int startPeriod, int endPeriod, double gridWidth,
-        int column = 0, int columnCount = 1, int dayCount = 7)
+        int column = 0, int columnCount = 1, int dayCount = 7,
+        double rowHeight = PeriodRowHeight)
     {
         var days = Math.Clamp(dayCount, 1, 7);
         var day = Math.Clamp(weekday, 1, days);
@@ -187,9 +201,9 @@ public static class TimetableLayout
 
         return new BlockRect(
             X: (day - 1) * (dayWidth + ColumnGap) + index * (slotWidth + ColumnGap),
-            Y: RowTop(from),
+            Y: RowTop(from, rowHeight),
             Width: slotWidth,
-            Height: RowSpanHeight(to - from + 1));
+            Height: RowSpanHeight(to - from + 1, rowHeight));
     }
 
     /// <summary>

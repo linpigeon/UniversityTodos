@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -67,12 +68,28 @@ public static class PigaiLoginService
     /// </summary>
     public const string LoginProbeScript =
         "(()=>{" +
-        "if(window.__hrPigaiLogin===undefined){window.__hrPigaiLogin='';" +
-        "fetch('/index.php?c=write&a=waitComplete&bf=4',{credentials:'include'})" +
-        ".then(r=>r.text())" +
-        ".then(t=>{window.__hrPigaiLogin=(t.indexOf('请先登录')>=0)?'out':'in';})" +
-        ".catch(()=>{window.__hrPigaiLogin='';});}" +
-        "return window.__hrPigaiLogin;})()";
+        "try{" +
+        "var h=(location.hostname||'').toLowerCase();" +
+        "if(h!=='pigai.org'&&!h.endsWith('.pigai.org'))return 'out';" +
+        "var bodyText=(document.body&&document.body.innerText)||'';" +
+        "if(bodyText.indexOf('请先登录')<0&&bodyText.indexOf('使用此功能')<0&&" +
+        "(bodyText.indexOf('我的题库')>=0||bodyText.indexOf('查找作文')>=0||bodyText.indexOf('作文ID')>=0))" +
+        "return 'in';" +
+        "var prev=window.__hrPigaiLogin||'';" +
+        "if(!window.__hrPigaiPending){" +
+        "window.__hrPigaiPending=true;" +
+        "fetch('/index.php?c=write&a=waitComplete&bf=4',{credentials:'include',cache:'no-store'})" +
+        ".then(r=>r.ok?r.text():'请先登录')" +
+        ".then(t=>{" +
+        "var ok=!!t&&t.indexOf('请先登录')<0&&t.indexOf('redirect_msg')<0;" +
+        "window.__hrPigaiLogin=ok?'in':'out';" +
+        "})" +
+        ".catch(()=>{window.__hrPigaiLogin='';})" +
+        ".finally(()=>{window.__hrPigaiPending=false;});" +
+        "}" +
+        "return prev;" +
+        "}catch(e){return '';}" +
+        "})()";
 
     /// <summary>单次 InvokeScript 的超时；页面跳转或 WebView 未就绪时它可能长时间不返回。</summary>
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(3);
@@ -89,7 +106,7 @@ public static class PigaiLoginService
     public static async Task<string?> TryProbeAsync(
         NativeWebView webView, CancellationToken ct = default, PageReadyGate? pageGate = null)
     {
-        if (pageGate is { HasCompletedNavigation: false }) return null;
+        if (pageGate is { IsReady: false }) return null;
         var script = InvokeScriptAsync(webView);
         var delay = Task.Delay(ProbeTimeout, ct);
 
@@ -143,9 +160,10 @@ public static class PigaiLoginService
         TimeSpan? pollInterval = null,
         TimeSpan? timeout = null,
         PageReadyGate? pageGate = null,
+        Action<string>? onStatus = null,
         CancellationToken ct = default)
     {
-        var interval = pollInterval ?? TimeSpan.FromSeconds(2);
+        var interval = pollInterval ?? TimeSpan.FromMilliseconds(1500);
         var limit = timeout ?? TimeSpan.FromMinutes(10);
         var deadline = DateTimeOffset.Now + limit;
 
@@ -154,34 +172,104 @@ public static class PigaiLoginService
             ct.ThrowIfCancellationRequested();
             // 回到 UI 线程再碰 WebView。
             await Task.Delay(interval, ct).ConfigureAwait(true);
-            if (pageGate is { HasCompletedNavigation: false }) continue;
 
-            var status = await TryProbeAsync(webView, ct, pageGate).ConfigureAwait(true);
-            Log($"probe: {(status ?? "(null)")}");
-            if (status is null)
+            // 路径 ①：页面内 DOM / 同源 JS 探测（用 IsReady 而非 HasCompletedNavigation，防止重定向卡死闸门）。
+            if (pageGate is not { IsReady: false })
             {
-                // 页面正在跳转、适配器尚未就绪，或这次探测超时——等下一轮。
-                continue;
+                var status = await TryProbeAsync(webView, ct, pageGate).ConfigureAwait(true);
+                Log($"probe: {(status ?? "(null)")}");
+                if (status == "in")
+                {
+                    onStatus?.Invoke("已检测到登录成功，正在保存会话…");
+                    var cookieHeader = await ReadCookieHeaderAsync(webView).ConfigureAwait(true);
+                    var session = BuildSessionFromVerifiedLogin(cookieHeader, webView);
+                    if (session is not null) return session;
+                    onStatus?.Invoke("页面已登录，正在等待 Cookie 落盘…");
+                    Log("probe: 探测判定已登录，但没有读到任何 pigai cookie");
+                }
             }
 
-            if (status != "in") continue;
-
-            // 探测已确认登录**真的生效**（受限页面能正常访问），这才是权威依据。
-            // 这里不再用「cookie 里必须有某个名字」去否决它：
-            // 曾要求必须有 _JKU，而真机登录后 cookie 里未必有这个项，
-            // 结果是探测说已登录、代码却一路 continue —— 会话永远不落盘，
-            // 重启后显示未登录、待办里也没有作文，且完全静默。
-            // 现在只要求「读到了 pigai 域的 cookie」，具体哪些 cookie 由服务端决定。
-            var cookieHeader = await ReadCookieHeaderAsync(webView).ConfigureAwait(true);
-            var session = BuildSessionFromVerifiedLogin(cookieHeader, webView);
-            if (session is not null) return session;
-
-            // 连一个 cookie 都没读到：可能是探测的误判（例如页面还没真正带上会话），继续等。
-            Log("probe: 探测判定已登录，但没有读到任何 pigai cookie");
+            // 路径 ②（Android 兜底）：批改网登录后可能复用同一个 PHPSESSID，
+            // 因此不能因为 Cookie 字符串没变就跳过——每轮直接向 www.pigai.org 核验一次受限页。
+            if (CookieReaderOverride is not null)
+            {
+                var cookieHeader = await ReadCookieHeaderAsync(webView).ConfigureAwait(true);
+                if (!string.IsNullOrWhiteSpace(cookieHeader))
+                {
+                    if (await VerifyCookieWithServerAsync(cookieHeader, ct).ConfigureAwait(true))
+                    {
+                        onStatus?.Invoke("服务端校验通过，正在返回设置页…");
+                        var session = BuildSessionFromVerifiedLogin(cookieHeader, webView);
+                        if (session is not null) return session;
+                    }
+                }
+            }
         }
 
         Log($"probe: 等待登录超时（{(int)limit.TotalMinutes} 分钟）");
         return null;
+    }
+
+    /// <summary>供手动「我已登录」按钮调用：立刻读取当前 Cookie 并向批改网服务端核验。</summary>
+    public static async Task<(PigaiSessionFile? Session, string Message)> TryVerifyNowAsync(
+        NativeWebView webView, CancellationToken ct = default)
+    {
+        var cookieHeader = await ReadCookieHeaderAsync(webView).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(cookieHeader))
+            return (null, "尚未读到批改网 Cookie，请先完成登录");
+
+        if (await VerifyCookieWithServerAsync(cookieHeader, ct).ConfigureAwait(true))
+        {
+            var session = BuildSessionFromVerifiedLogin(cookieHeader, webView);
+            if (session is not null) return (session, "校验成功，正在返回…");
+        }
+
+        // 兜底：若页面 DOM 已明确处于登录后的作文列表页但服务端请求因网络波动失败，再测一次页面脚本。
+        var probe = await TryProbeAsync(webView, ct, pageGate: null).ConfigureAwait(true);
+        if (probe == "in")
+        {
+            var session = BuildSessionFromVerifiedLogin(cookieHeader, webView);
+            if (session is not null) return (session, "页面已确认登录，正在返回…");
+        }
+
+        return (null, $"批改网仍返回未登录（已读到 {DescribeCookies(cookieHeader)}）");
+    }
+
+    /// <summary>
+    /// 直接携捕获到的 Cookie 请求批改网受限作文页，确认服务端认可该会话。
+    /// 与 <see cref="PigaiApiClient.GetIncompleteEssaysAsync"/> 保持同一判定口径（不含「请先登录」且不含未登录跳转块）。
+    /// </summary>
+    private static async Task<bool> VerifyCookieWithServerAsync(string cookieHeader, CancellationToken ct)
+    {
+        try
+        {
+            using var handler = new HttpClientHandler
+            {
+                UseCookies = false,
+                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
+            using var req = new HttpRequestMessage(HttpMethod.Get, WaitCompleteUrl);
+            req.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
+            req.Headers.UserAgent.ParseAdd(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+            req.Headers.Referrer = new Uri(LoginUrl);
+
+            using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode) return false;
+            var html = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var ok = !string.IsNullOrWhiteSpace(html)
+                && !html.Contains("请先登录", StringComparison.Ordinal)
+                && !html.Contains("redirect_msg", StringComparison.Ordinal);
+            Log($"cookie-verify: ok={ok} len={html.Length}");
+            return ok;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log($"cookie-verify: 异常 {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>

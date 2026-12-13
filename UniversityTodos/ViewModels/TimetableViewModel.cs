@@ -17,6 +17,8 @@ namespace UniversityTodos.ViewModels;
 /// </summary>
 public sealed partial class TimetableBlockViewModel : ViewModelBase
 {
+    private readonly double _rowHeight;
+
     public TimetableBlockViewModel(
         ScheduleItem item,
         TimetableViewModels owner,
@@ -28,6 +30,7 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
     {
         Model = item;
         Rect = rect;
+        _rowHeight = owner.CurrentRowHeight;
         CompactMode = owner.CompactMode;
         Fill = CourseColor.For(item.Name, owner.IsDarkTheme).Fill;
         Line = CourseColor.For(item.Name, owner.IsDarkTheme).Line;
@@ -143,18 +146,16 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
     public string WeekBadge => IsCurrentWeek ? string.Empty : WeekText;
 
     /// <summary>课块高度是否够显示副标题（只有一行高时挤不下）。</summary>
-    public bool CanShowDetail => Height >= TimetableLayout.PeriodRowHeight + 12;
+    public bool CanShowDetail => Height >= _rowHeight + 8;
 
     /// <summary>
     /// 课块宽度是否够显示地点。
     /// <para>
-    /// 桌面同格多门课分栏后每栏可能只有 78px，地点会被截成「博文…」这种没信息量的碎片，
-    /// 不如不显示——完整信息在 hover 提示与点击后的详情面板里都有。
-    /// 移动紧凑模式一天只有约 34–40px，仍保留地点并允许完整换行，
-    /// 否则长教室名会在窄卡片上被截掉。
+    /// 桌面在 960–1180px 窗口七列平铺时每列约 84–115px，允许从 72px 起显示地点（超长用省略号）；
+    /// 移动紧凑模式一天只有约 34–40px，仍保留地点并允许完整换行。
     /// </para>
     /// </summary>
-    public bool CanShowLocation => Width >= (CompactMode ? 24 : 104);
+    public bool CanShowLocation => Width >= (CompactMode ? 24 : 72);
 
     /// <summary>提示：课程、时间、周次、教师地点，供 hover 显示完整信息。</summary>
     public string Tooltip
@@ -264,11 +265,24 @@ public sealed partial class TimetableViewModels : ViewModelBase
     /// <summary>移动紧凑模式的节次刻度列宽；桌面仍用 <see cref="PeriodColumnWidth"/>。</summary>
     public const double CompactPeriodColumnWidth = 38;
 
+    /// <summary>桌面自适应模式下的最小单天宽度：窄桌面窗下也能 7 天同屏自适应，无需强制横滚。</summary>
+    public const double DesktopMinDayWidth = 64;
+
+    /// <summary>桌面分栏后的最小单栏宽度（允许 2 栏并发课在 960px 窄桌面窗下仍可完整同屏展示）。</summary>
+    public const double DesktopMinColumnWidth = 40;
+
     /// <summary>移动紧凑模式的最小天宽（≈36，取 34 以保证 320dp 七列同屏不横滚）。</summary>
     public const double CompactMinDayWidth = 34;
 
     /// <summary>移动紧凑模式分栏后的最小栏宽。</summary>
     public const double CompactMinColumnWidth = 18;
+
+    /// <summary>桌面模式单节自适应行高下限/上限（窗口变矮可紧凑到 44，拉高最大化可拉伸到 96）。</summary>
+    private const double DesktopMinRowHeight = 44;
+    private const double DesktopMaxRowHeight = 96;
+
+    /// <summary>移动紧凑模式单节自适应行高上限（下限保持 56 避免多行课程名被裁切）。</summary>
+    private const double CompactMaxRowHeight = 78;
 
     /// <summary>
     /// 当前实际使用的节次刻度列宽。视图宽度、网格可用宽度都按它计算；
@@ -287,17 +301,52 @@ public sealed partial class TimetableViewModels : ViewModelBase
         RebuildRequested?.Invoke();
     }
 
-    /// <summary>网格最小高度：避免课少时画布塌成一条。</summary>
+    /// <summary>网格最小高度：避免空节次表时画布塌成一条。</summary>
     private const double MinGridHeight = 520;
-
-    /// <summary>网格最大高度：超过就纵向滚动，而不是把整页撑长。</summary>
-    private const double MaxGridHeight = 720;
 
     /// <summary>网格总宽度（由视图在尺寸变化时写入）。</summary>
     [ObservableProperty]
     private double _gridWidth = 900;
 
-    partial void OnGridWidthChanged(double value) => RebuildRequested?.Invoke();
+    partial void OnGridWidthChanged(double value)
+    {
+        if (!_suppressViewportRebuild) RebuildRequested?.Invoke();
+    }
+
+    /// <summary>网格可视区高度（由视图在尺寸变化时写入；0 表示未指定，沿用默认 56 行高）。</summary>
+    [ObservableProperty]
+    private double _gridViewportHeight;
+
+    partial void OnGridViewportHeightChanged(double value)
+    {
+        if (!_suppressViewportRebuild) RebuildRequested?.Invoke();
+    }
+
+    /// <summary>当前重建使用的单节行高（随视口高度自适应，默认 56）。</summary>
+    public double CurrentRowHeight { get; private set; } = TimetableLayout.PeriodRowHeight;
+
+    private bool _suppressViewportRebuild;
+
+    /// <summary>一次性更新视口宽与高，拖拽窗口缩放时合并为单次网格重建，避免重复排版抖动。</summary>
+    public void UpdateViewportSize(double totalWidth, double viewportHeight)
+    {
+        var widthChanged = totalWidth > 0 && Math.Abs(GridWidth - totalWidth) >= 0.5;
+        var heightChanged = viewportHeight > 0 && Math.Abs(GridViewportHeight - viewportHeight) >= 0.5;
+        if (!widthChanged && !heightChanged) return;
+
+        _suppressViewportRebuild = true;
+        try
+        {
+            if (widthChanged) GridWidth = totalWidth;
+            if (heightChanged) GridViewportHeight = viewportHeight;
+        }
+        finally
+        {
+            _suppressViewportRebuild = false;
+        }
+
+        RebuildRequested?.Invoke();
+    }
 
     /// <summary>当前显示的周次（1 基）。</summary>
     [ObservableProperty]
@@ -503,7 +552,16 @@ public sealed partial class TimetableViewModels : ViewModelBase
             maxUsed, periods.Count, p => p <= periods.Count && Services.Timetable.IsPeriodDisabled(periods[p - 1]));
         _lastMaxUsedPeriod = maxUsed;
 
-        GridHeight = Math.Clamp(TimetableLayout.GridHeight(rowCount), MinGridHeight, MaxGridHeight);
+        var rowHeight = TimetableLayout.ComputeAdaptiveRowHeight(
+            GridViewportHeight,
+            rowCount,
+            minRowHeight: CompactMode ? TimetableLayout.PeriodRowHeight : DesktopMinRowHeight,
+            maxRowHeight: CompactMode ? CompactMaxRowHeight : DesktopMaxRowHeight);
+        CurrentRowHeight = rowHeight;
+
+        GridHeight = rowCount <= 0
+            ? MinGridHeight
+            : TimetableLayout.GridHeight(rowCount, rowHeight);
 
         for (var period = 1; period <= rowCount; period++)
         {
@@ -512,7 +570,7 @@ public sealed partial class TimetableViewModels : ViewModelBase
                 ? string.Empty
                 : $"{slot.StartTime}-{slot.EndTime}";
             nextPeriods.Add(new TimetablePeriodViewModel(
-                period, timeText, TimetableLayout.RowTop(period), TimetableLayout.PeriodRowHeight,
+                period, timeText, TimetableLayout.RowTop(period, rowHeight), rowHeight,
                 CompactMode));
         }
 
@@ -533,8 +591,8 @@ public sealed partial class TimetableViewModels : ViewModelBase
         var maxColumns = perDayColumns.Count == 0 ? 1 : perDayColumns.Max(d => d.Columns);
         _daysWidth = TimetableLayout.RequiredDaysWidth(
             Math.Max(0, GridWidth - VisiblePeriodColumnWidth), dayCount, maxColumns,
-            CompactMode ? CompactMinDayWidth : TimetableLayout.MinDayWidth,
-            CompactMode ? CompactMinColumnWidth : TimetableLayout.MinColumnWidth);
+            CompactMode ? CompactMinDayWidth : DesktopMinDayWidth,
+            CompactMode ? CompactMinColumnWidth : DesktopMinColumnWidth);
         OnPropertyChanged(nameof(DaysWidth));
 
         var spanIndex = 0;
@@ -549,7 +607,7 @@ public sealed partial class TimetableViewModels : ViewModelBase
                 var (item, start, end) = list[i];
                 var (column, columnCount) = columns[i];
                 var rect = TimetableLayout.Measure(
-                    item.Weekday, start, end, DaysWidth, column, columnCount, dayCount);
+                    item.Weekday, start, end, DaysWidth, column, columnCount, dayCount, rowHeight);
 
                 var resolved = Services.Timetable.ResolveSessionTime(item, weekNumber, profiles, periods);
                 var axisTime = Services.Timetable.ResolveSessionTime(item, periods);

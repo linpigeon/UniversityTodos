@@ -26,7 +26,7 @@
     <ScrollViewer IsVisible="{Binding CanShowCourseDetail}">
       <StackPanel Margin="18,16,18,22" Spacing="12">
 
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid x:Name="CourseDetailDesktopHeader" ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0" Text="课程任务点 · 按需详情" FontSize="11.5" FontWeight="SemiBold"
                      VerticalAlignment="Center"
                      Foreground="{DynamicResource TodoTextTertiary}" />
@@ -83,7 +83,7 @@
     <ScrollViewer IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
       <StackPanel Margin="18,16,18,22" Spacing="12">
 
-        <Grid ColumnDefinitions="*,Auto">
+        <Grid x:Name="TodoDetailDesktopHeader" ColumnDefinitions="*,Auto">
           <TextBlock Grid.Column="0" Text="任务详情 · 按需面板" FontSize="11.5" FontWeight="SemiBold"
                      VerticalAlignment="Center"
                      Foreground="{DynamicResource TodoTextTertiary}" />

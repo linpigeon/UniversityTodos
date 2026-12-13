@@ -115,10 +115,10 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
         ? Model.Priority != TodoPriority.Normal
         : Kind == TodoKind.Homework && Model.EffectiveDueAt is not null;
 
-    /// <summary>列表显示所有平台作业等级；自建事项沿用原来的高优先级圆点。</summary>
+    /// <summary>列表显示待办紧急度等级；已过期或服务端已完成的作业不再叠「3 天内」等矛盾徽标。</summary>
     public bool ShowPriorityBadge => IsManual
         ? Model.Priority == TodoPriority.High
-        : ShowPriority;
+        : ShowPriority && !IsCompletedOnServer && !IsOverdue;
 
     public bool HasNote => !string.IsNullOrWhiteSpace(Model.Note);
 
@@ -192,8 +192,8 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>作业的真实完成状态（来自接口）。</summary>
     public bool IsCompletedOnServer => Model.Status == TodoStatus.Completed;
 
-    /// <summary>是否显示剩余时间。已完成的作业不显示，避免出现「已过期」这种无意义的提示。</summary>
-    public bool ShowRemaining => !IsCompletedOnServer;
+    /// <summary>是否显示剩余时间。已完成或无截止时间的作业不显示，避免出现「已过期」或「无期限 · 无期限」。</summary>
+    public bool ShowRemaining => !IsCompletedOnServer && Model.EffectiveDueAt is not null;
 
     public bool ShowRemainingNotOverdue => ShowRemaining && !IsOverdue;
 
@@ -210,8 +210,8 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>自建事项没有平台页面可打开。</summary>
     public bool ShowOpenButton => !IsManual;
 
-    /// <summary>未开始 vs 进行中，用于列表里的进度徽标着色。</summary>
-    public bool ShowProgress => Kind == TodoKind.Homework && Model.Total is > 0;
+    /// <summary>未开始 vs 进行中，用于列表里的进度徽标着色；服务端已完成时不再叠加「15/15」与「已完成」双徽标。</summary>
+    public bool ShowProgress => Kind == TodoKind.Homework && Model.Total is > 0 && !IsCompletedOnServer;
 
     public void RefreshModelBindings() => OnPropertyChanged(string.Empty);
 

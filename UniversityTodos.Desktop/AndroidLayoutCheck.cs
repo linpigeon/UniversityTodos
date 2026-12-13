@@ -520,6 +520,7 @@ internal static class AndroidLayoutCheck
         vm.HasWarnings = false;
         vm.WarningText = string.Empty;
         vm.AuthWarning = string.Empty;
+        vm.SearchText = string.Empty;
 
         // **每屏都要重灌样本数据**：`list-empty` 那一屏会把列表清空，
         // 而它跑完之后所有后续屏幕都只剩空状态（实测：只有第一屏有列表行，
@@ -619,12 +620,14 @@ internal static class AndroidLayoutCheck
         {
             new("list", "待办列表（有内容：长标题 / 逾期 / 进度徽标 / 已完成）",
                 _ => { }),
+            new("list-search", "待办列表（展开搜索栏）",
+                vm => vm.SearchText = "物理"),
             new("myday", "我的一天（今日课程、水电总览与今日待办统一滚动）",
                 vm =>
                 {
                     vm.SelectedNav = vm.NavItems.Single(item => item.Key == "myday");
                     vm.OnNavChanged();
-                    vm.List.Replace(Enumerable.Range(0, 5).Select(i => Make(
+                    vm.List.Replace(Enumerable.Range(0, 8).Select(i => Make(
                         $"今日课程 {i + 1}", $"需要在今天完成的待办 {i + 1}",
                         TodoStatus.NotStarted, 0, 0, DateTimeOffset.Now.AddHours(i + 1))).ToList());
                 }),
@@ -634,8 +637,10 @@ internal static class AndroidLayoutCheck
                 vm => vm.DrawerOpen = true),
             new("detail", "待办详情二级页（全屏覆盖 + 返回栏）",
                 vm => vm.SelectedItem = vm.List.VisibleItems.FirstOrDefault()),
-            new("settings-general", "设置页 · 通用",
+            new("settings-hub", "设置页 · Material 3 分组主页",
                 vm => vm.OpenSettings()),
+            new("settings-general", "设置页 · 通用",
+                vm => { vm.OpenSettings(); vm.ShowSettingsTab(0); }),
             new("settings-account", "设置页 · 账号",
                 vm => { vm.OpenSettings(); vm.ShowSettingsTab(1); }),
             new("settings-timetable", "设置页 · 课表（节次时间表编辑器）",

@@ -59,18 +59,95 @@
       <StackPanel Grid.Row="1" Margin="8,4,8,10" Spacing="4">
         <Border Height="1" Background="{DynamicResource TodoBorder}" Margin="6,2,6,4" />
 
-        <Border Classes="navrow" Tapped="OnOpenYktHomeTapped"
-                ToolTip.Tip="在应用内免登打开长江雨课堂，共用登录态不互踢">
-          <Grid ColumnDefinitions="6,Auto,*" Margin="4,8,10,8">
-            <TextBlock Grid.Column="1" Classes="icon" Text="&#xF19D;"
-                       FontSize="14" Margin="4,0,0,0" Width="18" TextAlignment="Center"
-                       Foreground="{DynamicResource TodoSourceYktForeground}" />
-            <TextBlock Grid.Column="2" Classes="nav-label" Text="打开雨课堂"
-                       Margin="10,0,0,0" FontSize="13" VerticalAlignment="Center"
-                       TextTrimming="CharacterEllipsis"
-                       Foreground="{DynamicResource TodoTextPrimary}" />
-          </Grid>
-        </Border>
+        <!-- 打开雨课堂 + 折叠式二级快捷跳转菜单（学习通 / 批改网 / 教务系统 / 学校 OA） -->
+        <StackPanel Spacing="2">
+          <Border Classes="navrow" Tapped="OnOpenYktHomeTapped"
+                  ToolTip.Tip="点击直达长江雨课堂；点右侧箭头展开学习通 / 批改网 / 教务系统 / 学校 OA 快捷跳转">
+            <Border.ContextMenu>
+              <ContextMenu>
+                <MenuItem Header="打开雨课堂" Click="OnOpenYktHomeMenuClick" />
+                <Separator />
+                <MenuItem Header="学习通" Click="OnOpenChaoxingHomeMenuClick" />
+                <MenuItem Header="批改网" Click="OnOpenPigaiHomeMenuClick" />
+                <MenuItem Header="教务系统" Click="OnOpenJwPortalMenuClick" />
+                <MenuItem Header="学校 OA" Click="OnOpenSchoolOaMenuClick" />
+              </ContextMenu>
+            </Border.ContextMenu>
+            <Grid ColumnDefinitions="6,Auto,*,Auto" Margin="4,6,4,6">
+              <TextBlock Grid.Column="1" Classes="icon" Text="&#xF19D;"
+                         FontSize="14" Margin="4,0,0,0" Width="18" TextAlignment="Center"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource TodoSourceYktForeground}" />
+              <TextBlock Grid.Column="2" Classes="nav-label" Text="打开雨课堂"
+                         Margin="10,0,4,0" FontSize="13" VerticalAlignment="Center"
+                         TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <Button Grid.Column="3" Classes="tool card-remove"
+                      Click="OnToggleQuickLinksClick"
+                      VerticalAlignment="Center"
+                      ToolTip.Tip="展开 / 收起常用平台快捷入口">
+                <TextBlock Classes="icon" Text="{Binding QuickLinksChevronGlyph}"
+                           FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
+              </Button>
+            </Grid>
+          </Border>
+
+          <!-- 二级快捷跳转菜单：默认收起，点右侧箭头展开 -->
+          <Border IsVisible="{Binding QuickLinksExpanded}"
+                  Margin="20,0,2,2" Padding="8,2,0,2"
+                  BorderThickness="1.5,0,0,0"
+                  BorderBrush="{DynamicResource TodoBorder}">
+            <StackPanel Spacing="2">
+              <Border Classes="navrow subnav" Tapped="OnOpenChaoxingHomeTapped"
+                      ToolTip.Tip="打开学习通（复用登录态）">
+                <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
+                  <TextBlock Grid.Column="0" Classes="icon" Text="&#xF02D;"
+                             FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoSourceChaoxingForeground}" />
+                  <TextBlock Grid.Column="1" Text="学习通" FontSize="12.5" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                </Grid>
+              </Border>
+
+              <Border Classes="navrow subnav" Tapped="OnOpenPigaiHomeTapped"
+                      ToolTip.Tip="打开批改网（复用登录态）">
+                <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
+                  <TextBlock Grid.Column="0" Classes="icon" Text="&#xF304;"
+                             FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoSourcePigaiForeground}" />
+                  <TextBlock Grid.Column="1" Text="批改网" FontSize="12.5" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                </Grid>
+              </Border>
+
+              <Border Classes="navrow subnav" Tapped="OnOpenJwPortalTapped"
+                      ToolTip.Tip="打开教务系统">
+                <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
+                  <TextBlock Grid.Column="0" Classes="icon" Text="&#xF19C;"
+                             FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoAccent}" />
+                  <TextBlock Grid.Column="1" Text="教务系统" FontSize="12.5" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                </Grid>
+              </Border>
+
+              <Border Classes="navrow subnav" Tapped="OnOpenSchoolOaTapped"
+                      ToolTip.Tip="打开学校 OA（oa.zcst.edu.cn）">
+                <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
+                  <TextBlock Grid.Column="0" Classes="icon" Text="&#xF1AD;"
+                             FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBlock Grid.Column="1" Text="学校 OA" FontSize="12.5" VerticalAlignment="Center"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                </Grid>
+              </Border>
+            </StackPanel>
+          </Border>
+        </StackPanel>
 
         <Border Classes="navrow" Classes.selected="{Binding SettingsOpen}"
                 Tapped="OnSettingsTapped">

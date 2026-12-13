@@ -75,6 +75,14 @@
                     <SolidColorBrush x:Key="TodoDisabled" Color="#C7C7C7" />
                     <SolidColorBrush x:Key="TodoDialogBackground" Color="#F9FAFC" />
 
+                    <!-- Material 3 Expressive 移动端色阶（仅 MobileTheme 与 CompactMode 引用，不影响桌面 Fluent 2） -->
+                    <SolidColorBrush x:Key="M3PageBackground" Color="#F1F3F9" />
+                    <SolidColorBrush x:Key="M3CardSurface" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="M3SurfaceContainer" Color="#E9EDF6" />
+                    <SolidColorBrush x:Key="M3SurfaceContainerHigh" Color="#DFE5F2" />
+                    <SolidColorBrush x:Key="M3PrimaryContainer" Color="#DCE7FD" />
+                    <SolidColorBrush x:Key="M3OnPrimaryContainer" Color="#0A4B8F" />
+
                     <!-- 桌面小组件的玻璃面板：直接叠在壁纸/桌面上，需要带 alpha 的半透明底。 -->
                     <SolidColorBrush x:Key="WidgetPanelBackground" Color="#DCF7F9FC" />
                     <SolidColorBrush x:Key="WidgetPanelBorder" Color="#26000000" />
@@ -135,6 +143,14 @@
                     <SolidColorBrush x:Key="TodoBadgeBackground" Color="#18FFFFFF" />
                     <SolidColorBrush x:Key="TodoDisabled" Color="#4A4E57" />
                     <SolidColorBrush x:Key="TodoDialogBackground" Color="#24272D" />
+
+                    <!-- Material 3 Expressive 移动端暗色色阶 -->
+                    <SolidColorBrush x:Key="M3PageBackground" Color="#121318" />
+                    <SolidColorBrush x:Key="M3CardSurface" Color="#1D1F27" />
+                    <SolidColorBrush x:Key="M3SurfaceContainer" Color="#181A22" />
+                    <SolidColorBrush x:Key="M3SurfaceContainerHigh" Color="#262936" />
+                    <SolidColorBrush x:Key="M3PrimaryContainer" Color="#1E3758" />
+                    <SolidColorBrush x:Key="M3OnPrimaryContainer" Color="#A6D4FF" />
 
                     <!-- 桌面小组件的玻璃面板：直接叠在壁纸/桌面上，需要带 alpha 的半透明底。 -->
                     <SolidColorBrush x:Key="WidgetPanelBackground" Color="#DC20242B" />
