@@ -356,6 +356,7 @@ public sealed partial class MainViewModel
     {
         AppSettings.Current.OverviewCards = OverviewCards.Select(c => c.Config).ToList();
         SaveSettingsDebounced();
+        EnqueueCloudOverviewCardsUpsert();
     }
 
     private void PopulateOverviewCard(OverviewCardViewModel card)
@@ -435,6 +436,8 @@ public sealed partial class MainViewModel
             : card.Config.Title.Trim();
         card.Glyph = "\uF51B";
         card.IsInteractive = true;
+        card.ShowProgressBar = false;
+        card.ProgressPercent = 0;
 
         if (todayClasses.Count == 0)
         {

@@ -5123,6 +5123,180 @@ public static class JsonSelfTest
             Assert(opened[4].Url.Contains("oa.zcst.edu.cn", StringComparison.OrdinalIgnoreCase), "第 5 项应为学校 OA");
         });
 
+        Check("自建云同步：协议地址/配对链接、首次合并、远端增删与本地状态取消勾选", () =>
+        {
+            Assert(CloudSyncProtocol.NormalizeServerUrl(" https://sync.example.com/ ") == "https://sync.example.com",
+                "URL 归一化应去除尾斜杠与空白");
+            var tok = new string('k', 40);
+            var pairUri = CloudSyncProtocol.BuildPairingUri("https://sync.example.com", tok);
+            Assert(CloudSyncProtocol.TryParsePairingUri(pairUri, out var parsedUrl, out var parsedTok)
+                   && parsedUrl == "https://sync.example.com" && parsedTok == tok,
+                "配对链接往返解析应完全一致");
+
+            var dir = Path.Combine(Path.GetTempPath(), "ut-csync-test-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                CloudSyncRequest? capturedReq = null;
+                var handler = new FakeCloudSyncHandler(req =>
+                {
+                    capturedReq = req;
+                    return new CloudSyncResponse
+                    {
+                        Protocol = 1,
+                        ServerRev = 12,
+                        ServerTimeMs = 1_797_138_000_000,
+                        Acks = req.Changes.Select((c, i) => new CloudSyncAck
+                        {
+                            Kind = c.Kind,
+                            Id = c.Id,
+                            Rev = i + 1,
+                            Accepted = true,
+                        }).ToList(),
+                        Changes =
+                        [
+                            new CloudSyncRemoteChange
+                            {
+                                Kind = CloudSyncProtocol.KindManualTodo,
+                                Id = "man-harmony-1",
+                                Rev = 10,
+                                UpdatedAtMs = 1_797_138_000_000,
+                                UpdatedBy = "harmony-phone",
+                                Deleted = false,
+                                Payload = JsonSerializer.SerializeToElement(new CloudSyncManualTodoPayload
+                                {
+                                    Title = "鸿蒙新建待办",
+                                    Priority = "high",
+                                    Tags = ["跨端"],
+                                    Note = "来自鸿蒙",
+                                }, AppJsonContext.Default.CloudSyncManualTodoPayload),
+                            },
+                            new CloudSyncRemoteChange
+                            {
+                                Kind = CloudSyncProtocol.KindManualTodo,
+                                Id = "man-to-delete",
+                                Rev = 11,
+                                UpdatedAtMs = 1_797_138_000_000,
+                                UpdatedBy = "android-phone",
+                                Deleted = true,
+                            },
+                            new CloudSyncRemoteChange
+                            {
+                                Kind = CloudSyncProtocol.KindLocalFlag,
+                                Id = "done:hw-cx-work-555",
+                                Rev = 12,
+                                UpdatedAtMs = 1_797_138_000_000,
+                                UpdatedBy = "harmony-phone",
+                                Deleted = false,
+                                Payload = JsonSerializer.SerializeToElement(
+                                    new CloudSyncLocalFlagPayload { Enabled = false },
+                                    AppJsonContext.Default.CloudSyncLocalFlagPayload),
+                            },
+                        ],
+                    };
+                });
+
+                using var client = new CloudSyncClient(handler);
+                var engine = new CloudSyncEngine(new CloudSyncStateStore(dir), client, () => 1_797_138_000_000);
+                var manualTodos = new List<TodoItem>
+                {
+                    new() { Id = "man-win-1", Kind = TodoKind.Custom, Title = "电脑本地旧待办" },
+                    new() { Id = "man-to-delete", Kind = TodoKind.Custom, Title = "将被远端删除" },
+                };
+                var localState = new LocalState
+                {
+                    Done = ["hw-cx-work-555"],
+                    Starred = ["man-win-1"],
+                };
+
+                var outcome = engine.SyncOnceAsync(
+                    "https://sync.example.com", tok, "win-test-1", manualTodos, localState)
+                    .GetAwaiter().GetResult();
+
+                Assert(outcome.Succeeded && outcome.ServerRev == 12, $"同步应成功且推进到 rev 12，实际：{outcome.Message}");
+                Assert(capturedReq is not null && capturedReq.CursorRev == 0 && capturedReq.Changes.Count >= 4,
+                    "首次同步应自动种子推送既有自建待办与本地标记");
+                Assert(manualTodos.Any(t => t.Id == "man-harmony-1" && t.Title == "鸿蒙新建待办" && t.Priority == TodoPriority.High),
+                    "应合并远端鸿蒙新建自建待办");
+                Assert(!manualTodos.Any(t => t.Id == "man-to-delete"),
+                    "应按远端墓碑删除本地对应自建待办");
+                Assert(!localState.Done.Contains("hw-cx-work-555"),
+                    "远端 local_flag enabled=false 应取消本地对应勾选");
+                Assert(engine.PendingCount == 0 && engine.CursorRev == 12,
+                    "全部 ACK 后待推队列应清空且游标落盘为 12");
+
+                // 第二轮：验证课程时间表（含鸿蒙部分载荷保留额外错峰套数）与自定义 Bento 卡片双向同步
+                var extHandler = new FakeCloudSyncHandler(req => new CloudSyncResponse
+                {
+                    Protocol = 1,
+                    ServerRev = 20,
+                    ServerTimeMs = 1_797_138_050_000,
+                    Acks = req.Changes.Select((c, i) => new CloudSyncAck { Kind = c.Kind, Id = c.Id, Rev = 16 + i, Accepted = true }).ToList(),
+                    Changes =
+                    [
+                        new CloudSyncRemoteChange
+                        {
+                            Kind = CloudSyncProtocol.KindSchedule,
+                            Id = CloudSyncProtocol.ScheduleRecordId,
+                            Rev = 19,
+                            UpdatedAtMs = 1_797_138_040_000,
+                            UpdatedBy = "harmony-phone",
+                            Deleted = false,
+                            Payload = JsonSerializer.SerializeToElement(new CloudSyncSchedulePayload
+                            {
+                                TermStartDate = "2026-09-07",
+                                Periods = [new CloudSyncPeriodSlotDto { Period = 1, StartTime = "08:10", EndTime = "08:55" }],
+                                PeriodSchedules = [], // 鸿蒙端只传默认节次，不应覆盖桌面端额外错峰时间表
+                            }, AppJsonContext.Default.CloudSyncSchedulePayload),
+                        },
+                        new CloudSyncRemoteChange
+                        {
+                            Kind = CloudSyncProtocol.KindOverviewCards,
+                            Id = CloudSyncProtocol.OverviewCardsRecordId,
+                            Rev = 20,
+                            UpdatedAtMs = 1_797_138_045_000,
+                            UpdatedBy = "android-phone",
+                            Deleted = false,
+                            Payload = JsonSerializer.SerializeToElement(new CloudSyncOverviewCardsPayload
+                            {
+                                Cards =
+                                [
+                                    new CloudSyncOverviewCardDto { Id = "preset-pending", Kind = OverviewCardConfig.KindPending, Title = "待办进度" },
+                                    new CloudSyncOverviewCardDto { Id = "custom-exam", Kind = OverviewCardConfig.KindCustom, Title = "四六级倒计时", TargetDate = "2026-12-20", AccentKind = "warn" },
+                                ],
+                            }, AppJsonContext.Default.CloudSyncOverviewCardsPayload),
+                        },
+                    ],
+                });
+                using var extClient = new CloudSyncClient(extHandler);
+                var extEngine = new CloudSyncEngine(new CloudSyncStateStore(dir), extClient, () => 1_797_138_050_000);
+                var bag = new CloudSyncDataBag
+                {
+                    ManualTodos = manualTodos,
+                    LocalState = localState,
+                    TermStartDate = "2026-08-31",
+                    Periods = [new PeriodSlot { Period = 1, StartTime = "08:00", EndTime = "08:45" }],
+                    PeriodSchedules =
+                    [
+                        new PeriodScheduleProfile { Id = "default", Name = "标准作息", Periods = [new PeriodSlot { Period = 1, StartTime = "08:00", EndTime = "08:45" }] },
+                        new PeriodScheduleProfile { Id = "bowen", Name = "错峰作息", LocationKeywords = "博文", Periods = [new PeriodSlot { Period = 1, StartTime = "08:15", EndTime = "09:00" }] },
+                    ],
+                    OverviewCards = [.. OverviewCardConfig.CreateDefaults()],
+                };
+                var extOutcome = extEngine.SyncOnceAsync(
+                    "https://sync.example.com", tok, "win-test-1", bag, new CloudSyncScope(true, true, true))
+                    .GetAwaiter().GetResult();
+                Assert(extOutcome.ScheduleChanged && bag.TermStartDate == "2026-09-07", "应同步更新学期第一周周一");
+                Assert(bag.Periods[0].StartTime == "08:10" && bag.PeriodSchedules.Count == 2 && bag.PeriodSchedules[1].Name == "错峰作息",
+                    "鸿蒙部分载荷更新默认节次时必须保留桌面/安卓的额外错峰时间表");
+                Assert(extOutcome.OverviewCardsChanged && bag.OverviewCards.Any(c => c.Id == "custom-exam" && c.Title == "四六级倒计时"),
+                    "应同步合并远端自定义 Bento 卡片");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        });
+
         await Task.CompletedTask.ConfigureAwait(false);
 
         Console.WriteLine();
@@ -5339,5 +5513,22 @@ public static class JsonSelfTest
         public Task<bool> MarkAllReadAsync(CancellationToken ct = default) => Task.FromResult(true);
 
         public void Dispose() { }
+    }
+
+    private sealed class FakeCloudSyncHandler(Func<CloudSyncRequest, CloudSyncResponse> onSync)
+        : System.Net.Http.HttpMessageHandler
+    {
+        protected override async Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            var req = JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudSyncRequest)!;
+            var resp = onSync(req);
+            var json = JsonSerializer.Serialize(resp, AppJsonContext.Default.CloudSyncResponse);
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+            };
+        }
     }
 }

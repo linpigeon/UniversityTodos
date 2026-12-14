@@ -1,0 +1,410 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using UniversityTodos.Models;
+
+namespace UniversityTodos.Services;
+
+/// <summary>云同步协议 v1 公共常量与辅助方法（与 sync-server / HarmonyOS 保持字节级一致）。</summary>
+public static class CloudSyncProtocol
+{
+    public const int Version = 1;
+    public const string KindManualTodo = "manual_todo";
+    public const string KindLocalFlag = "local_flag";
+    public const string KindSchedule = "schedule";
+    public const string ScheduleRecordId = "periods-bundle";
+    public const string KindOverviewCards = "overview_cards";
+    public const string OverviewCardsRecordId = "default";
+    public const string DefaultServerUrl = "";
+    public const string PairingSchemePrefix = "utodo-sync://v1?";
+
+    public static string NormalizeServerUrl(string? raw)
+    {
+        var value = (raw ?? string.Empty).Trim().TrimEnd('/');
+        if (value.Length == 0 || value.Length > 500 || value.Any(char.IsWhiteSpace))
+            throw new ArgumentException("云同步服务地址不能为空或包含空白字符");
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
+            throw new ArgumentException("云同步服务地址格式无效");
+        if (!string.IsNullOrEmpty(uri.UserInfo) || !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new ArgumentException("云同步服务地址不能包含用户名、查询参数或锚点");
+
+        var isHttps = string.Equals(uri.Scheme, "https", StringComparison.OrdinalIgnoreCase);
+        var isLocalHttp = string.Equals(uri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
+                          && (string.Equals(uri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                              || string.Equals(uri.Host, "localhost", StringComparison.OrdinalIgnoreCase));
+        if (!isHttps && !isLocalHttp)
+            throw new ArgumentException("云同步服务地址必须使用 https://（本机调试允许 http://127.0.0.1）");
+        return value;
+    }
+
+    public static string BuildPairingUri(string serverUrl, string token)
+    {
+        var normalized = NormalizeServerUrl(serverUrl);
+        var cleanToken = (token ?? string.Empty).Trim();
+        if (cleanToken.Length < 32)
+            throw new ArgumentException("同步 Token 至少需要 32 个字符");
+        return $"{PairingSchemePrefix}url={Uri.EscapeDataString(normalized)}&token={Uri.EscapeDataString(cleanToken)}";
+    }
+
+    public static bool TryParsePairingUri(string? raw, out string serverUrl, out string token)
+    {
+        serverUrl = string.Empty;
+        token = string.Empty;
+        var text = (raw ?? string.Empty).Trim();
+        if (!text.StartsWith(PairingSchemePrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var query = text[PairingSchemePrefix.Length..];
+        string? parsedUrl = null;
+        string? parsedToken = null;
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = pair.IndexOf('=');
+            if (idx <= 0) continue;
+            var key = pair[..idx].Trim().ToLowerInvariant();
+            var val = Uri.UnescapeDataString(pair[(idx + 1)..]);
+            if (key == "url") parsedUrl = val;
+            else if (key == "token") parsedToken = val.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(parsedUrl) || string.IsNullOrWhiteSpace(parsedToken) || parsedToken.Length < 32)
+            return false;
+        try
+        {
+            serverUrl = NormalizeServerUrl(parsedUrl);
+            token = parsedToken;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    public static string PriorityToWire(TodoPriority priority) => priority switch
+    {
+        TodoPriority.Low => "low",
+        TodoPriority.High => "high",
+        TodoPriority.Urgent => "urgent",
+        _ => "normal",
+    };
+
+    public static TodoPriority PriorityFromWire(string? value) => (value ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "low" => TodoPriority.Low,
+        "high" => TodoPriority.High,
+        "urgent" => TodoPriority.Urgent,
+        _ => TodoPriority.Normal,
+    };
+
+    public static string RecordKey(string kind, string id) => $"{kind}|{id}";
+
+    public static string FlagRecordId(string bucket, string targetId) => $"{bucket}:{targetId}";
+
+    public static bool TryParseFlagRecordId(string recordId, out string bucket, out string targetId)
+    {
+        bucket = string.Empty;
+        targetId = string.Empty;
+        var idx = recordId.IndexOf(':');
+        if (idx <= 0 || idx >= recordId.Length - 1) return false;
+        bucket = recordId[..idx];
+        targetId = recordId[(idx + 1)..];
+        return bucket is "done" or "read" or "star" or "myday";
+    }
+}
+
+public sealed class CloudSyncTokenFile
+{
+    public string Token { get; set; } = string.Empty;
+}
+
+public sealed class CloudSyncHealthResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("protocol")]
+    public int Protocol { get; set; }
+
+    [JsonPropertyName("userId")]
+    public string? UserId { get; set; }
+
+    [JsonPropertyName("serverRev")]
+    public long ServerRev { get; set; }
+
+    [JsonPropertyName("serverTimeMs")]
+    public long ServerTimeMs { get; set; }
+}
+
+public sealed class CloudSyncErrorResponse
+{
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}
+
+public sealed class CloudSyncEventPayload
+{
+    [JsonPropertyName("serverRev")]
+    public long ServerRev { get; set; }
+
+    [JsonPropertyName("updatedBy")]
+    public string? UpdatedBy { get; set; }
+
+    [JsonPropertyName("kinds")]
+    public List<string>? Kinds { get; set; }
+
+    [JsonPropertyName("serverTimeMs")]
+    public long ServerTimeMs { get; set; }
+}
+
+public sealed class CloudSyncManualTodoPayload
+{
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("dueAtMs")]
+    public long? DueAtMs { get; set; }
+
+    [JsonPropertyName("remindAtMs")]
+    public long? RemindAtMs { get; set; }
+
+    [JsonPropertyName("priority")]
+    public string Priority { get; set; } = "normal";
+
+    [JsonPropertyName("tags")]
+    public List<string> Tags { get; set; } = [];
+
+    [JsonPropertyName("note")]
+    public string Note { get; set; } = string.Empty;
+}
+
+public sealed class CloudSyncLocalFlagPayload
+{
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; }
+}
+
+public sealed class CloudSyncPeriodSlotDto
+{
+    [JsonPropertyName("period")]
+    public int Period { get; set; }
+
+    [JsonPropertyName("startTime")]
+    public string StartTime { get; set; } = "08:00";
+
+    [JsonPropertyName("endTime")]
+    public string EndTime { get; set; } = "08:45";
+}
+
+public sealed class CloudSyncPeriodProfileDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "default";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "标准作息";
+
+    [JsonPropertyName("activeWeeks")]
+    public string ActiveWeeks { get; set; } = string.Empty;
+
+    [JsonPropertyName("activeWeekdays")]
+    public string ActiveWeekdays { get; set; } = string.Empty;
+
+    [JsonPropertyName("locationKeywords")]
+    public string LocationKeywords { get; set; } = string.Empty;
+
+    [JsonPropertyName("periods")]
+    public List<CloudSyncPeriodSlotDto> Periods { get; set; } = [];
+}
+
+public sealed class CloudSyncSchedulePayload
+{
+    [JsonPropertyName("termStartDate")]
+    public string TermStartDate { get; set; } = string.Empty;
+
+    [JsonPropertyName("periods")]
+    public List<CloudSyncPeriodSlotDto> Periods { get; set; } = [];
+
+    [JsonPropertyName("periodSchedules")]
+    public List<CloudSyncPeriodProfileDto> PeriodSchedules { get; set; } = [];
+}
+
+public sealed class CloudSyncOverviewCardDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = OverviewCardConfig.KindCustom;
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("value")]
+    public string Value { get; set; } = string.Empty;
+
+    [JsonPropertyName("unit")]
+    public string Unit { get; set; } = string.Empty;
+
+    [JsonPropertyName("subtitle")]
+    public string Subtitle { get; set; } = string.Empty;
+
+    [JsonPropertyName("tagText")]
+    public string TagText { get; set; } = string.Empty;
+
+    [JsonPropertyName("targetDate")]
+    public string? TargetDate { get; set; }
+
+    [JsonPropertyName("targetUrl")]
+    public string? TargetUrl { get; set; }
+
+    [JsonPropertyName("accentKind")]
+    public string AccentKind { get; set; } = "accent";
+}
+
+public sealed class CloudSyncOverviewCardsPayload
+{
+    [JsonPropertyName("cards")]
+    public List<CloudSyncOverviewCardDto> Cards { get; set; } = [];
+}
+
+public sealed record CloudSyncScope(
+    bool ManualTodos = true,
+    bool PeriodSchedules = true,
+    bool OverviewCards = true);
+
+public sealed class CloudSyncDataBag
+{
+    public required List<TodoItem> ManualTodos { get; init; }
+    public required LocalState LocalState { get; init; }
+    public string? TermStartDate { get; set; }
+    public List<PeriodSlot> Periods { get; set; } = [];
+    public List<PeriodScheduleProfile> PeriodSchedules { get; set; } = [];
+    public List<OverviewCardConfig> OverviewCards { get; set; } = [];
+}
+
+public sealed class CloudSyncWireChange
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("baseRev")]
+    public long BaseRev { get; set; }
+
+    [JsonPropertyName("updatedAtMs")]
+    public long UpdatedAtMs { get; set; }
+
+    [JsonPropertyName("deleted")]
+    public bool Deleted { get; set; }
+
+    [JsonPropertyName("payload")]
+    public JsonElement? Payload { get; set; }
+}
+
+public sealed class CloudSyncRequest
+{
+    [JsonPropertyName("protocol")]
+    public int Protocol { get; set; } = CloudSyncProtocol.Version;
+
+    [JsonPropertyName("cursorRev")]
+    public long CursorRev { get; set; }
+
+    [JsonPropertyName("changes")]
+    public List<CloudSyncWireChange> Changes { get; set; } = [];
+}
+
+public sealed class CloudSyncRemoteChange
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("rev")]
+    public long Rev { get; set; }
+
+    [JsonPropertyName("updatedAtMs")]
+    public long UpdatedAtMs { get; set; }
+
+    [JsonPropertyName("updatedBy")]
+    public string UpdatedBy { get; set; } = string.Empty;
+
+    [JsonPropertyName("deleted")]
+    public bool Deleted { get; set; }
+
+    [JsonPropertyName("payload")]
+    public JsonElement? Payload { get; set; }
+}
+
+public sealed class CloudSyncAck
+{
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = string.Empty;
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("rev")]
+    public long Rev { get; set; }
+
+    [JsonPropertyName("accepted")]
+    public bool Accepted { get; set; }
+}
+
+public sealed class CloudSyncResponse
+{
+    [JsonPropertyName("protocol")]
+    public int Protocol { get; set; }
+
+    [JsonPropertyName("serverRev")]
+    public long ServerRev { get; set; }
+
+    [JsonPropertyName("serverTimeMs")]
+    public long ServerTimeMs { get; set; }
+
+    [JsonPropertyName("changes")]
+    public List<CloudSyncRemoteChange> Changes { get; set; } = [];
+
+    [JsonPropertyName("acks")]
+    public List<CloudSyncAck> Acks { get; set; } = [];
+}
+
+public sealed class CloudSyncPendingEntry
+{
+    public string Kind { get; set; } = string.Empty;
+    public string Id { get; set; } = string.Empty;
+    public long BaseRev { get; set; }
+    public long UpdatedAtMs { get; set; }
+    public bool Deleted { get; set; }
+    public CloudSyncManualTodoPayload? ManualTodo { get; set; }
+    public bool? FlagEnabled { get; set; }
+    public CloudSyncSchedulePayload? Schedule { get; set; }
+    public CloudSyncOverviewCardsPayload? OverviewCards { get; set; }
+}
+
+public sealed class CloudSyncLocalState
+{
+    public int SchemaVersion { get; set; } = DataCompatibility.CurrentSchemaVersion;
+    public long CursorRev { get; set; }
+    public long LastSyncedAtMs { get; set; }
+    public bool InitialSeeded { get; set; }
+    public Dictionary<string, long> RecordRevs { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, CloudSyncPendingEntry> Pending { get; set; } = new(StringComparer.Ordinal);
+}
+
+public sealed record CloudSyncOutcome(
+    bool Succeeded,
+    bool ManualTodosChanged,
+    bool LocalStateChanged,
+    bool ScheduleChanged,
+    bool OverviewCardsChanged,
+    int PushedCount,
+    int PulledCount,
+    long ServerRev,
+    string Message);

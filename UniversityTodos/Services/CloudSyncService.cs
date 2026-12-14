@@ -1,0 +1,1057 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using UniversityTodos.Models;
+
+namespace UniversityTodos.Services;
+
+/// <summary>云同步 Token 加密存储（Windows DPAPI / Android Keystore）。</summary>
+public sealed class CloudSyncTokenStore
+{
+    private readonly string _path;
+
+    public CloudSyncTokenStore(string? directory = null)
+    {
+        var dir = directory ?? AppPaths.DataDirectory;
+        _path = Path.Combine(dir, "cloud-sync-token.json");
+    }
+
+    public async Task<string> LoadAsync(CancellationToken ct = default)
+    {
+        var file = await ProtectedJsonStore.LoadAsync(
+            _path,
+            AppJsonContext.Default.CloudSyncTokenFile,
+            allowPlaintext: true,
+            ct: ct).ConfigureAwait(false);
+        return (file?.Token ?? string.Empty).Trim();
+    }
+
+    public async Task SaveAsync(string token, CancellationToken ct = default)
+    {
+        var clean = (token ?? string.Empty).Trim();
+        if (clean.Length == 0)
+        {
+            Clear();
+            return;
+        }
+        await ProtectedJsonStore.SaveAsync(
+            _path,
+            new CloudSyncTokenFile { Token = clean },
+            AppJsonContext.Default.CloudSyncTokenFile,
+            allowPlaintextFallback: true,
+            ct: ct).ConfigureAwait(false);
+    }
+
+    public void Clear()
+    {
+        try
+        {
+            if (File.Exists(_path)) File.Delete(_path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+}
+
+/// <summary>云同步本地游标与离线待推送队列持久化（<c>cloud-sync-state.json</c>）。</summary>
+public sealed class CloudSyncStateStore
+{
+    private readonly string _path;
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    public CloudSyncStateStore(string? directory = null)
+    {
+        var dir = directory ?? AppPaths.DataDirectory;
+        _path = Path.Combine(dir, "cloud-sync-state.json");
+    }
+
+    public async Task<CloudSyncLocalState> LoadAsync(CancellationToken ct = default)
+    {
+        if (!File.Exists(_path)) return new CloudSyncLocalState();
+        try
+        {
+            var text = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
+            var state = JsonSerializer.Deserialize(text, AppJsonContext.Default.CloudSyncLocalState)
+                        ?? new CloudSyncLocalState();
+            state.RecordRevs ??= new Dictionary<string, long>(StringComparer.Ordinal);
+            state.Pending ??= new Dictionary<string, CloudSyncPendingEntry>(StringComparer.Ordinal);
+            return state;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            return new CloudSyncLocalState();
+        }
+    }
+
+    public async Task SaveAsync(CloudSyncLocalState state, CancellationToken ct = default)
+    {
+        if (DataCompatibility.IsReadOnly) return;
+        var json = JsonSerializer.Serialize(state, AppJsonContext.Default.CloudSyncLocalState);
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var tmp = _path + ".tmp";
+            await File.WriteAllTextAsync(tmp, json, ct).ConfigureAwait(false);
+            File.Move(tmp, _path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 写盘失败不影响当次使用
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}
+
+/// <summary>云同步 HTTP 客户端（对接 <c>GET /v1/health</c> 与 <c>POST /v1/sync</c>）。</summary>
+public sealed class CloudSyncClient : IDisposable
+{
+    private readonly HttpClient _http;
+    private readonly HttpClient _sseHttp;
+    private readonly bool _ownsClient;
+
+    public CloudSyncClient(HttpMessageHandler? handler = null)
+    {
+        if (handler is not null)
+        {
+            _http = new HttpClient(handler, disposeHandler: false) { Timeout = TimeSpan.FromSeconds(20) };
+            _sseHttp = new HttpClient(handler, disposeHandler: false) { Timeout = Timeout.InfiniteTimeSpan };
+            _ownsClient = true;
+        }
+        else
+        {
+            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
+            _sseHttp = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
+            _ownsClient = true;
+        }
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("UniversityTodos-Sync/1");
+        _sseHttp.DefaultRequestHeaders.UserAgent.ParseAdd("UniversityTodos-Sync/1");
+    }
+
+    public async Task<CloudSyncHealthResponse> CheckHealthAsync(
+        string serverUrl, string token, CancellationToken ct = default)
+    {
+        var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
+        var cleanToken = ValidateToken(token);
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/v1/health");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        EnsureSuccess(resp, body);
+
+        return JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudSyncHealthResponse)
+               ?? throw new InvalidOperationException("服务端返回了空的健康检查响应");
+    }
+
+    public async Task<CloudSyncResponse> SyncAsync(
+        string serverUrl, string token, string deviceId, CloudSyncRequest payload, CancellationToken ct = default)
+    {
+        var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
+        var cleanToken = ValidateToken(token);
+        var cleanDeviceId = (deviceId ?? string.Empty).Trim();
+        if (cleanDeviceId.Length == 0)
+            throw new ArgumentException("设备标识无效");
+
+        var json = JsonSerializer.Serialize(payload, AppJsonContext.Default.CloudSyncRequest);
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/sync")
+        {
+            Content = new StringContent(json, Encoding.UTF8, "application/json")
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation("X-Device-Id", cleanDeviceId);
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        EnsureSuccess(resp, body);
+
+        return JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudSyncResponse)
+               ?? throw new InvalidOperationException("服务端返回了空的同步响应");
+    }
+
+    public async Task ListenEventsAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        Action<bool>? onConnectedChanged,
+        Func<string, CloudSyncEventPayload, Task> onEvent,
+        CancellationToken ct)
+    {
+        var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
+        var cleanToken = ValidateToken(token);
+        var cleanDeviceId = (deviceId ?? string.Empty).Trim();
+        if (cleanDeviceId.Length == 0)
+            throw new ArgumentException("设备标识无效");
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/v1/events");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        req.Headers.TryAddWithoutValidation("X-Device-Id", cleanDeviceId);
+
+        using var resp = await _sseHttp.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        if (!resp.IsSuccessStatusCode)
+        {
+            var errBody = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            EnsureSuccess(resp, errBody);
+        }
+
+        onConnectedChanged?.Invoke(true);
+        try
+        {
+            await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+
+            var currentEvent = "message";
+            var dataBuilder = new StringBuilder();
+
+            while (!ct.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line is null) break;
+
+                if (line.Length == 0)
+                {
+                    if (dataBuilder.Length > 0)
+                    {
+                        var json = dataBuilder.ToString().Trim();
+                        dataBuilder.Clear();
+                        try
+                        {
+                            var payload = JsonSerializer.Deserialize(json, AppJsonContext.Default.CloudSyncEventPayload);
+                            if (payload is not null)
+                                await onEvent(currentEvent, payload).ConfigureAwait(false);
+                        }
+                        catch (JsonException) { }
+                    }
+                    currentEvent = "message";
+                    continue;
+                }
+
+                if (line[0] == ':') continue;
+                if (line.StartsWith("event:", StringComparison.Ordinal))
+                    currentEvent = line[6..].Trim();
+                else if (line.StartsWith("data:", StringComparison.Ordinal))
+                {
+                    if (dataBuilder.Length > 0) dataBuilder.Append('\n');
+                    dataBuilder.Append(line[5..].TrimStart());
+                }
+            }
+        }
+        finally
+        {
+            onConnectedChanged?.Invoke(false);
+        }
+    }
+
+    private static string ValidateToken(string token)
+    {
+        var clean = (token ?? string.Empty).Trim();
+        if (clean.Length < 32)
+            throw new ArgumentException("同步 Token 至少需要 32 个字符");
+        return clean;
+    }
+
+    private static void EnsureSuccess(HttpResponseMessage resp, string body)
+    {
+        if (resp.IsSuccessStatusCode) return;
+        string? serverMsg = null;
+        try
+        {
+            var err = JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudSyncErrorResponse);
+            serverMsg = err?.Error;
+        }
+        catch (JsonException) { }
+
+        var code = (int)resp.StatusCode;
+        var detail = string.IsNullOrWhiteSpace(serverMsg) ? resp.ReasonPhrase : serverMsg;
+        throw new HttpRequestException($"HTTP {code}：{detail}", null, resp.StatusCode);
+    }
+
+    public void Dispose()
+    {
+        if (_ownsClient)
+        {
+            _http.Dispose();
+            _sseHttp.Dispose();
+        }
+    }
+}
+
+/// <summary>
+/// 客户端双向增量同步引擎：管理本地脏队列、首次全量合并与远端增量落地。
+/// </summary>
+public sealed class CloudSyncEngine
+{
+    private readonly CloudSyncStateStore _stateStore;
+    private readonly CloudSyncClient _client;
+    private readonly Func<long> _nowMs;
+    private readonly SemaphoreSlim _syncLock = new(1, 1);
+    private CloudSyncLocalState _state = new();
+    private bool _loaded;
+
+    public CloudSyncEngine(
+        CloudSyncStateStore? stateStore = null,
+        CloudSyncClient? client = null,
+        Func<long>? nowMs = null)
+    {
+        _stateStore = stateStore ?? new CloudSyncStateStore();
+        _client = client ?? new CloudSyncClient();
+        _nowMs = nowMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+    }
+
+    public long CursorRev => _state.CursorRev;
+    public long LastSyncedAtMs => _state.LastSyncedAtMs;
+    public int PendingCount => _state.Pending.Count;
+
+    public async Task LoadAsync(CancellationToken ct = default)
+    {
+        if (_loaded) return;
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_loaded) return;
+            _state = await _stateStore.LoadAsync(ct).ConfigureAwait(false);
+            _loaded = true;
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task ResetCursorAsync(CancellationToken ct = default)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _state.CursorRev = 0;
+            _state.InitialSeeded = false;
+            _state.RecordRevs.Clear();
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task ClearLocalStateAsync(CancellationToken ct = default)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _state = new CloudSyncLocalState();
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task RecordScheduleUpsertAsync(
+        string? termStartDate,
+        IReadOnlyList<PeriodSlot> periods,
+        IReadOnlyList<PeriodScheduleProfile> periodSchedules,
+        CancellationToken ct = default)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindSchedule, CloudSyncProtocol.ScheduleRecordId);
+            _state.RecordRevs.TryGetValue(key, out var baseRev);
+            _state.Pending[key] = new CloudSyncPendingEntry
+            {
+                Kind = CloudSyncProtocol.KindSchedule,
+                Id = CloudSyncProtocol.ScheduleRecordId,
+                BaseRev = baseRev,
+                UpdatedAtMs = _nowMs(),
+                Deleted = false,
+                Schedule = ToSchedulePayload(termStartDate, periods, periodSchedules),
+            };
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task RecordOverviewCardsUpsertAsync(
+        IReadOnlyList<OverviewCardConfig> cards,
+        CancellationToken ct = default)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindOverviewCards, CloudSyncProtocol.OverviewCardsRecordId);
+            _state.RecordRevs.TryGetValue(key, out var baseRev);
+            _state.Pending[key] = new CloudSyncPendingEntry
+            {
+                Kind = CloudSyncProtocol.KindOverviewCards,
+                Id = CloudSyncProtocol.OverviewCardsRecordId,
+                BaseRev = baseRev,
+                UpdatedAtMs = _nowMs(),
+                Deleted = false,
+                OverviewCards = ToOverviewCardsPayload(cards),
+            };
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task RecordManualUpsertAsync(TodoItem item, CancellationToken ct = default)
+    {
+        if (!item.IsManual || string.IsNullOrWhiteSpace(item.Id)) return;
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindManualTodo, item.Id);
+            _state.RecordRevs.TryGetValue(key, out var baseRev);
+            _state.Pending[key] = new CloudSyncPendingEntry
+            {
+                Kind = CloudSyncProtocol.KindManualTodo,
+                Id = item.Id,
+                BaseRev = baseRev,
+                UpdatedAtMs = _nowMs(),
+                Deleted = false,
+                ManualTodo = ToPayload(item),
+            };
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task RecordManualDeleteAsync(string id, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return;
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var now = _nowMs();
+            var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindManualTodo, id);
+            _state.RecordRevs.TryGetValue(key, out var baseRev);
+            _state.Pending[key] = new CloudSyncPendingEntry
+            {
+                Kind = CloudSyncProtocol.KindManualTodo,
+                Id = id,
+                BaseRev = baseRev,
+                UpdatedAtMs = now,
+                Deleted = true,
+            };
+
+            foreach (var bucket in new[] { "done", "star", "myday" })
+            {
+                var fid = CloudSyncProtocol.FlagRecordId(bucket, id);
+                var fkey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindLocalFlag, fid);
+                if (_state.RecordRevs.ContainsKey(fkey) || _state.Pending.ContainsKey(fkey))
+                {
+                    _state.RecordRevs.TryGetValue(fkey, out var fBaseRev);
+                    _state.Pending[fkey] = new CloudSyncPendingEntry
+                    {
+                        Kind = CloudSyncProtocol.KindLocalFlag,
+                        Id = fid,
+                        BaseRev = fBaseRev,
+                        UpdatedAtMs = now,
+                        Deleted = false,
+                        FlagEnabled = false,
+                    };
+                }
+            }
+
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public async Task RecordLocalFlagAsync(string bucket, string targetId, bool enabled, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(targetId)) return;
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            var id = CloudSyncProtocol.FlagRecordId(bucket, targetId);
+            var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindLocalFlag, id);
+            _state.RecordRevs.TryGetValue(key, out var baseRev);
+            _state.Pending[key] = new CloudSyncPendingEntry
+            {
+                Kind = CloudSyncProtocol.KindLocalFlag,
+                Id = id,
+                BaseRev = baseRev,
+                UpdatedAtMs = _nowMs(),
+                Deleted = false,
+                FlagEnabled = enabled,
+            };
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    public Task<CloudSyncHealthResponse> CheckHealthAsync(
+        string serverUrl, string token, CancellationToken ct = default) =>
+        _client.CheckHealthAsync(serverUrl, token, ct);
+
+    public Task ListenEventsAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        Action<bool>? onConnectedChanged,
+        Func<string, CloudSyncEventPayload, Task> onEvent,
+        CancellationToken ct) =>
+        _client.ListenEventsAsync(serverUrl, token, deviceId, onConnectedChanged, onEvent, ct);
+
+    public Task<CloudSyncOutcome> SyncOnceAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        List<TodoItem> manualTodos,
+        LocalState localState,
+        CancellationToken ct = default) =>
+        SyncOnceAsync(
+            serverUrl,
+            token,
+            deviceId,
+            new CloudSyncDataBag { ManualTodos = manualTodos, LocalState = localState },
+            new CloudSyncScope(ManualTodos: true, PeriodSchedules: false, OverviewCards: false),
+            ct);
+
+    /// <summary>
+    /// 执行一轮双向增量同步：
+    /// 1) 首次接入时按启用范围自动把本机既有数据纳入待推批次；
+    /// 2) 调用 <c>POST /v1/sync</c>；
+    /// 3) 更新游标与各记录 rev，并把远端增量合并回 <paramref name="bag"/>。
+    /// </summary>
+    public async Task<CloudSyncOutcome> SyncOnceAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        CloudSyncDataBag bag,
+        CloudSyncScope scope,
+        CancellationToken ct = default)
+    {
+        await LoadAsync(ct).ConfigureAwait(false);
+        await _syncLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (!_state.InitialSeeded && _state.CursorRev == 0)
+            {
+                SeedInitialPending(bag, scope, _nowMs());
+            }
+
+            var outgoingSnapshots = _state.Pending.Values
+                .Where(e => IsAllowedByScope(e.Kind, scope))
+                .OrderBy(e => e.UpdatedAtMs)
+                .Take(500)
+                .ToList();
+
+            var req = new CloudSyncRequest
+            {
+                Protocol = CloudSyncProtocol.Version,
+                CursorRev = _state.CursorRev,
+                Changes = outgoingSnapshots.Select(ToWireChange).ToList(),
+            };
+
+            var resp = await _client.SyncAsync(serverUrl, token, deviceId, req, ct).ConfigureAwait(false);
+
+            // 1) 处理 ACK：清理未在途被再次修改的待推条目
+            var sentTimestamps = outgoingSnapshots.ToDictionary(
+                e => CloudSyncProtocol.RecordKey(e.Kind, e.Id),
+                e => e.UpdatedAtMs,
+                StringComparer.Ordinal);
+
+            var pushedAccepted = 0;
+            foreach (var ack in resp.Acks ?? [])
+            {
+                var key = CloudSyncProtocol.RecordKey(ack.Kind, ack.Id);
+                if (ack.Rev > 0) _state.RecordRevs[key] = ack.Rev;
+                if (ack.Accepted) pushedAccepted++;
+
+                if (_state.Pending.TryGetValue(key, out var cur)
+                    && sentTimestamps.TryGetValue(key, out var sentTs)
+                    && cur.UpdatedAtMs == sentTs)
+                {
+                    _state.Pending.Remove(key);
+                }
+            }
+
+            // 2) 合并远端增量（包含冲突胜出条目）
+            var manualChanged = false;
+            var flagChanged = false;
+            var scheduleChanged = false;
+            var overviewCardsChanged = false;
+            var pulledCount = 0;
+
+            foreach (var remote in resp.Changes ?? [])
+            {
+                var key = CloudSyncProtocol.RecordKey(remote.Kind, remote.Id);
+                if (remote.Rev > 0) _state.RecordRevs[key] = remote.Rev;
+
+                if (!IsAllowedByScope(remote.Kind, scope)) continue;
+                pulledCount++;
+
+                if (string.Equals(remote.Kind, CloudSyncProtocol.KindManualTodo, StringComparison.Ordinal))
+                {
+                    if (ApplyRemoteManualTodo(bag.ManualTodos, remote))
+                        manualChanged = true;
+                }
+                else if (string.Equals(remote.Kind, CloudSyncProtocol.KindLocalFlag, StringComparison.Ordinal))
+                {
+                    if (ApplyRemoteLocalFlag(bag.LocalState, remote))
+                        flagChanged = true;
+                }
+                else if (string.Equals(remote.Kind, CloudSyncProtocol.KindSchedule, StringComparison.Ordinal)
+                         && string.Equals(remote.Id, CloudSyncProtocol.ScheduleRecordId, StringComparison.Ordinal))
+                {
+                    if (ApplyRemoteSchedule(bag, remote))
+                        scheduleChanged = true;
+                }
+                else if (string.Equals(remote.Kind, CloudSyncProtocol.KindOverviewCards, StringComparison.Ordinal)
+                         && string.Equals(remote.Id, CloudSyncProtocol.OverviewCardsRecordId, StringComparison.Ordinal))
+                {
+                    if (ApplyRemoteOverviewCards(bag, remote))
+                        overviewCardsChanged = true;
+                }
+            }
+
+            if (resp.ServerRev > _state.CursorRev)
+                _state.CursorRev = resp.ServerRev;
+            _state.InitialSeeded = true;
+            _state.LastSyncedAtMs = _nowMs();
+            await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+
+            var msg = $"同步完成（版本 #{_state.CursorRev}，推送 {pushedAccepted} 条，拉取 {pulledCount} 条）";
+            return new CloudSyncOutcome(
+                true, manualChanged, flagChanged, scheduleChanged, overviewCardsChanged,
+                pushedAccepted, pulledCount, _state.CursorRev, msg);
+        }
+        finally
+        {
+            _syncLock.Release();
+        }
+    }
+
+    private static bool IsAllowedByScope(string kind, CloudSyncScope scope) => kind switch
+    {
+        CloudSyncProtocol.KindManualTodo or CloudSyncProtocol.KindLocalFlag => scope.ManualTodos,
+        CloudSyncProtocol.KindSchedule => scope.PeriodSchedules,
+        CloudSyncProtocol.KindOverviewCards => scope.OverviewCards,
+        _ => false,
+    };
+
+    private void SeedInitialPending(CloudSyncDataBag bag, CloudSyncScope scope, long nowMs)
+    {
+        if (scope.ManualTodos)
+        {
+            foreach (var item in bag.ManualTodos)
+            {
+                if (!item.IsManual || string.IsNullOrWhiteSpace(item.Id)) continue;
+                var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindManualTodo, item.Id);
+                if (_state.Pending.ContainsKey(key)) continue;
+                _state.Pending[key] = new CloudSyncPendingEntry
+                {
+                    Kind = CloudSyncProtocol.KindManualTodo,
+                    Id = item.Id,
+                    BaseRev = 0,
+                    UpdatedAtMs = nowMs,
+                    Deleted = false,
+                    ManualTodo = ToPayload(item),
+                };
+            }
+
+            SeedBucket("done", bag.LocalState.Done, nowMs);
+            SeedBucket("read", bag.LocalState.ReadAnnouncements, nowMs);
+            SeedBucket("star", bag.LocalState.Starred, nowMs);
+            SeedBucket("myday", bag.LocalState.InMyDay, nowMs);
+        }
+
+        if (scope.PeriodSchedules && (bag.Periods.Count > 0 || bag.PeriodSchedules.Count > 0 || !string.IsNullOrWhiteSpace(bag.TermStartDate)))
+        {
+            var skey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindSchedule, CloudSyncProtocol.ScheduleRecordId);
+            if (!_state.Pending.ContainsKey(skey))
+            {
+                _state.Pending[skey] = new CloudSyncPendingEntry
+                {
+                    Kind = CloudSyncProtocol.KindSchedule,
+                    Id = CloudSyncProtocol.ScheduleRecordId,
+                    BaseRev = 0,
+                    UpdatedAtMs = nowMs,
+                    Deleted = false,
+                    Schedule = ToSchedulePayload(bag.TermStartDate, bag.Periods, bag.PeriodSchedules),
+                };
+            }
+        }
+
+        if (scope.OverviewCards && bag.OverviewCards.Count > 0)
+        {
+            var okey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindOverviewCards, CloudSyncProtocol.OverviewCardsRecordId);
+            if (!_state.Pending.ContainsKey(okey))
+            {
+                _state.Pending[okey] = new CloudSyncPendingEntry
+                {
+                    Kind = CloudSyncProtocol.KindOverviewCards,
+                    Id = CloudSyncProtocol.OverviewCardsRecordId,
+                    BaseRev = 0,
+                    UpdatedAtMs = nowMs,
+                    Deleted = false,
+                    OverviewCards = ToOverviewCardsPayload(bag.OverviewCards),
+                };
+            }
+        }
+    }
+
+    private void SeedBucket(string bucket, IEnumerable<string> ids, long nowMs)
+    {
+        foreach (var targetId in ids)
+        {
+            if (string.IsNullOrWhiteSpace(targetId)) continue;
+            var id = CloudSyncProtocol.FlagRecordId(bucket, targetId);
+            var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindLocalFlag, id);
+            if (_state.Pending.ContainsKey(key)) continue;
+            _state.Pending[key] = new CloudSyncPendingEntry
+            {
+                Kind = CloudSyncProtocol.KindLocalFlag,
+                Id = id,
+                BaseRev = 0,
+                UpdatedAtMs = nowMs,
+                Deleted = false,
+                FlagEnabled = true,
+            };
+        }
+    }
+
+    private static CloudSyncWireChange ToWireChange(CloudSyncPendingEntry entry)
+    {
+        JsonElement? payload = null;
+        if (!entry.Deleted)
+        {
+            if (entry.Kind == CloudSyncProtocol.KindManualTodo && entry.ManualTodo is not null)
+            {
+                payload = JsonSerializer.SerializeToElement(
+                    entry.ManualTodo, AppJsonContext.Default.CloudSyncManualTodoPayload);
+            }
+            else if (entry.Kind == CloudSyncProtocol.KindLocalFlag && entry.FlagEnabled is { } enabled)
+            {
+                payload = JsonSerializer.SerializeToElement(
+                    new CloudSyncLocalFlagPayload { Enabled = enabled },
+                    AppJsonContext.Default.CloudSyncLocalFlagPayload);
+            }
+            else if (entry.Kind == CloudSyncProtocol.KindSchedule && entry.Schedule is not null)
+            {
+                payload = JsonSerializer.SerializeToElement(
+                    entry.Schedule,
+                    AppJsonContext.Default.CloudSyncSchedulePayload);
+            }
+            else if (entry.Kind == CloudSyncProtocol.KindOverviewCards && entry.OverviewCards is not null)
+            {
+                payload = JsonSerializer.SerializeToElement(
+                    entry.OverviewCards,
+                    AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+            }
+        }
+
+        return new CloudSyncWireChange
+        {
+            Kind = entry.Kind,
+            Id = entry.Id,
+            BaseRev = entry.BaseRev,
+            UpdatedAtMs = entry.UpdatedAtMs,
+            Deleted = entry.Deleted,
+            Payload = payload,
+        };
+    }
+
+    private static CloudSyncManualTodoPayload ToPayload(TodoItem item) => new()
+    {
+        Title = (item.Title ?? string.Empty).Trim(),
+        DueAtMs = item.DueAt?.ToUnixTimeMilliseconds(),
+        RemindAtMs = item.RemindAt?.ToUnixTimeMilliseconds(),
+        Priority = CloudSyncProtocol.PriorityToWire(item.Priority),
+        Tags = ManualTodoStore.NormalizeTags(item.Tags),
+        Note = (item.Note ?? string.Empty).Trim(),
+    };
+
+    private static bool ApplyRemoteManualTodo(List<TodoItem> manualTodos, CloudSyncRemoteChange remote)
+    {
+        var idx = manualTodos.FindIndex(i => string.Equals(i.Id, remote.Id, StringComparison.Ordinal));
+        if (remote.Deleted)
+        {
+            if (idx >= 0)
+            {
+                manualTodos.RemoveAt(idx);
+                return true;
+            }
+            return false;
+        }
+
+        if (remote.Payload is not { ValueKind: JsonValueKind.Object } el)
+            return false;
+
+        var payload = el.Deserialize(AppJsonContext.Default.CloudSyncManualTodoPayload);
+        if (payload is null || string.IsNullOrWhiteSpace(payload.Title))
+            return false;
+
+        var normalizedTitle = payload.Title.Trim();
+        var dueAt = payload.DueAtMs is { } d ? DateTimeOffset.FromUnixTimeMilliseconds(d).ToLocalTime() : (DateTimeOffset?)null;
+        var remindAt = payload.RemindAtMs is { } r ? DateTimeOffset.FromUnixTimeMilliseconds(r).ToLocalTime() : (DateTimeOffset?)null;
+        var priority = CloudSyncProtocol.PriorityFromWire(payload.Priority);
+        if (priority == TodoPriority.Urgent) priority = TodoPriority.High;
+        var tags = ManualTodoStore.NormalizeTags(payload.Tags);
+        var note = string.IsNullOrWhiteSpace(payload.Note) ? null : payload.Note.Trim();
+
+        if (idx >= 0)
+        {
+            var cur = manualTodos[idx];
+            var same = cur.Title == normalizedTitle
+                       && cur.DueAt?.ToUnixTimeMilliseconds() == payload.DueAtMs
+                       && cur.RemindAt?.ToUnixTimeMilliseconds() == payload.RemindAtMs
+                       && cur.Priority == priority
+                       && string.Equals(cur.Note ?? string.Empty, note ?? string.Empty, StringComparison.Ordinal)
+                       && cur.Tags.SequenceEqual(tags, StringComparer.Ordinal);
+            if (same) return false;
+
+            cur.Title = normalizedTitle;
+            cur.DueAt = dueAt;
+            cur.RemindAt = remindAt;
+            cur.Priority = priority;
+            cur.Tags = tags;
+            cur.Note = note;
+            return true;
+        }
+
+        if (!remote.Id.StartsWith("man-", StringComparison.Ordinal))
+            return false;
+
+        manualTodos.Add(new TodoItem
+        {
+            Id = remote.Id,
+            Kind = TodoKind.Custom,
+            Title = normalizedTitle,
+            CourseName = string.Empty,
+            Status = TodoStatus.NotStarted,
+            DueAt = dueAt,
+            RemindAt = remindAt,
+            Priority = priority,
+            Tags = tags,
+            Note = note,
+        });
+        return true;
+    }
+
+    private static bool ApplyRemoteLocalFlag(LocalState localState, CloudSyncRemoteChange remote)
+    {
+        if (!CloudSyncProtocol.TryParseFlagRecordId(remote.Id, out var bucket, out var targetId))
+            return false;
+        if (remote.Payload is not { ValueKind: JsonValueKind.Object } el)
+            return false;
+        var payload = el.Deserialize(AppJsonContext.Default.CloudSyncLocalFlagPayload);
+        if (payload is null) return false;
+
+        var set = bucket switch
+        {
+            "done" => localState.Done,
+            "read" => localState.ReadAnnouncements,
+            "star" => localState.Starred,
+            "myday" => localState.InMyDay,
+            _ => null,
+        };
+        if (set is null) return false;
+
+        return payload.Enabled ? set.Add(targetId) : set.Remove(targetId);
+    }
+
+    private static CloudSyncSchedulePayload ToSchedulePayload(
+        string? termStartDate,
+        IReadOnlyList<PeriodSlot> periods,
+        IReadOnlyList<PeriodScheduleProfile> periodSchedules)
+    {
+        var normalizedProfiles = Timetable.NormalizePeriodSchedules(periodSchedules, periods);
+        var defaultPeriods = Timetable.GetDefaultPeriods(normalizedProfiles, periods);
+        return new CloudSyncSchedulePayload
+        {
+            TermStartDate = (termStartDate ?? string.Empty).Trim(),
+            Periods = defaultPeriods.Select(p => new CloudSyncPeriodSlotDto
+            {
+                Period = p.Period,
+                StartTime = p.StartTime,
+                EndTime = p.EndTime,
+            }).ToList(),
+            PeriodSchedules = normalizedProfiles.Select(prof => new CloudSyncPeriodProfileDto
+            {
+                Id = prof.Id,
+                Name = prof.Name,
+                ActiveWeeks = prof.ActiveWeeks,
+                ActiveWeekdays = prof.ActiveWeekdays,
+                LocationKeywords = prof.LocationKeywords,
+                Periods = prof.Periods.Select(p => new CloudSyncPeriodSlotDto
+                {
+                    Period = p.Period,
+                    StartTime = p.StartTime,
+                    EndTime = p.EndTime,
+                }).ToList(),
+            }).ToList(),
+        };
+    }
+
+    private static CloudSyncOverviewCardsPayload ToOverviewCardsPayload(IReadOnlyList<OverviewCardConfig> cards) => new()
+    {
+        Cards = cards.Select(c => new CloudSyncOverviewCardDto
+        {
+            Id = c.Id,
+            Kind = c.Kind,
+            Title = c.Title,
+            Value = c.Value,
+            Unit = c.Unit,
+            Subtitle = c.Subtitle,
+            TagText = c.TagText,
+            TargetDate = c.TargetDate,
+            TargetUrl = c.TargetUrl,
+            AccentKind = c.AccentKind,
+        }).ToList(),
+    };
+
+    private static bool ApplyRemoteSchedule(CloudSyncDataBag bag, CloudSyncRemoteChange remote)
+    {
+        if (remote.Deleted || remote.Payload is not { ValueKind: JsonValueKind.Object } el)
+            return false;
+        var payload = el.Deserialize(AppJsonContext.Default.CloudSyncSchedulePayload);
+        if (payload is null) return false;
+
+        var changed = false;
+
+        // 1) 学期第一周周一（空串视为 null）
+        var remoteDate = string.IsNullOrWhiteSpace(payload.TermStartDate) ? null : payload.TermStartDate.Trim();
+        if (remoteDate is null || Timetable.ParseDate(remoteDate) is not null)
+        {
+            if (!string.Equals(bag.TermStartDate, remoteDate, StringComparison.Ordinal))
+            {
+                bag.TermStartDate = remoteDate;
+                changed = true;
+            }
+        }
+
+        // 2) 多套时间表优先；若远端来自鸿蒙端只带了默认 periods（periodSchedules 为空），保留本机额外错峰套数
+        if (payload.PeriodSchedules is { Count: > 0 })
+        {
+            var incomingProfiles = payload.PeriodSchedules
+                .Where(p => p.Periods is { Count: > 0 })
+                .Select(p => new PeriodScheduleProfile
+                {
+                    Id = p.Id,
+                    Name = p.Name,
+                    ActiveWeeks = p.ActiveWeeks ?? string.Empty,
+                    ActiveWeekdays = p.ActiveWeekdays ?? string.Empty,
+                    LocationKeywords = p.LocationKeywords ?? string.Empty,
+                    Periods = p.Periods.Select(s => new PeriodSlot
+                    {
+                        Period = s.Period,
+                        StartTime = s.StartTime,
+                        EndTime = s.EndTime,
+                    }).ToList(),
+                }).ToList();
+
+            if (incomingProfiles.Count > 0)
+            {
+                var normalized = Timetable.NormalizePeriodSchedules(incomingProfiles, bag.Periods);
+                var defaultSlots = Timetable.ClonePeriods(Timetable.GetDefaultPeriods(normalized, bag.Periods));
+                var beforeJson = JsonSerializer.Serialize(
+                    ToSchedulePayload(bag.TermStartDate, bag.Periods, bag.PeriodSchedules),
+                    AppJsonContext.Default.CloudSyncSchedulePayload);
+                var afterJson = JsonSerializer.Serialize(
+                    ToSchedulePayload(bag.TermStartDate, defaultSlots, normalized),
+                    AppJsonContext.Default.CloudSyncSchedulePayload);
+                if (!string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
+                {
+                    bag.PeriodSchedules = normalized;
+                    bag.Periods = defaultSlots;
+                    changed = true;
+                }
+            }
+        }
+        else if (payload.Periods is { Count: > 0 })
+        {
+            var incomingSlots = payload.Periods.Select(s => new PeriodSlot
+            {
+                Period = s.Period,
+                StartTime = s.StartTime,
+                EndTime = s.EndTime,
+            }).ToList();
+            try
+            {
+                Timetable.ValidatePeriods(incomingSlots);
+                var normalized = Timetable.NormalizePeriodSchedules(bag.PeriodSchedules, bag.Periods);
+                normalized[0].Periods = Timetable.ClonePeriods(incomingSlots);
+                bag.PeriodSchedules = normalized;
+                bag.Periods = Timetable.ClonePeriods(incomingSlots);
+                changed = true;
+            }
+            catch (ArgumentException) { }
+        }
+
+        return changed;
+    }
+
+    private static bool ApplyRemoteOverviewCards(CloudSyncDataBag bag, CloudSyncRemoteChange remote)
+    {
+        if (remote.Deleted || remote.Payload is not { ValueKind: JsonValueKind.Object } el)
+            return false;
+        var payload = el.Deserialize(AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+        if (payload?.Cards is null) return false;
+
+        var incoming = payload.Cards.Select(c => new OverviewCardConfig
+        {
+            Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString("N")[..8] : c.Id.Trim(),
+            Kind = string.IsNullOrWhiteSpace(c.Kind) ? OverviewCardConfig.KindCustom : c.Kind.Trim(),
+            Title = c.Title ?? string.Empty,
+            Value = c.Value ?? string.Empty,
+            Unit = c.Unit ?? string.Empty,
+            Subtitle = c.Subtitle ?? string.Empty,
+            TagText = c.TagText ?? string.Empty,
+            TargetDate = string.IsNullOrWhiteSpace(c.TargetDate) ? null : c.TargetDate.Trim(),
+            TargetUrl = string.IsNullOrWhiteSpace(c.TargetUrl) ? null : c.TargetUrl.Trim(),
+            AccentKind = c.AccentKind is "accent" or "warn" or "ok" ? c.AccentKind : "accent",
+        }).ToList();
+
+        var beforeJson = JsonSerializer.Serialize(
+            ToOverviewCardsPayload(bag.OverviewCards),
+            AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+        var afterJson = JsonSerializer.Serialize(
+            ToOverviewCardsPayload(incoming),
+            AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+        if (string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
+            return false;
+
+        bag.OverviewCards = incoming;
+        return true;
+    }
+}

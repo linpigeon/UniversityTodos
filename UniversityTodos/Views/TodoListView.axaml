@@ -57,7 +57,38 @@
               <TextBlock Text="新建待办" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
-          <!-- 移动端顶栏改为搜索展开切换键（新建已下沉至右下角 M3 FAB，拇指可达） -->
+          <!-- 移动端顶栏云同步状态云朵 + 搜索展开切换键 -->
+          <Button Classes="tool" Padding="6"
+                  Command="{Binding CloudSyncActionCommand}"
+                  IsVisible="{Binding DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}"
+                  ToolTip.Tip="{Binding CloudSyncTooltipText}">
+            <Grid Width="19" Height="15">
+              <Path Width="16" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Fill="#16A34A" IsVisible="{Binding IsCloudSyncStateOk}"
+                    Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+              <Path Width="16" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Fill="#2563EB" IsVisible="{Binding IsCloudSyncing}"
+                    Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+              <Path Width="16" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Fill="#D97706" IsVisible="{Binding IsCloudSyncStatePending}"
+                    Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+              <Path Width="16" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Fill="#DC2626" IsVisible="{Binding IsCloudSyncStateError}"
+                    Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+              <Path Width="16" Height="12" Stretch="Uniform" HorizontalAlignment="Left" VerticalAlignment="Center"
+                    Opacity="0.6" Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.6" Fill="Transparent"
+                    IsVisible="{Binding IsCloudSyncStateIdle}"
+                    Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+              <Ellipse Width="6" Height="6" Fill="#16A34A" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       IsVisible="{Binding IsCloudSyncStateOk}" />
+              <Ellipse Width="6" Height="6" Fill="#2563EB" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       IsVisible="{Binding IsCloudSyncing}" />
+              <Ellipse Width="6" Height="6" Fill="#D97706" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       IsVisible="{Binding IsCloudSyncStatePending}" />
+              <Ellipse Width="6" Height="6" Fill="#DC2626" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                       IsVisible="{Binding IsCloudSyncStateError}" />
+            </Grid>
+          </Button>
           <Button Name="MobileSearchToggleButton" Classes="tool" Click="OnToggleMobileSearchClick"
                   IsVisible="{Binding DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}"
                   ToolTip.Tip="搜索待办">

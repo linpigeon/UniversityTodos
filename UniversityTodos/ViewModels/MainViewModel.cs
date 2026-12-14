@@ -168,6 +168,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var settings = AppSettings.Current;
         _themeModeIndex = settings.ThemeModeIndex;
         _wallpaperOpacityPercent = settings.WallpaperOpacityPercent;
+        InitCloudSyncFromSettings();
         _listGroupModeIndex = AppSettings.NormalizeListGroupMode(settings.ListGroupModeIndex);
         _listSortModeIndex = AppSettings.NormalizeListSortMode(settings.ListSortModeIndex);
         ApplyTheme();
@@ -261,6 +262,8 @@ public sealed partial class MainViewModel : ViewModelBase
             // 即便雨课堂 401 失效，学习通/批改网本轮拉回的新数据仍应正常合并落盘。
             await Dispatcher.UIThread.InvokeAsync(
                 () => ApplySyncResult(batch, localStateTask.Result, localStateVersion));
+            if (CloudSyncEnabled)
+                await Dispatcher.UIThread.InvokeAsync(() => SyncCloudAsync(silent: true));
             if (batch.YktAuthFailure is { } yktFailure)
             {
                 await RecordSessionAuthFailureAsync(yktFailure).ConfigureAwait(false);
@@ -551,6 +554,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         AppSettings.Current.TermStartDate = normalized;
         AppSettings.Current.Save();
+        EnqueueCloudScheduleUpsert();
         RebuildTimetable();
         RaiseClassReminderHint();
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
@@ -1564,6 +1568,7 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
+            EnqueueCloudScheduleUpsert();
         }
         catch (Exception ex)
         {
@@ -1843,6 +1848,7 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
+            EnqueueCloudScheduleUpsert();
         }
         catch (Exception ex)
         {
@@ -2270,6 +2276,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         await Task.WhenAll(localStateTask, manualTodoTask, todoCacheTask).ConfigureAwait(true);
         _localState = localStateTask.Result;
+        _ = InitializeCloudSyncAsync();
 
         // 待办先上缓存：首屏列表秒开，网络同步在后台追平。
         // 缓存加载时已做合法性校验（坏条目在 TodoCacheStore 里被丢弃）。
@@ -4023,6 +4030,8 @@ public sealed partial class MainViewModel : ViewModelBase
             // （issue #1）。StartAsync 幂等于重启——只在没在跑时才调用，间隔 0 时内部自停。
             if (!AutoSync.IsRunning)
                 await AutoSync.StartAsync(AppSettings.Current.AutoRefreshMinutes).ConfigureAwait(true);
+            if (CloudSyncEnabled)
+                _ = SyncCloudAsync(silent: true);
         }
         catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
         {
@@ -4601,6 +4610,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 版本自增：让在途同步知道「内存里的本地状态比它加载的快照新」。
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
+        EnqueueCloudLocalFlag(item.Kind == TodoKind.Announcement ? "read" : "done", item.Id, item.IsDone);
         RefreshReminderSnapshot();
         List.Rebuild();
         RefreshNavState();
@@ -4622,7 +4632,11 @@ public sealed partial class MainViewModel : ViewModelBase
     public async Task<string?> AddManualTodoAsync(ManualTodoDraft draft)
     {
         var id = await _manualTodoCoordinator.AddAsync(draft).ConfigureAwait(true);
-        if (id is not null) RebuildAfterManualChange(id);
+        if (id is not null)
+        {
+            EnqueueCloudManualUpsert(_manualTodoCoordinator.FindById(id), isNew: true);
+            RebuildAfterManualChange(id);
+        }
         return id;
     }
 
@@ -4631,7 +4645,10 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (!item.IsManual) return;
         if (await _manualTodoCoordinator.UpdateAsync(item.Id, draft).ConfigureAwait(true))
+        {
+            EnqueueCloudManualUpsert(_manualTodoCoordinator.FindById(item.Id));
             RebuildAfterManualChange(item.Id);
+        }
     }
 
     /// <summary>删除自建事项，并清掉它在本地状态里的标记。</summary>
@@ -4644,6 +4661,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _localState.InMyDay.Remove(item.Id);
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
+        EnqueueCloudManualDelete(item.Id);
         RebuildAfterManualChange(null);
     }
 
@@ -4667,6 +4685,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
+        EnqueueCloudLocalFlag("star", item.Id, item.IsStarred);
     }
 
     /// <summary>加入/移出「我的一天」。</summary>
@@ -4678,6 +4697,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
+        EnqueueCloudLocalFlag("myday", item.Id, item.InMyDay);
         ApplyFilter();
         RefreshNavState();
         OnPropertyChanged(nameof(ListSubtitle));
@@ -4878,11 +4898,16 @@ public sealed partial class MainViewModel : ViewModelBase
             return new MarkAllReadResult(false, false, "未登录", false);
 
         // ① 本地先落地。
+        var markedIds = new List<string>();
         foreach (var a in _lastResult?.Announcements ?? [])
+        {
             _localState.ReadAnnouncements.Add(a.Id);
+            markedIds.Add(a.Id);
+        }
 
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
+        EnqueueCloudLocalFlagsBatch("read", markedIds, true);
 
         foreach (var i in _cache.Where(i => i.Kind == TodoKind.Announcement))
             i.IsDone = true;

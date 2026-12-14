@@ -168,9 +168,9 @@
                   <TextBlock Classes="icon" Text="&#xF019;" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                  <TextBlock Text="应用更新与数据备份" FontSize="15.5" FontWeight="Medium"
+                  <TextBlock Text="应用更新、云同步与备份" FontSize="15.5" FontWeight="Medium"
                              Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="检查新版本 · 导出与恢复备份" FontSize="12.5"
+                  <TextBlock Text="{Binding SettingsCloudSyncSummary}" FontSize="12.5"
                              TextTrimming="CharacterEllipsis"
                              Foreground="{DynamicResource TodoTextSecondary}" />
                 </StackPanel>
@@ -1289,6 +1289,121 @@
             </StackPanel>
             </Border>
 
+            <!-- 自建事项云同步（Windows / Android / 鸿蒙三端互通） -->
+            <Border Classes="settings-card">
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                    <TextBlock Text="自建事项云同步" FontSize="14" FontWeight="SemiBold"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <Border CornerRadius="999" Padding="8,2"
+                            Background="{DynamicResource TodoHover}"
+                            VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <Ellipse Width="7" Height="7" Fill="#16A34A" IsVisible="{Binding IsCloudSyncStateOk}" />
+                        <Ellipse Width="7" Height="7" Fill="#2563EB" IsVisible="{Binding IsCloudSyncing}" />
+                        <Ellipse Width="7" Height="7" Fill="#D97706" IsVisible="{Binding IsCloudSyncStatePending}" />
+                        <Ellipse Width="7" Height="7" Fill="#DC2626" IsVisible="{Binding IsCloudSyncStateError}" />
+                        <Ellipse Width="7" Height="7" Fill="#9CA3AF" IsVisible="{Binding IsCloudSyncStateIdle}" />
+                        <TextBlock Text="{Binding CloudSyncStateLabel}" FontSize="11" FontWeight="Medium"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                      </StackPanel>
+                    </Border>
+                  </WrapPanel>
+                  <TextBlock Text="在 Windows、Android 与鸿蒙端之间双向同步自建待办、勾选状态、课程时间表与自定义 Bento 卡片"
+                             FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
+                              OnContent="" OffContent=""
+                              IsChecked="{Binding CloudSyncEnabled}" />
+              </Grid>
+
+              <TextBlock Text="{Binding CloudSyncMetaText}" FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         IsVisible="{Binding CloudSyncMetaText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+              <StackPanel Spacing="6">
+                <TextBlock Text="同步服务地址" FontSize="12"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Classes="inline"
+                         PlaceholderText="https://sync.example.com"
+                         Text="{Binding CloudSyncUrl}" />
+                <TextBlock Text="同步 Token（本机加密存储，至少 32 位）" FontSize="12"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Classes="inline"
+                         PlaceholderText="粘贴服务端 SYNC_TOKEN"
+                         PasswordChar="&#x2022;"
+                         Text="{Binding CloudSyncTokenInput}" />
+              </StackPanel>
+
+              <!-- 独立定时同步间隔 -->
+              <StackPanel Spacing="6">
+                <TextBlock Text="定期同步间隔（独立于雨课堂，修改后自动生效）" FontSize="12"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                  <Button Classes="outline" Classes.primary="{Binding IsCloudSyncInterval0}"
+                          Content="关闭定时" Padding="10,4" FontSize="12"
+                          Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="0" />
+                  <Button Classes="outline" Classes.primary="{Binding IsCloudSyncInterval1}"
+                          Content="1 分钟" Padding="10,4" FontSize="12"
+                          Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="1" />
+                  <Button Classes="outline" Classes.primary="{Binding IsCloudSyncInterval5}"
+                          Content="5 分钟" Padding="10,4" FontSize="12"
+                          Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="5" />
+                  <Button Classes="outline" Classes.primary="{Binding IsCloudSyncInterval15}"
+                          Content="15 分钟" Padding="10,4" FontSize="12"
+                          Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="15" />
+                  <Button Classes="outline" Classes.primary="{Binding IsCloudSyncInterval30}"
+                          Content="30 分钟" Padding="10,4" FontSize="12"
+                          Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="30" />
+                </WrapPanel>
+              </StackPanel>
+
+              <!-- 同步内容开关 -->
+              <StackPanel Spacing="4">
+                <TextBlock Text="同步内容" FontSize="12"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <CheckBox Classes="todo" Content="自建待办与勾选 / 星标 / 我的一天 / 已读状态" FontSize="12"
+                          Foreground="{DynamicResource TodoTextPrimary}"
+                          IsChecked="{Binding CloudSyncManualTodos}" />
+                <CheckBox Classes="todo" Content="课程时间表（节次时间、多套错峰作息与学期第一周周一）" FontSize="12"
+                          Foreground="{DynamicResource TodoTextPrimary}"
+                          IsChecked="{Binding CloudSyncPeriodSchedules}" />
+                <CheckBox Classes="todo" Content="「我的一天」自定义 Bento 卡片（桌面与 Android 互通）" FontSize="12"
+                          Foreground="{DynamicResource TodoTextPrimary}"
+                          IsChecked="{Binding CloudSyncOverviewCards}" />
+                <CheckBox Classes="todo" Content="实时接收其他端变更通知并立即同步（本机新建也秒级推送）" FontSize="12"
+                          Foreground="{DynamicResource TodoTextPrimary}"
+                          IsChecked="{Binding CloudSyncOnNewItem}" />
+              </StackPanel>
+
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                <Button Classes="primary" Content="测试并保存" Padding="10,5" FontSize="12"
+                        Command="{Binding SaveAndTestCloudSyncCommand}"
+                        IsEnabled="{Binding !IsCloudSyncing}" />
+                <Button Classes="outline" Content="立即同步" Padding="10,5" FontSize="12"
+                        Command="{Binding SyncCloudNowCommand}"
+                        IsEnabled="{Binding !IsCloudSyncing}" />
+                <Button Classes="outline" Content="复制配对链接" Padding="10,5" FontSize="12"
+                        Click="OnCopyCloudSyncPairingClick" />
+                <Button Classes="outline" Content="粘贴配对链接" Padding="10,5" FontSize="12"
+                        Click="OnImportCloudSyncPairingClick" />
+                <Button Classes="outline" Content="重拉全量" Padding="10,5" FontSize="12"
+                        Command="{Binding ResetCloudSyncCursorCommand}"
+                        IsEnabled="{Binding !IsCloudSyncing}" />
+                <Button Classes="outline" Content="断开并清空 Token" Padding="10,5" FontSize="12"
+                        Command="{Binding DisconnectCloudSyncCommand}"
+                        IsEnabled="{Binding !IsCloudSyncing}" />
+              </WrapPanel>
+
+              <TextBlock Text="{Binding CloudSyncStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
+            </StackPanel>
+            </Border>
+
             <!-- 数据备份（便携程序，数据只在本机） -->
             <Border Classes="settings-card">
             <StackPanel Spacing="8">
@@ -1330,6 +1445,9 @@
                            TextWrapping="Wrap"
                            IsVisible="{Binding CacheNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 <TextBlock Text="{Binding StatusDetail}" FontSize="12"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding CloudSyncStatusText, StringFormat='云同步：{0}'}" FontSize="12"
                            Foreground="{DynamicResource TodoTextTertiary}"
                            TextWrapping="Wrap" />
               </StackPanel>

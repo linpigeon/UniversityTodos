@@ -192,10 +192,34 @@
                          IsVisible="{Binding UserSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
 
-            <Button Grid.Column="2" Classes="tool" Click="OnRefreshClick"
-                    Padding="6" ToolTip.Tip="立即同步（再次点击可取消）">
-              <TextBlock Classes="icon" Text="&#xF021;" FontSize="12" />
-            </Button>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2">
+              <Button Classes="tool" Padding="6"
+                      Command="{Binding CloudSyncActionCommand}"
+                      ToolTip.Tip="{Binding CloudSyncTooltipText}">
+                <Grid Width="16" Height="13">
+                  <Path Width="15" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Fill="#16A34A" IsVisible="{Binding IsCloudSyncStateOk}"
+                        Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                  <Path Width="15" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Fill="#2563EB" IsVisible="{Binding IsCloudSyncing}"
+                        Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                  <Path Width="15" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Fill="#D97706" IsVisible="{Binding IsCloudSyncStatePending}"
+                        Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                  <Path Width="15" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Fill="#DC2626" IsVisible="{Binding IsCloudSyncStateError}"
+                        Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                  <Path Width="15" Height="11" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Opacity="0.55" Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.6" Fill="Transparent"
+                        IsVisible="{Binding IsCloudSyncStateIdle}"
+                        Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                </Grid>
+              </Button>
+              <Button Classes="tool" Click="OnRefreshClick"
+                      Padding="6" ToolTip.Tip="立即同步（再次点击可取消）">
+                <TextBlock Classes="icon" Text="&#xF021;" FontSize="12" />
+              </Button>
+            </StackPanel>
           </Grid>
         </Border>
       </StackPanel>

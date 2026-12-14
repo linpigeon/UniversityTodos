@@ -1,0 +1,10 @@
+{
+  "name": "university-todos-sync-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency self-hosted sync server for UniversityTodos (Windows / Android / HarmonyOS)",
+  "scripts": {
+    "start": "node src/server.cjs",
+    "test": "node --test test/*.test.cjs"
+  }
+}

@@ -778,4 +778,56 @@ public partial class SettingsView : UserControl
             vm.SyncStatus = $"退出批改网失败：{ex.Message}";
         }
     }
+
+    private async void OnCopyCloudSyncPairingClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var uri = vm.TryBuildCloudSyncPairingUri(out var error);
+            if (string.IsNullOrWhiteSpace(uri))
+            {
+                vm.CloudSyncStatusText = $"无法生成配对链接：{error}";
+                return;
+            }
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                vm.CloudSyncStatusText = "当前环境无法访问剪贴板。";
+                return;
+            }
+            await clipboard.SetTextAsync(uri);
+            vm.CloudSyncStatusText = "已复制配对链接到剪贴板，可在 Android / 鸿蒙端一键粘贴接入（切勿泄露给他人）。";
+            vm.ShowToast("已复制云同步配对链接");
+        }
+        catch (Exception ex)
+        {
+            vm.CloudSyncStatusText = $"复制失败：{ex.Message}";
+        }
+    }
+
+    private async void OnImportCloudSyncPairingClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is null)
+            {
+                vm.CloudSyncStatusText = "当前环境无法读取剪贴板，请手工输入服务地址与 Token。";
+                return;
+            }
+            var text = await clipboard.TryGetTextAsync();
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                vm.CloudSyncStatusText = "剪贴板为空，请先在另一台设备点击「复制配对链接」。";
+                return;
+            }
+            vm.CloudSyncStatusText = await vm.ImportCloudSyncPairingUriAsync(text);
+        }
+        catch (Exception ex)
+        {
+            vm.CloudSyncStatusText = $"导入配对链接失败：{ex.Message}";
+        }
+    }
 }

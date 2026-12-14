@@ -68,4 +68,13 @@ internal sealed class ManualTodoCoordinator(IManualTodoStore? store = null)
         await _store.SaveAsync(_items, ct).ConfigureAwait(false);
         return true;
     }
+
+    public TodoItem? FindById(string id) => _items.FirstOrDefault(i => i.Id == id);
+
+    public async Task ReplaceAllAsync(IEnumerable<TodoItem> items, CancellationToken ct = default)
+    {
+        _items.Clear();
+        _items.AddRange(ManualTodoStore.Validate(items));
+        await _store.SaveAsync(_items, ct).ConfigureAwait(false);
+    }
 }

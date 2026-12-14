@@ -1,0 +1,15 @@
+services:
+  sync:
+    build: .
+    image: university-todos-sync:latest
+    container_name: university-todos-sync
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - university-todos-sync-data:/data
+
+volumes:
+  university-todos-sync-data:

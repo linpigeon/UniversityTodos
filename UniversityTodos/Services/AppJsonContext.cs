@@ -104,6 +104,31 @@ namespace UniversityTodos.Services;
 [JsonSerializable(typeof(List<ZhengfangKbRow>))]
 // WebView 脚本参数转义 / 字符串解壳（避免零散处回落到反射序列化）。
 [JsonSerializable(typeof(string))]
+// ---- 自建事项云同步（协议 v1）----
+[JsonSerializable(typeof(CloudSyncTokenFile))]
+[JsonSerializable(typeof(CloudSyncHealthResponse))]
+[JsonSerializable(typeof(CloudSyncErrorResponse))]
+[JsonSerializable(typeof(CloudSyncEventPayload))]
+[JsonSerializable(typeof(CloudSyncManualTodoPayload))]
+[JsonSerializable(typeof(CloudSyncLocalFlagPayload))]
+[JsonSerializable(typeof(CloudSyncPeriodSlotDto))]
+[JsonSerializable(typeof(List<CloudSyncPeriodSlotDto>))]
+[JsonSerializable(typeof(CloudSyncPeriodProfileDto))]
+[JsonSerializable(typeof(List<CloudSyncPeriodProfileDto>))]
+[JsonSerializable(typeof(CloudSyncSchedulePayload))]
+[JsonSerializable(typeof(CloudSyncOverviewCardDto))]
+[JsonSerializable(typeof(List<CloudSyncOverviewCardDto>))]
+[JsonSerializable(typeof(CloudSyncOverviewCardsPayload))]
+[JsonSerializable(typeof(CloudSyncWireChange))]
+[JsonSerializable(typeof(List<CloudSyncWireChange>))]
+[JsonSerializable(typeof(CloudSyncRequest))]
+[JsonSerializable(typeof(CloudSyncRemoteChange))]
+[JsonSerializable(typeof(List<CloudSyncRemoteChange>))]
+[JsonSerializable(typeof(CloudSyncAck))]
+[JsonSerializable(typeof(List<CloudSyncAck>))]
+[JsonSerializable(typeof(CloudSyncResponse))]
+[JsonSerializable(typeof(CloudSyncPendingEntry))]
+[JsonSerializable(typeof(CloudSyncLocalState))]
 // internal：上下文包含 internal 的 SessionStore.ProtectedEnvelope，
 // public 上下文会导致生成代码的可访问性不一致（CS0053）。全部使用点都在本程序集内。
 internal partial class AppJsonContext : JsonSerializerContext;

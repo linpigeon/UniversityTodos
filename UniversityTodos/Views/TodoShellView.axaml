@@ -85,6 +85,72 @@
                            Foreground="{DynamicResource TodoTextSecondary}" />
               </StackPanel>
             </Button>
+            <!-- 云同步状态云朵按钮（颜色/角标区分状态，悬停展示最近同步时间，点击立即同步或直达配置） -->
+            <Button Classes="sync-pill" Padding="9,5"
+                    Command="{Binding CloudSyncActionCommand}"
+                    ToolTip.Tip="{Binding CloudSyncTooltipText}">
+              <Grid Width="20" Height="16">
+                <!-- 已同步：绿色实心云 + 小绿勾圆徽 -->
+                <Path Width="17" Height="13" Stretch="Uniform"
+                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Fill="#16A34A"
+                      IsVisible="{Binding IsCloudSyncStateOk}"
+                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                <Border Width="8" Height="8" CornerRadius="999"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Background="#16A34A" BorderBrush="{DynamicResource TodoSurface}" BorderThickness="1"
+                        IsVisible="{Binding IsCloudSyncStateOk}">
+                  <Path Width="5" Height="4" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5"
+                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                        Data="M 0.5,2.2 L 2,3.6 L 4.6,0.6" />
+                </Border>
+
+                <!-- 同步中：蓝色云 + 旋转角标 -->
+                <Path Width="17" Height="13" Stretch="Uniform"
+                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Fill="#2563EB"
+                      IsVisible="{Binding IsCloudSyncing}"
+                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                <TextBlock Classes="icon" Classes.spinning="{Binding IsCloudSyncing}"
+                           Text="&#xF021;" FontSize="8" Foreground="#2563EB"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                           IsVisible="{Binding IsCloudSyncing}" />
+
+                <!-- 待推送：琥珀云 + 上传小圆点 -->
+                <Path Width="17" Height="13" Stretch="Uniform"
+                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Fill="#D97706"
+                      IsVisible="{Binding IsCloudSyncStatePending}"
+                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                <Ellipse Width="7" Height="7" Fill="#F59E0B" Stroke="{DynamicResource TodoSurface}" StrokeThickness="1"
+                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                         IsVisible="{Binding IsCloudSyncStatePending}" />
+
+                <!-- 同步异常：红色云 + 警示圆徽 -->
+                <Path Width="17" Height="13" Stretch="Uniform"
+                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Fill="#DC2626"
+                      IsVisible="{Binding IsCloudSyncStateError}"
+                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                <Border Width="8" Height="8" CornerRadius="999"
+                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                        Background="#DC2626" BorderBrush="{DynamicResource TodoSurface}" BorderThickness="1"
+                        IsVisible="{Binding IsCloudSyncStateError}">
+                  <TextBlock Text="!" FontSize="7" FontWeight="Bold" Foreground="#FFFFFF"
+                             HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
+                </Border>
+
+                <!-- 未启用：灰暗轮廓云 + 斜线 -->
+                <Path Width="17" Height="13" Stretch="Uniform" Opacity="0.65"
+                      HorizontalAlignment="Left" VerticalAlignment="Center"
+                      Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.6" Fill="Transparent"
+                      IsVisible="{Binding IsCloudSyncStateIdle}"
+                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
+                <Line StartPoint="2,14" EndPoint="16,2"
+                      Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.4" Opacity="0.7"
+                      IsVisible="{Binding IsCloudSyncStateIdle}" />
+              </Grid>
+            </Button>
             <Button Classes="tool" Click="OnCloseDetailClick"
                     Padding="8,6"
                     IsVisible="{Binding HasDetailSelection}"

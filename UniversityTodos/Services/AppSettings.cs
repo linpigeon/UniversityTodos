@@ -205,6 +205,36 @@ public sealed class AppSettings
     /// <summary>小组件当前选中的分组：myday / homework / planned / all。</summary>
     public string WidgetGroup { get; set; } = "myday";
 
+    // ---------------- 自建事项云同步（三端：Windows / Android / HarmonyOS） ----------------
+
+    /// <summary>是否启用自建事项与本地标记云同步。</summary>
+    public bool CloudSyncEnabled { get; set; }
+
+    /// <summary>自建云同步服务地址（留空则由用户在设置页填写自己的服务端地址）。</summary>
+    public string CloudSyncUrl { get; set; } = CloudSyncProtocol.DefaultServerUrl;
+
+    /// <summary>本机同步设备标识（首次启用自动生成并持久化）。</summary>
+    public string CloudSyncDeviceId { get; set; } = string.Empty;
+
+    /// <summary>云同步独立定时间隔（分钟）：0 = 关闭定时，默认 5 分钟。</summary>
+    public int CloudSyncIntervalMinutes { get; set; } = 5;
+
+    /// <summary>是否同步自建事项及勾选/星标/我的一天/已读标记。</summary>
+    public bool CloudSyncManualTodos { get; set; } = true;
+
+    /// <summary>是否同步课程时间表（节次时间、错峰作息与学期第一周周一）。</summary>
+    public bool CloudSyncPeriodSchedules { get; set; } = true;
+
+    /// <summary>是否同步「我的一天」自定义 Bento 卡片配置。</summary>
+    public bool CloudSyncOverviewCards { get; set; } = true;
+
+    /// <summary>检测到新增事项（新建自建待办或平台发现新作业）时立即自动云同步一次。</summary>
+    public bool CloudSyncOnNewItem { get; set; } = true;
+
+    /// <summary>归一化云同步定时间隔：0 保持关闭，否则夹在 1..1440 分钟。</summary>
+    public static int NormalizeCloudSyncIntervalMinutes(int minutes) =>
+        minutes <= 0 ? 0 : Math.Clamp(minutes, 1, 24 * 60);
+
     private static readonly Lazy<AppSettings> LazyCurrent = new(Load);
 
     /// <summary>当前生效的设置。进程生命周期内缓存；修改 settings.json 需重启应用。</summary>
