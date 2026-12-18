@@ -101,10 +101,11 @@
             <StackPanel Spacing="10">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
                 <CheckBox Grid.Column="0" Classes="todocircle"
-                          IsChecked="{Binding IsDone, Mode=OneWay}"
+                          IsChecked="{Binding IsCheckedForDisplay, Mode=OneWay}"
+                          IsEnabled="{Binding CanToggleDone}"
                           Click="OnCheckboxClick"
                           VerticalAlignment="Top" Margin="0,2,0,0"
-                          ToolTip.Tip="在应用内标记为已处理" />
+                          ToolTip.Tip="{Binding CheckBoxTooltip}" />
                 <StackPanel Grid.Column="1" Spacing="4">
                   <TextBlock Text="{Binding CardTitle}" FontSize="15.5" FontWeight="SemiBold"
                              TextWrapping="Wrap"
@@ -180,7 +181,7 @@
                              Foreground="{DynamicResource TodoTextPrimary}" />
                   <TextBlock Classes="overdue" Text="{Binding RemainingText}" FontSize="11.5"
                              HorizontalAlignment="Right"
-                             IsVisible="{Binding IsOverdue}" />
+                             IsVisible="{Binding ShowOverdueBadge}" />
                 </StackPanel>
               </Grid>
 

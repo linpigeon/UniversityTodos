@@ -72,6 +72,7 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnResume();
         _currentActivity = new WeakReference<Activity>(this);
+        global::UniversityTodos.ViewModels.MainViewModel.NotifyPlatformResumed();
     }
 
     protected override void OnDestroy()

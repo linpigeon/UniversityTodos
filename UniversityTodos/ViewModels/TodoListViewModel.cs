@@ -169,9 +169,12 @@ public sealed partial class TodoListViewModel : ViewModelBase
 
     partial void OnShowCourseListChanged(bool value) => OnPropertyChanged(nameof(HasAnyContent));
 
-    /// <summary>勾选后隐藏（仅作业视图有关闭开关时使用）。</summary>
+    /// <summary>勾选后隐藏（仅在非「已完成」视图下生效）。</summary>
     [ObservableProperty]
     private bool _hideLocallyDone = true;
+
+    /// <summary>当前是否处于「已完成」视图（该视图始终展示全部已完成与已勾选事项，不受隐藏开关过滤）。</summary>
+    public bool IsCompletedView { get; set; }
 
     [ObservableProperty]
     private string _emptyMessage = "这里没有待办事项。";
@@ -181,10 +184,10 @@ public sealed partial class TodoListViewModel : ViewModelBase
     /// <summary>列表是否有内容，用于在空列表时隐藏滚动区域、只显示空状态文案。</summary>
     public bool HasItems => VisibleItems.Count > 0;
 
-    public int OverdueCount => VisibleItems.Count(i => i.IsOverdue);
+    public int OverdueCount => VisibleItems.Count(i => i.ShowOverdueBadge);
 
     public int DueTodayCount => VisibleItems.Count(i =>
-        i.Model.EffectiveDueAt is { } d && d.Date == DateTimeOffset.Now.Date);
+        !i.IsEffectivelyCompleted && i.Model.EffectiveDueAt is { } d && d.Date == DateTimeOffset.Now.Date);
 
     public void Replace(IEnumerable<TodoItemViewModel> items)
     {
@@ -195,10 +198,10 @@ public sealed partial class TodoListViewModel : ViewModelBase
     public void Rebuild()
     {
         var query = Items.AsEnumerable();
-        // 「隐藏已勾选」只作用于作业：公告标记已读后从列表消失、公告页又没有
-        // 关闭过滤的开关，会让人误以为公告丢了（issue #1）。
-        if (HideLocallyDone)
-            query = query.Where(i => i.Kind != TodoKind.Homework || !i.IsDone);
+        // 「隐藏已完成」只作用于非公告且非「已完成」视图：公告标记已读后保留可见（issue #1）；
+        // 「已完成」视图下必须完整展示已勾选与平台已完成的事项。
+        if (HideLocallyDone && !IsCompletedView)
+            query = query.Where(i => i.Kind == TodoKind.Announcement || !i.IsEffectivelyCompleted);
 
         var visible = query.ToList();
 

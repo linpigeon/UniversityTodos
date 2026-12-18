@@ -83,9 +83,12 @@ public partial class WidgetView : UserControl
 
     private async void OnCheckboxClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not Control { DataContext: TodoItemViewModel item } || Vm is not { } vm)
+        if (sender is not Avalonia.Controls.Primitives.ToggleButton cb
+            || cb.DataContext is not TodoItemViewModel item
+            || Vm is not { } vm)
             return;
 
+        e.Handled = true;
         try
         {
             await vm.ToggleAsync(item);
@@ -93,6 +96,10 @@ public partial class WidgetView : UserControl
         catch (Exception)
         {
             // 勾选没落盘只是这次没记住，下次刷新会以真实状态为准。
+        }
+        finally
+        {
+            cb.SetCurrentValue(Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty, item.IsCheckedForDisplay);
         }
     }
 

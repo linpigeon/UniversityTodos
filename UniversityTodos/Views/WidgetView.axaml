@@ -155,20 +155,21 @@
             <ItemsControl.ItemTemplate>
               <DataTemplate x:DataType="vm:TodoItemViewModel">
                 <Border Classes="widgetrow"
-                        Classes.done="{Binding IsDone}"
+                        Classes.done="{Binding IsEffectivelyCompleted}"
                         PointerPressed="OnRowPressed"
                         DoubleTapped="OnRowDoubleTapped"
                         ToolTip.Tip="双击打开源平台详情；按住空白可拖动小组件">
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
                     <CheckBox Grid.Column="0"
                               Classes="todocircle"
-                              IsChecked="{Binding IsDone, Mode=OneWay}"
+                              IsChecked="{Binding IsCheckedForDisplay, Mode=OneWay}"
+                              IsEnabled="{Binding CanToggleDone}"
                               Click="OnCheckboxClick"
                               VerticalAlignment="Top" Margin="0,1,0,0"
-                              ToolTip.Tip="在应用内标记为已处理" />
+                              ToolTip.Tip="{Binding CheckBoxTooltip}" />
 
                     <StackPanel Grid.Column="1" Spacing="4">
-                      <TextBlock Classes="w-title" Classes.done="{Binding IsDone}"
+                      <TextBlock Classes="w-title" Classes.done="{Binding IsEffectivelyCompleted}"
                                  Text="{Binding CardTitle}" />
 
                       <WrapPanel Orientation="Horizontal" ItemSpacing="5" LineSpacing="3">
@@ -183,7 +184,7 @@
                                    IsVisible="{Binding HasSimplifiedSubject}" />
                         <TextBlock Classes="w-due" Text="·" VerticalAlignment="Center"
                                    IsVisible="{Binding HasSimplifiedSubject}" />
-                        <TextBlock Classes="w-due" Classes.overdue="{Binding IsOverdue}"
+                        <TextBlock Classes="w-due" Classes.overdue="{Binding ShowOverdueBadge}"
                                    Text="{Binding DueText}" VerticalAlignment="Center" />
                       </WrapPanel>
                     </StackPanel>

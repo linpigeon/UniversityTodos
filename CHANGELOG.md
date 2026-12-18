@@ -7,6 +7,35 @@
 >
 > 历史版本：v1.2.0（基线，双端）→ v1.1.0（桌面）→ v1.0.0（桌面）。
 
+## v1.7.0（2026-12-18）· 统一云服务 cloud-server、云账号与头像、双端推送与「已完成」逻辑统一
+
+### 新增与改进
+
+- **统一云服务后端 `cloud-server/`（认证 + 云同步 + 云推送 + 管理面板四合一）**：
+  - 将原 `sync-server` 与鸿蒙云推送后端整合为单一零第三方依赖的 Node.js 22 + SQLite WAL 服务（`cloud-server/`），支持 Docker Compose 一键部署与旧版 `sync.db` / `devices.json` 无损自动迁移；
+  - **账号注册审批与设备治理**：实现「用户名 + 密码」注册登录、管理员审批模式（无邀请码）、注册自动识别当前设备、审批后凭一次性 `registrationTicket` 自动领取设备专属令牌、5 分钟一次性新设备配对码，以及 `X-Device-Id` 强绑定与单设备重命名/踢出下线；
+  - **Web 管理控制台（`/admin`）**：重构为标准双栏侧边栏控制台，支持「用户管理」（审批、新建账号、查看用户设备、重置密码、切换管理员角色、强制下线、删除及数据清理）与「云推送设备服务分配」（按启用/停用及推送类别筛选、在线切换服务分配、预览并批量清理陈旧设备）；
+  - **鸿蒙 Push Kit 兼容与自建/自签友好层**：支持多套华为服务账号 Profile（`HUAWEI_PUSH_PROFILES_JSON`）、无状态中心 Push Relay 中继端点（`POST /v1/push/relay`）与客户端、零华为私钥外部通道（`Webhook / Bark / ntfy / Gotify / 噔噔 / 企业微信 / 飞书 / 钉钉`，带 SSRF 防护与 AES-256-GCM 加密存储）、以及 SSE `notification` 与 `push_token_invalid` 实时事件；
+  - **离线通知收件箱与按设备服务分配**：新增 `notification_inbox` 与 `GET /v1/notifications?since=<seq>` 增量拉取接口；支持 `auto / huawei_direct / huawei_relay / android_pull / webhook / sse_only` 严格按设备分配投递，停用云推送的设备零轮询消耗。
+- **客户端「云账号与个人资料」与自定义头像（Windows / Android）**：
+  - 「设置 → 账号」顶部个人信息卡升格为「云账号与个人资料」（默认预设 `https://sync.pigeon-lin.top`），支持账密登录、注册与审批轮询、一次性配对码接入，姓名与用户名统一并精简移除学号字段；
+  - 新增本地/相册选图上传自定义头像（PNG/JPEG/WebP 校验 + ETag 304 缓存 + SSE 跨端实时同步）及「恢复默认首字」功能。
+- **Windows / Android 端单开关自适应云推送引擎**：
+  - 共享层新增「接收云端推送与后台提醒」统一开关：在线时经由 SSE `event: notification` 秒级弹窗，启动/切回前台自动补拉离线收件箱并跨通道去重；
+  - Android 端内置零第三方依赖的 `AlarmManager` 本地精准闹钟（未来 48 小时课前/截止/每日逾期离线准时触发）、`JobScheduler` 周期拉取离线收件箱、`BootReceiver` 开机自动恢复，以及系统电池优化一键跳转引导。
+
+### 修复与体验优化
+
+- **统一「已完成」处理逻辑**：自建待办与用户在应用内手动打勾的作业统一按「已完成」处理——自动移出「我的一天 / 计划内 / 全部」、完整归入「已完成」视图（修复 `HideLocallyDone` 误过滤「已完成」中已勾选作业的问题），并同步移除「已过期 / 剩余时间 / 进度」等矛盾徽标；
+- **修复事项复选框对勾偏移与状态漂移**：修正 `TodoCircleCheckBox`、`CheckBox.todo` 与 `WidgetCheckBox` 中 `<Path Name="Tick">` 在 Avalonia 下的居中偏移问题，使对勾在圆圈/方框内精准居中；平台已完成的作业复选框统一显示绿色打勾并锁定，防止点击时 `Mode=OneWay` 绑定失步。
+
+### 验证
+
+- `cloud-server`：本地与 Node 22 容器内 **24 / 24 单元测试全部通过**，已稳定部署于 LinWebServer；
+- 桌面端与共享层：编译 **0 警告 0 错误**；`--selfcheck` 与 `--selfcheck-settings` 零 Avalonia/XAML 告警；`--jsoncheck` 离线回归自检全部 `[OK]`；Windows 端 SSE 实时推送与本地去重端到端实测通过。
+
+---
+
 ## v1.6.3（2026-12-14）· 三端自建实时云同步、课程时间表/Bento 卡片同步与云朵状态入口
 
 ### 新增与改进

@@ -19,10 +19,25 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     [ObservableProperty]
     private bool _isDone;
 
-    partial void OnIsDoneChanged(bool value) => OnPropertyChanged(nameof(DoneLabel));
+    partial void OnIsDoneChanged(bool value)
+    {
+        OnPropertyChanged(nameof(DoneLabel));
+        OnPropertyChanged(nameof(IsEffectivelyCompleted));
+        OnPropertyChanged(nameof(IsCheckedForDisplay));
+        OnPropertyChanged(nameof(CheckBoxTooltip));
+        OnPropertyChanged(nameof(EffectiveStatusText));
+        OnPropertyChanged(nameof(ShowRemaining));
+        OnPropertyChanged(nameof(ShowRemainingNotOverdue));
+        OnPropertyChanged(nameof(ShowRemainingOverdue));
+        OnPropertyChanged(nameof(ShowPriorityBadge));
+        OnPropertyChanged(nameof(ShowProgress));
+        OnPropertyChanged(nameof(ShowOverdueBadge));
+    }
 
-    /// <summary>应用内标记的可读文本。</summary>
-    public string DoneLabel => IsDone ? "已在应用内标记" : "未标记";
+    /// <summary>完成/已读状态的可读文本。</summary>
+    public string DoneLabel => Kind == TodoKind.Announcement
+        ? (IsDone ? "已读" : "未读")
+        : (IsEffectivelyCompleted ? "已完成" : "未完成");
 
     /// <summary>
     /// 打开按钮文案：作业直达答题页，公告直达公告详情，其他类型落到课程页。
@@ -115,10 +130,10 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
         ? Model.Priority != TodoPriority.Normal
         : Kind == TodoKind.Homework && Model.EffectiveDueAt is not null;
 
-    /// <summary>列表显示待办紧急度等级；已过期或服务端已完成的作业不再叠「3 天内」等矛盾徽标。</summary>
+    /// <summary>列表显示待办紧急度等级；已过期或已完成的事项不再叠「3 天内」等矛盾徽标。</summary>
     public bool ShowPriorityBadge => IsManual
-        ? Model.Priority == TodoPriority.High
-        : ShowPriority && !IsCompletedOnServer && !IsOverdue;
+        ? Model.Priority == TodoPriority.High && !IsEffectivelyCompleted
+        : ShowPriority && !IsEffectivelyCompleted && !IsOverdue;
 
     public bool HasNote => !string.IsNullOrWhiteSpace(Model.Note);
 
@@ -192,8 +207,34 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>作业的真实完成状态（来自接口）。</summary>
     public bool IsCompletedOnServer => Model.Status == TodoStatus.Completed;
 
-    /// <summary>是否显示剩余时间。已完成或无截止时间的作业不显示，避免出现「已过期」或「无期限 · 无期限」。</summary>
-    public bool ShowRemaining => !IsCompletedOnServer && Model.EffectiveDueAt is not null;
+    /// <summary>
+    /// 统一「已完成」口径：平台已判定完成，或用户主动勾选的自建/作业事项均按已完成处理
+    /// （公告的 IsDone 仅表示已读，不归入已完成）。
+    /// </summary>
+    public bool IsEffectivelyCompleted =>
+        IsCompletedOnServer || (Kind != TodoKind.Announcement && IsDone);
+
+    /// <summary>复选框显示状态：已完成（含平台完成与本地勾选）或公告已读均显示打勾。</summary>
+    public bool IsCheckedForDisplay => Kind == TodoKind.Announcement ? IsDone : IsEffectivelyCompleted;
+
+    /// <summary>平台已判定完成的作业不可在本地取消勾选；自建、本地勾选与公告均可自由切换。</summary>
+    public bool CanToggleDone => !IsCompletedOnServer;
+
+    /// <summary>复选框悬停提示。</summary>
+    public string CheckBoxTooltip => Kind == TodoKind.Announcement
+        ? (IsDone ? "取消已读标记" : "标记为已读")
+        : IsCompletedOnServer
+            ? "平台已判定完成"
+            : (IsDone ? "取消已完成标记" : "标记为已完成");
+
+    /// <summary>统一状态展示文案：本地勾选或平台完成均显示「已完成」。</summary>
+    public string EffectiveStatusText => IsEffectivelyCompleted ? "已完成" : StatusText;
+
+    /// <summary>是否显示「已过期」徽标：已完成事项不再显示已过期。</summary>
+    public bool ShowOverdueBadge => !IsEffectivelyCompleted && IsOverdue;
+
+    /// <summary>是否显示剩余时间。已完成或无截止时间的事项不显示，避免出现「已过期」或「无期限 · 无期限」。</summary>
+    public bool ShowRemaining => !IsEffectivelyCompleted && Model.EffectiveDueAt is not null;
 
     public bool ShowRemainingNotOverdue => ShowRemaining && !IsOverdue;
 
@@ -210,16 +251,21 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>自建事项没有平台页面可打开。</summary>
     public bool ShowOpenButton => !IsManual;
 
-    /// <summary>未开始 vs 进行中，用于列表里的进度徽标着色；服务端已完成时不再叠加「15/15」与「已完成」双徽标。</summary>
-    public bool ShowProgress => Kind == TodoKind.Homework && Model.Total is > 0 && !IsCompletedOnServer;
+    /// <summary>未开始 vs 进行中，用于列表里的进度徽标着色；已完成时不再叠加「15/15」与「已完成」双徽标。</summary>
+    public bool ShowProgress => Kind == TodoKind.Homework && Model.Total is > 0 && !IsEffectivelyCompleted;
 
     public void RefreshModelBindings() => OnPropertyChanged(string.Empty);
 
     public void Refresh()
     {
         OnPropertyChanged(nameof(IsOverdue));
+        OnPropertyChanged(nameof(ShowOverdueBadge));
         OnPropertyChanged(nameof(RemainingText));
+        OnPropertyChanged(nameof(ShowRemaining));
+        OnPropertyChanged(nameof(ShowRemainingNotOverdue));
+        OnPropertyChanged(nameof(ShowRemainingOverdue));
         OnPropertyChanged(nameof(PriorityText));
+        OnPropertyChanged(nameof(ShowPriorityBadge));
         OnPropertyChanged(nameof(IsHighPriority));
     }
 }

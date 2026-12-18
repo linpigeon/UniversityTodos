@@ -360,9 +360,12 @@ public partial class TodoListView : UserControl
     {
         if (Vm is not { } vm) return;
 
-        if (sender is Control { DataContext: TodoItemViewModel item })
+        if (sender is ToggleButton cb && cb.DataContext is TodoItemViewModel item)
         {
+            e.Handled = true;
             _ = vm.ToggleDoneAsync(item);
+            // 防止 ToggleButton 内部本地值覆盖 Mode=OneWay 绑定
+            cb.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsCheckedForDisplay);
         }
     }
 

@@ -252,4 +252,18 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         File.Copy(filePath, destPath, overwrite: true);
         return new Java.IO.File(destPath);
     }
+
+    public bool SupportsBackgroundPush => true;
+
+    public bool IsBatteryOptimizationIgnored =>
+        AndroidBackgroundPushManager.IsBatteryOptimizationIgnored(Ctx);
+
+    public string? OpenBatteryOptimizationSettings() =>
+        AndroidBackgroundPushManager.OpenBatteryOptimizationSettings(Ctx);
+
+    public void SyncBackgroundReminders(
+        System.Collections.Generic.IReadOnlyList<LocalAlarmSpec> alarms,
+        bool cloudPullEnabled,
+        int pullIntervalMinutes) =>
+        AndroidBackgroundPushManager.Sync(Ctx, alarms, cloudPullEnabled, pullIntervalMinutes);
 }

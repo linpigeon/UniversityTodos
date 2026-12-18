@@ -1,0 +1,11 @@
+node_modules
+.env
+service-account.json
+*.db
+*.db-shm
+*.db-wal
+*.json.bak
+*.migrated.*
+test
+README.md
+compose*.yaml

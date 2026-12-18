@@ -49,9 +49,11 @@ public partial class TodoDetailView : UserControl
     {
         if (Vm is not { } vm) return;
 
-        if (sender is Control { DataContext: TodoItemViewModel item })
+        if (sender is Avalonia.Controls.Primitives.ToggleButton cb && cb.DataContext is TodoItemViewModel item)
         {
+            e.Handled = true;
             _ = vm.ToggleDoneAsync(item);
+            cb.SetCurrentValue(Avalonia.Controls.Primitives.ToggleButton.IsCheckedProperty, item.IsCheckedForDisplay);
         }
     }
 

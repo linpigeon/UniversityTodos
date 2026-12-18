@@ -184,8 +184,26 @@ public sealed class AppSettings
     /// <summary>用户自定义副标题（学校 / 学号）。</summary>
     public string? CustomUserSubtitle { get; set; }
 
-    /// <summary>用户自定义头像地址（http(s) 图片链接；本地路径亦可）。</summary>
+    /// <summary>用户自定义头像地址（本地缓存路径，由选图或云端同步写入）。</summary>
     public string? CustomAvatarUrl { get; set; }
+
+    /// <summary>已登录的 UniversityTodos 云账号用户名（离线启动时用于立即展示）。</summary>
+    public string CloudAccountUserId { get; set; } = string.Empty;
+
+    /// <summary>云账号角色（admin / user）。</summary>
+    public string CloudAccountRole { get; set; } = string.Empty;
+
+    /// <summary>云账号认证方式（session / legacy_token）。</summary>
+    public string CloudAccountAuthType { get; set; } = string.Empty;
+
+    /// <summary>已绑定的本机设备友好名称（用于设置页展示）。</summary>
+    public string CloudAccountDeviceName { get; set; } = string.Empty;
+
+    /// <summary>云端头像更新时间戳（用于判断是否需要重新拉取头像）。</summary>
+    public long CloudAvatarUpdatedAt { get; set; }
+
+    /// <summary>云端头像 ETag（配合 If-None-Match 304 省流量）。</summary>
+    public string CloudAvatarEtag { get; set; } = string.Empty;
 
     // ---------------- 桌面小组件 ----------------
 
@@ -230,6 +248,21 @@ public sealed class AppSettings
 
     /// <summary>检测到新增事项（新建自建待办或平台发现新作业）时立即自动云同步一次。</summary>
     public bool CloudSyncOnNewItem { get; set; } = true;
+
+    /// <summary>
+    /// 统一云推送与后台提醒总开关（默认开启）：
+    /// - 在线时通过 SSE 秒级弹出云端新作业/水电通知；
+    /// - 安卓端退后台后由系统 JobScheduler 定时轻量拉取离线通知收件箱，
+    ///   并通过本机 AlarmManager 准时触发课表与作业截止提醒。
+    /// </summary>
+    public bool CloudPushEnabled { get; set; } = true;
+
+    /// <summary>安卓后台离线收件箱拉取间隔（分钟，默认 15，受系统 JobScheduler 最小 15 分钟限制）。</summary>
+    public int CloudPushBackgroundIntervalMinutes { get; set; } = 15;
+
+    /// <summary>归一化安卓后台拉取间隔：夹在 15..120 分钟。</summary>
+    public static int NormalizeCloudPushBackgroundIntervalMinutes(int minutes) =>
+        Math.Clamp(minutes, 15, 120);
 
     /// <summary>归一化云同步定时间隔：0 保持关闭，否则夹在 1..1440 分钟。</summary>
     public static int NormalizeCloudSyncIntervalMinutes(int minutes) =>

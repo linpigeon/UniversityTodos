@@ -5133,6 +5133,41 @@ public static class JsonSelfTest
                    && parsedUrl == "https://sync.example.com" && parsedTok == tok,
                 "配对链接往返解析应完全一致");
 
+            Assert(CloudSyncProtocol.DefaultServerUrl == "https://sync.pigeon-lin.top",
+                "默认云服务地址应指向预设服务");
+            var code = "utp_" + new string('9', 48);
+            var codeUri = CloudSyncProtocol.BuildPairCodeUri("https://sync.pigeon-lin.top", code);
+            Assert(CloudSyncProtocol.TryParsePairCodeUri(codeUri, out var parsedCodeUrl, out var parsedCode)
+                   && parsedCodeUrl == "https://sync.pigeon-lin.top" && parsedCode == code,
+                "一次性设备配对码链接往返解析应一致");
+
+            var authSample = new CloudAuthSessionResponse
+            {
+                Ok = true,
+                Status = "active",
+                Token = "utd_" + new string('a', 64),
+                UserId = "lin",
+                Role = "admin",
+                DisplayName = "林同学",
+                Subtitle = "珠海科技学院 · 03251508",
+                HasAvatar = true,
+                AvatarUpdatedAt = 1_800_000_000_000,
+                DeviceId = "win-abc123",
+                DeviceName = "ThinkBook",
+                Platform = "windows",
+            };
+            var authJson = JsonSerializer.Serialize(authSample, AppJsonContext.Default.CloudAuthSessionResponse);
+            var authBack = JsonSerializer.Deserialize(authJson, AppJsonContext.Default.CloudAuthSessionResponse);
+            Assert(authBack is not null && authBack.UserId == "lin" && authBack.DisplayName == "林同学" && authBack.HasAvatar,
+                "云账号会话 DTO 源生成序列化往返应一致");
+
+            var pngMagic = new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0 };
+            var jpgMagic = new byte[] { 0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0, 0, 0, 0, 0, 0 };
+            var svgFake = System.Text.Encoding.UTF8.GetBytes("<svg xmlns='http://www.w3.org/2000/svg'></svg>");
+            Assert(AvatarImageProcessor.SniffMime(pngMagic) == "image/png", "应识别 PNG 魔数");
+            Assert(AvatarImageProcessor.SniffMime(jpgMagic) == "image/jpeg", "应识别 JPEG 魔数");
+            Assert(AvatarImageProcessor.SniffMime(svgFake) == string.Empty, "应拒绝 SVG 非位图格式");
+
             var dir = Path.Combine(Path.GetTempPath(), "ut-csync-test-" + Guid.NewGuid().ToString("N"));
             try
             {
@@ -5295,6 +5330,183 @@ public static class JsonSelfTest
             {
                 try { Directory.Delete(dir, recursive: true); } catch { }
             }
+        });
+
+        Check("安卓路线一：本地精准闹钟规划、离线收件箱拉取与去重", () =>
+        {
+            var dir = Path.Combine(Path.GetTempPath(), $"utodo-push-test-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(dir);
+            try
+            {
+                var now = new DateTimeOffset(2026, 9, 7, 7, 30, 0, DateTimeOffset.Now.Offset); // 周一 07:30
+                var schedule = new ScheduleFile
+                {
+                    Items =
+                    [
+                        new ScheduleItem
+                        {
+                            Id = "cls-1",
+                            Name = "高等数学",
+                            Location = "博文楼 201",
+                            Term = 202601,
+                            Weekday = 1,
+                            StartPeriod = 1,
+                            EndPeriod = 2,
+                            StartWeek = 1,
+                            EndWeek = 16,
+                            StartTime = "08:00",
+                            EndTime = "09:40",
+                        },
+                    ],
+                    Periods = Timetable.CreateDefaultPeriods(),
+                };
+                var todos = new List<TodoItem>
+                {
+                    new()
+                    {
+                        Id = "hw-soon",
+                        Kind = TodoKind.Homework,
+                        Title = "高数第一章作业",
+                        CourseName = "高等数学",
+                        Status = TodoStatus.NotStarted,
+                        DueAt = now.AddHours(3),
+                    },
+                    new()
+                    {
+                        Id = "manual-remind",
+                        Kind = TodoKind.Custom,
+                        Title = "提交实验报告",
+                        Status = TodoStatus.NotStarted,
+                        RemindAt = now.AddMinutes(45),
+                    },
+                };
+                var settings = new AppSettings
+                {
+                    Term = 202601,
+                    TermStartDate = "2026-09-07",
+                    ClassReminderMinutes = 15,
+                    NotifyDueSoon = true,
+                    DueSoonMinutes = 60,
+                    NotifyOverdue = false,
+                };
+
+                var alarms = LocalAlarmPlanner.Plan(schedule, todos, settings, now);
+                Assert(alarms.Count == 3, $"应规划 3 条本地闹钟（课前/显式提醒/截止前），实际 {alarms.Count}");
+                Assert(alarms[0].Title == "高等数学" && alarms[0].Id.StartsWith("class:", StringComparison.Ordinal),
+                    "首条闹钟应为 07:45 高等数学课前提醒");
+                Assert(alarms.Any(a => a.Id.StartsWith("explicit:", StringComparison.Ordinal)),
+                    "应包含自建事项显式提醒闹钟");
+                Assert(alarms.Any(a => a.Id.StartsWith("due:", StringComparison.Ordinal)),
+                    "应包含即将截止提醒闹钟");
+
+                // 持久化与重启恢复
+                var alarmStore = new LocalAlarmStore(dir);
+                alarmStore.Save(alarms);
+                var reloadedAlarms = alarmStore.Load();
+                Assert(reloadedAlarms.Count == 3 && reloadedAlarms[0].Id == alarms[0].Id,
+                    "本地闹钟落盘后应能完整恢复");
+
+                // 离线收件箱拉取 + 跨通道去重
+                var cursorStore = new CloudNotificationCursorStore(dir);
+                var sink = new List<AppNotification>();
+                var notifier = new RecordingNotifier(sink);
+                var inboxPayload = new CloudNotificationsResponse
+                {
+                    Ok = true,
+                    LatestSeq = 12,
+                    Items =
+                    [
+                        new CloudNotificationItem { Seq = 11, Id = "ykt:11", Title = "新作业", Body = "高等数学：第1章" },
+                        new CloudNotificationItem { Seq = 12, Id = "ykt:12", Title = "新作业", Body = "线性代数：矩阵" },
+                    ],
+                };
+                using var client = new CloudNotificationClient(new StubHandler((_, _) =>
+                {
+                    var json = JsonSerializer.Serialize(inboxPayload, AppJsonContext.Default.CloudNotificationsResponse);
+                    return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new StringContent(json, System.Text.Encoding.UTF8, "application/json"),
+                    };
+                }));
+                var tok = new string('a', 40);
+                var shown1 = client.PullAndShowAsync("https://sync.example.com", tok, notifier, cursorStore).GetAwaiter().GetResult();
+                Assert(shown1 == 2 && sink.Count == 2, "首次拉取应弹出 2 条通知");
+                var shown2 = client.PullAndShowAsync("https://sync.example.com", tok, notifier, cursorStore).GetAwaiter().GetResult();
+                Assert(shown2 == 0 && sink.Count == 2, "重复拉取同批通知不得二次弹窗");
+                var cur = cursorStore.LoadAsync().GetAwaiter().GetResult();
+                Assert(cur.LastSeq == 12, "游标应推进至 latestSeq=12");
+            }
+            finally
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { }
+            }
+        });
+
+        Check("已完成统一逻辑：自建/本地勾选事项按已完成处理且在「已完成」视图可见", () =>
+        {
+            var overdueDue = DateTimeOffset.Now.AddHours(-2);
+            var manualVm = new TodoItemViewModel(new TodoItem
+            {
+                Id = "manual-done-1",
+                Kind = TodoKind.Custom,
+                Title = "自建待办测试",
+                Status = TodoStatus.NotStarted,
+                DueAt = overdueDue,
+                Priority = TodoPriority.High,
+            });
+            Assert(!manualVm.IsEffectivelyCompleted && !manualVm.IsCheckedForDisplay && manualVm.ShowOverdueBadge,
+                "未勾选的自建逾期事项应显示逾期且未完成");
+
+            manualVm.IsDone = true;
+            Assert(manualVm.IsEffectivelyCompleted && manualVm.IsCheckedForDisplay,
+                "勾选后的自建事项必须按已完成处理并显示打勾");
+            Assert(!manualVm.ShowOverdueBadge && !manualVm.ShowRemaining && !manualVm.ShowPriorityBadge
+                   && manualVm.EffectiveStatusText == "已完成" && manualVm.DoneLabel == "已完成",
+                "勾选后的自建事项不得再显示已过期/剩余时间/高优徽标");
+
+            var hwLocalVm = new TodoItemViewModel(new TodoItem
+            {
+                Id = "hw-local-done-1",
+                Kind = TodoKind.Homework,
+                Title = "本地勾选的作业",
+                Status = TodoStatus.InProgress,
+                DueAt = overdueDue,
+                Done = 1,
+                Total = 5,
+            }) { IsDone = true };
+            Assert(hwLocalVm.IsEffectivelyCompleted && hwLocalVm.IsCheckedForDisplay && hwLocalVm.CanToggleDone
+                   && !hwLocalVm.ShowProgress && !hwLocalVm.ShowOverdueBadge && hwLocalVm.EffectiveStatusText == "已完成",
+                "用户主动勾选的作业应按已完成处理且保留可取消勾选能力");
+
+            var hwServerVm = new TodoItemViewModel(new TodoItem
+            {
+                Id = "hw-server-done-1",
+                Kind = TodoKind.Homework,
+                Title = "平台已完成的作业",
+                Status = TodoStatus.Completed,
+                DueAt = overdueDue,
+            });
+            Assert(hwServerVm.IsEffectivelyCompleted && hwServerVm.IsCheckedForDisplay && !hwServerVm.CanToggleDone,
+                "平台已完成的作业复选框必须显示打勾且锁定不可取消");
+
+            // 已完成视图不受 HideLocallyDone 过滤，三类已完成事项均应完整展示
+            var completedList = new TodoListViewModel { HideLocallyDone = true, IsCompletedView = true };
+            completedList.Replace([manualVm, hwLocalVm, hwServerVm]);
+            Assert(completedList.VisibleItems.Count == 3,
+                $"已完成视图应完整展示自建勾选、本地勾选作业与平台完成作业，实际 {completedList.VisibleItems.Count}");
+
+            // 非已完成视图在开启 HideLocallyDone 时应统一隐藏所有已完成事项，但保留公告
+            var annVm = new TodoItemViewModel(new TodoItem
+            {
+                Id = "ann-read-1",
+                Kind = TodoKind.Announcement,
+                Title = "课程公告",
+                Status = TodoStatus.Unknown,
+            }) { IsDone = true };
+            var activeList = new TodoListViewModel { HideLocallyDone = true, IsCompletedView = false };
+            activeList.Replace([manualVm, hwLocalVm, hwServerVm, annVm]);
+            Assert(activeList.VisibleItems.Count == 1 && activeList.VisibleItems[0].Id == "ann-read-1",
+                "非已完成视图开启隐藏已完成时应隐藏所有已完成/已勾选待办并保留已读公告");
         });
 
         await Task.CompletedTask.ConfigureAwait(false);

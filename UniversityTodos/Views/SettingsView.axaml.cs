@@ -60,12 +60,9 @@ public partial class SettingsView : UserControl
         SetHeaderLayout(PgHeaderGrid, PgHeaderActions, wide);
         SetHeaderLayout(WaterHeaderGrid, WaterHeaderActions, wide);
 
-        ProfileFieldsGrid.ColumnDefinitions = new ColumnDefinitions(wide ? "*,*" : "*");
-        Grid.SetRow(ProfileSubtitleField, wide ? 0 : 1);
-        Grid.SetColumn(ProfileSubtitleField, wide ? 1 : 0);
-        Grid.SetRow(ProfileAvatarField, wide ? 1 : 2);
-        Grid.SetColumn(ProfileAvatarField, 0);
-        Grid.SetColumnSpan(ProfileAvatarField, wide ? 2 : 1);
+        SetTwoFieldGrid(CloudLoginCredGrid, CloudLoginPasswordField, wide);
+        SetTwoFieldGrid(CloudRegCredGrid, CloudRegPasswordField, wide);
+        SetTwoFieldGrid(CloudRegExtraGrid, CloudRegNoteField, wide);
 
         SetTwoFieldGrid(CxCredGrid, CxPasswordField, wide);
         SetTwoFieldGrid(PgCredGrid, PgPasswordField, wide);
@@ -617,9 +614,57 @@ public partial class SettingsView : UserControl
         }
     }
 
-    private void OnSaveProfileClick(object? sender, RoutedEventArgs e)
+    private async void OnPickAvatarClick(object? sender, RoutedEventArgs e)
     {
-        Vm?.SaveProfile();
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+
+        try
+        {
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择自定义头像图片",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("图片")
+                    {
+                        Patterns = ["*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp"],
+                        MimeTypes = ["image/*"],
+                        AppleUniformTypeIdentifiers = ["public.image"],
+                    },
+                ],
+            });
+
+            if (files.Count == 0 || files[0] is not { } file) return;
+
+            await using var src = await file.OpenReadAsync();
+            using var ms = new System.IO.MemoryStream();
+            await src.CopyToAsync(ms);
+            await vm.ApplyPickedAvatarAsync(ms.ToArray());
+        }
+        catch (Exception ex)
+        {
+            vm.AvatarStatusText = $"读取头像图片失败：{ex.Message}";
+        }
+    }
+
+    private async void OnLogoutCloudAccountClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            if (TopLevel.GetTopLevel(this) is Window w &&
+                !await MessageBox.ConfirmAsync(w, "退出云账号",
+                    "将吊销本机云账号令牌并停止云同步，本机已保存的待办、课表和学习平台登录态不会丢失。确定退出吗？"))
+                return;
+            await vm.LogoutCloudAccountCommand.ExecuteAsync(null);
+        }
+        catch (Exception ex)
+        {
+            vm.CloudAccountStatusIsError = true;
+            vm.CloudAccountStatusText = $"退出云账号失败：{ex.Message}";
+        }
     }
 
     private void OnYktLoginClick(object? sender, RoutedEventArgs e)
@@ -784,10 +829,12 @@ public partial class SettingsView : UserControl
         if (Vm is not { } vm) return;
         try
         {
-            var uri = vm.TryBuildCloudSyncPairingUri(out var error);
+            var (uri, message, isError) = await vm.CreateCloudPairingLinkAsync();
             if (string.IsNullOrWhiteSpace(uri))
             {
-                vm.CloudSyncStatusText = $"无法生成配对链接：{error}";
+                vm.CloudSyncStatusText = message;
+                vm.CloudAccountStatusIsError = isError;
+                vm.CloudAccountStatusText = message;
                 return;
             }
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -797,12 +844,16 @@ public partial class SettingsView : UserControl
                 return;
             }
             await clipboard.SetTextAsync(uri);
-            vm.CloudSyncStatusText = "已复制配对链接到剪贴板，可在 Android / 鸿蒙端一键粘贴接入（切勿泄露给他人）。";
-            vm.ShowToast("已复制云同步配对链接");
+            vm.CloudSyncStatusText = message;
+            vm.CloudAccountStatusIsError = false;
+            vm.CloudAccountStatusText = message;
+            vm.ShowToast("已复制一次性新设备配对链接");
         }
         catch (Exception ex)
         {
             vm.CloudSyncStatusText = $"复制失败：{ex.Message}";
+            vm.CloudAccountStatusIsError = true;
+            vm.CloudAccountStatusText = $"复制配对链接失败：{ex.Message}";
         }
     }
 
@@ -814,20 +865,25 @@ public partial class SettingsView : UserControl
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
             if (clipboard is null)
             {
-                vm.CloudSyncStatusText = "当前环境无法读取剪贴板，请手工输入服务地址与 Token。";
+                vm.CloudSyncStatusText = "当前环境无法读取剪贴板，请直接粘贴配对链接到输入框。";
                 return;
             }
             var text = await clipboard.TryGetTextAsync();
             if (string.IsNullOrWhiteSpace(text))
             {
-                vm.CloudSyncStatusText = "剪贴板为空，请先在另一台设备点击「复制配对链接」。";
+                vm.CloudSyncStatusText = "剪贴板为空，请先在另一台设备点击「复制配对码」。";
+                vm.CloudAccountStatusIsError = true;
+                vm.CloudAccountStatusText = vm.CloudSyncStatusText;
                 return;
             }
-            vm.CloudSyncStatusText = await vm.ImportCloudSyncPairingUriAsync(text);
+            var resultMsg = await vm.ImportCloudAccountPairingAsync(text);
+            vm.CloudSyncStatusText = resultMsg;
         }
         catch (Exception ex)
         {
             vm.CloudSyncStatusText = $"导入配对链接失败：{ex.Message}";
+            vm.CloudAccountStatusIsError = true;
+            vm.CloudAccountStatusText = vm.CloudSyncStatusText;
         }
     }
 }

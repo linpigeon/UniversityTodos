@@ -1,0 +1,20 @@
+services:
+  cloud:
+    build: .
+    image: university-todos-cloud:latest
+    container_name: university-todos-cloud
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "127.0.0.1:18081:8080"
+    volumes:
+      - university-todos-cloud-data:/data
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  university-todos-cloud-data:

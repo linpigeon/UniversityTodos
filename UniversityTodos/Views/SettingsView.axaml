@@ -525,6 +525,37 @@
               <TextBlock FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="每天过了这个时间，若存在已逾期事项，发一条汇总通知（每天最多一条）。上课提醒在上面的「同步与上课提醒」里单独设置。" />
+
+              <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" Margin="0,4" />
+
+              <!-- 路线一：国内外安卓全机型免折腾单开关云端推送 -->
+              <ToggleSwitch Content="接收云端推送与后台提醒"
+                            OnContent="开" OffContent="关"
+                            IsChecked="{Binding CloudPushEnabled, Mode=TwoWay}"
+                            FontSize="13"
+                            Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoAccent}"
+                         Text="{Binding CloudPushStatusText}" />
+              <TextBlock FontSize="11" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         Text="无需额外安装第三方推送软件：在线时通过 SSE 秒级弹出云端新作业与水电通知；手机退后台后自动定时拉取离线收件箱，课表与作业截止由本机闹钟离线准时触发。" />
+
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8"
+                         IsVisible="{Binding CloudPushEnabled}">
+                <Button Classes="outline m3-tonal-btn" Content="立即检查云端通知"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding PullCloudNotificationsNowCommand}"
+                        IsEnabled="{Binding !IsPullingCloudNotifications}" />
+                <Button Classes="outline m3-subtle-btn" Content="一键优化后台提醒"
+                        Padding="12,6" FontSize="12"
+                        Command="{Binding OpenBatteryOptimizationSettingsCommand}"
+                        IsVisible="{Binding ShowAndroidBatteryOptimizeHint}" />
+              </WrapPanel>
+              <TextBlock FontSize="11" TextWrapping="Wrap"
+                         IsVisible="{Binding ShowAndroidPushControls}"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         Text="{Binding CloudPushBatteryStatusText}" />
             </StackPanel>
             </Border>
 
@@ -629,53 +660,226 @@
           <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=AccountTabScroller}">
 
-            <!-- ============ 分组 1：个人资料 ============ -->
-            <TextBlock Classes="groupHeader" Text="个人资料" Margin="2,2,0,-4" />
+            <!-- ============ 分组 1：云账号与个人资料 ============ -->
+            <TextBlock Classes="groupHeader" Text="云账号与个人资料" Margin="2,2,0,-4" />
 
             <Border Classes="settings-card">
               <StackPanel Spacing="12">
+                <!-- 顶部：可点击头像 + 云账号标题与状态 + 快捷操作 -->
                 <Grid x:Name="ProfileHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
                       ColumnSpacing="12" RowSpacing="10">
-                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                    <Border Grid.Column="0" Classes="sc-icon">
-                      <TextBlock Classes="icon" Text="&#xF007;" />
-                    </Border>
-                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                      <TextBlock Text="个人信息" FontSize="14" FontWeight="SemiBold"
-                                 Foreground="{DynamicResource TodoTextPrimary}" />
-                      <TextBlock Text="自定义侧边栏显示的姓名、学校学号与头像" FontSize="11.5"
-                                 Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <Button Grid.Column="0" Padding="0" Background="Transparent" BorderThickness="0"
+                            Cursor="Hand" VerticalAlignment="Center"
+                            Click="OnPickAvatarClick"
+                            ToolTip.Tip="点击从本机或相册更换头像">
+                      <Panel Width="52" Height="52">
+                        <Border CornerRadius="26" Background="{DynamicResource TodoAccent}"
+                                IsVisible="{Binding !HasAvatar}">
+                          <TextBlock Text="{Binding UserInitial}"
+                                     Foreground="{DynamicResource TodoAccentOnFill}"
+                                     FontSize="20" FontWeight="SemiBold"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <Border CornerRadius="26" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
+                          <Image Source="{Binding UserAvatar}" Stretch="UniformToFill" />
+                        </Border>
+                        <!-- 右下角相机徽标 -->
+                        <Border Width="20" Height="20" CornerRadius="10"
+                                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                Background="{DynamicResource TodoDialogBackground}"
+                                BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1">
+                          <TextBlock Classes="icon" Text="&#xF030;" FontSize="10"
+                                     Foreground="{DynamicResource TodoTextSecondary}"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                      </Panel>
+                    </Button>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock Text="{Binding CloudAccountHeaderTitle}" FontSize="15" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <TextBlock Text="{Binding CloudAccountHeaderSubtitle}" FontSize="11.5"
+                                 Foreground="{DynamicResource TodoTextSecondary}" TextWrapping="Wrap" />
                     </StackPanel>
                   </Grid>
                   <WrapPanel x:Name="ProfileHeaderActions" Grid.Row="0" Grid.Column="1"
                              Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
                              VerticalAlignment="Center">
-                    <Button Classes="primary" Content="保存个人信息" Padding="12,5" FontSize="12"
-                            Click="OnSaveProfileClick" />
+                    <Button Classes="outline" Content="复制配对码" Padding="10,5" FontSize="12"
+                            IsVisible="{Binding IsCloudAccountSignedIn}"
+                            Click="OnCopyCloudSyncPairingClick"
+                            ToolTip.Tip="生成 5 分钟一次性新设备配对链接（不共享本机令牌）" />
+                    <Button Classes="outline" Content="退出登录" Padding="10,5" FontSize="12"
+                            IsVisible="{Binding IsCloudAccountSignedIn}"
+                            IsEnabled="{Binding !IsCloudAccountBusy}"
+                            Click="OnLogoutCloudAccountClick" />
                   </WrapPanel>
                 </Grid>
 
-                <Grid x:Name="ProfileFieldsGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto"
-                      ColumnSpacing="12" RowSpacing="10">
-                  <StackPanel x:Name="ProfileNameField" Grid.Row="0" Grid.Column="0" Spacing="4">
-                    <TextBlock Text="姓名" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
-                    <TextBox Text="{Binding ProfileNameInput, Mode=TwoWay}"
-                             HorizontalAlignment="Stretch"
-                             PlaceholderText="侧栏显示的名字" />
+                <!-- 头像自定义操作行（仅支持本地/相册选图 + 恢复默认首字） -->
+                <StackPanel Spacing="4">
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" VerticalAlignment="Center">
+                    <Button Classes="outline" Content="更换头像…" Padding="10,5" FontSize="12"
+                            Click="OnPickAvatarClick" />
+                    <Button Classes="outline" Content="恢复默认首字" Padding="10,5" FontSize="12"
+                            IsVisible="{Binding HasAvatar}"
+                            Command="{Binding ClearCustomAvatarCommand}" />
+                    <TextBlock Text="支持从本机或相册选择 PNG / JPG / WebP，自动压缩并在已登录设备间同步"
+                               FontSize="11.5" VerticalAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding AvatarStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextSecondary}"
+                             IsVisible="{Binding AvatarStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+
+                <!-- 分割线：云账号连接区 -->
+                <Border Height="1" Background="{DynamicResource TodoBorder}" Margin="0,2" />
+
+                <!-- 状态 A：注册申请等待管理员审批 -->
+                <Border IsVisible="{Binding HasPendingCloudRegistration}"
+                        CornerRadius="8" Padding="12,10"
+                        Background="{DynamicResource TodoHover}"
+                        BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="注册申请等待管理员审批" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding PendingRegistrationSummary}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="primary" Content="检查审批并领取令牌" Padding="12,5" FontSize="12"
+                              IsEnabled="{Binding !IsCloudAccountBusy}"
+                              Command="{Binding CheckPendingRegistrationNowCommand}" />
+                      <Button Classes="outline" Content="取消等待" Padding="10,5" FontSize="12"
+                              IsEnabled="{Binding !IsCloudAccountBusy}"
+                              Command="{Binding CancelPendingRegistrationCommand}" />
+                    </WrapPanel>
                   </StackPanel>
-                  <StackPanel x:Name="ProfileSubtitleField" Grid.Row="0" Grid.Column="1" Spacing="4">
-                    <TextBlock Text="学校 · 学号" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
-                    <TextBox Text="{Binding ProfileSubtitleInput, Mode=TwoWay}"
+                </Border>
+
+                <!-- 状态 B：未登录 -> 账密登录 / 注册 / 配对码连接 -->
+                <StackPanel IsVisible="{Binding ShowCloudAuthForm}" Spacing="10">
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="4" LineSpacing="4">
+                    <Button Classes="settab" Classes.active="{Binding IsCloudAuthLoginMode}"
+                            Content="账号登录" Padding="11,5" FontSize="12.5"
+                            Command="{Binding SelectCloudAuthModeCommand}" CommandParameter="0" />
+                    <Button Classes="settab" Classes.active="{Binding IsCloudAuthRegisterMode}"
+                            Content="注册新账号" Padding="11,5" FontSize="12.5"
+                            Command="{Binding SelectCloudAuthModeCommand}" CommandParameter="1" />
+                    <Button Classes="settab" Classes.active="{Binding IsCloudAuthPairMode}"
+                            Content="配对码连接" Padding="11,5" FontSize="12.5"
+                            Command="{Binding SelectCloudAuthModeCommand}" CommandParameter="2" />
+                  </WrapPanel>
+
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="云服务地址" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthServerUrlInput, Mode=TwoWay}"
                              HorizontalAlignment="Stretch"
-                             PlaceholderText="例如：珠海科技学院 · 03251508" />
+                             PlaceholderText="https://sync.pigeon-lin.top" />
                   </StackPanel>
-                  <StackPanel x:Name="ProfileAvatarField" Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Spacing="4">
-                    <TextBlock Text="头像地址（可选）" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
-                    <TextBox Text="{Binding ProfileAvatarInput, Mode=TwoWay}"
-                             HorizontalAlignment="Stretch"
-                             PlaceholderText="http(s) 图片链接或本地路径，留空自动使用姓名首字" />
+
+                  <!-- B1. 账号密码登录 -->
+                  <StackPanel IsVisible="{Binding IsCloudAuthLoginMode}" Spacing="10">
+                    <Grid x:Name="CloudLoginCredGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="10">
+                      <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="用户名" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding CloudAuthUsernameInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch"
+                                 PlaceholderText="例如：lin" />
+                      </StackPanel>
+                      <StackPanel x:Name="CloudLoginPasswordField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="密码" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding CloudAuthPasswordInput, Mode=TwoWay}"
+                                 PasswordChar="&#x2022;"
+                                 HorizontalAlignment="Stretch"
+                                 PlaceholderText="输入云账号密码" />
+                      </StackPanel>
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="primary" Content="登录并连接云服务" Padding="14,6" FontSize="12"
+                              IsEnabled="{Binding !IsCloudAccountBusy}"
+                              Command="{Binding LoginCloudAccountCommand}" />
+                    </WrapPanel>
                   </StackPanel>
+
+                  <!-- B2. 注册新账号（管理员审批制） -->
+                  <StackPanel IsVisible="{Binding IsCloudAuthRegisterMode}" Spacing="10">
+                    <Grid x:Name="CloudRegCredGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="10">
+                      <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="用户名（2–32 位字母、数字、._-）" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding CloudAuthUsernameInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch"
+                                 PlaceholderText="例如：zhangsan" />
+                      </StackPanel>
+                      <StackPanel x:Name="CloudRegPasswordField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="设置密码（至少 8 位）" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding CloudAuthPasswordInput, Mode=TwoWay}"
+                                 PasswordChar="&#x2022;"
+                                 HorizontalAlignment="Stretch"
+                                 PlaceholderText="输入登录密码" />
+                      </StackPanel>
+                    </Grid>
+                    <Grid x:Name="CloudRegExtraGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="10">
+                      <StackPanel Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="确认密码" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding CloudAuthConfirmPasswordInput, Mode=TwoWay}"
+                                 PasswordChar="&#x2022;"
+                                 HorizontalAlignment="Stretch"
+                                 PlaceholderText="再次输入密码" />
+                      </StackPanel>
+                      <StackPanel x:Name="CloudRegNoteField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="身份备注（可选，方便管理员审批）" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding CloudAuthNoteInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch"
+                                 PlaceholderText="例如：302 室友 / 个人主力机" />
+                      </StackPanel>
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" VerticalAlignment="Center">
+                      <Button Classes="primary" Content="提交注册申请" Padding="14,6" FontSize="12"
+                              IsEnabled="{Binding !IsCloudAccountBusy}"
+                              Command="{Binding RegisterCloudAccountCommand}" />
+                      <TextBlock Text="提交后需管理员审批，批准后当前设备将自动领取令牌并启用云同步"
+                                 FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </WrapPanel>
+                  </StackPanel>
+
+                  <!-- B3. 一次性配对码连接 -->
+                  <StackPanel IsVisible="{Binding IsCloudAuthPairMode}" Spacing="8">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="一次性新设备配对链接或配对码" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding CloudAuthPairCodeInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="粘贴 utodo-sync://v1?url=...&amp;pairCode=... 或 utp_..." />
+                    </StackPanel>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="primary" Content="兑换本机令牌并连接" Padding="14,6" FontSize="12"
+                              IsEnabled="{Binding !IsCloudAccountBusy}"
+                              Command="{Binding ExchangeCloudPairCodeCommand}" />
+                      <Button Classes="outline" Content="从剪贴板粘贴并连接" Padding="10,6" FontSize="12"
+                              IsEnabled="{Binding !IsCloudAccountBusy}"
+                              Click="OnImportCloudSyncPairingClick" />
+                    </WrapPanel>
+                  </StackPanel>
+                </StackPanel>
+
+                <!-- 状态 C：已登录 -> 显示当前设备与云同步快捷入口 -->
+                <Grid IsVisible="{Binding IsCloudAccountSignedIn}" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <TextBlock Grid.Column="0" Text="{Binding CloudAccountDeviceSummary}"
+                             FontSize="11.5" TextWrapping="Wrap" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                  <Button Grid.Column="1" Classes="outline" Content="云同步策略 →" Padding="10,4" FontSize="11.5"
+                          VerticalAlignment="Center"
+                          Command="{Binding OpenCloudSyncSettingsCommand}" />
                 </Grid>
+
+                <!-- 云账号操作反馈 -->
+                <TextBlock Text="{Binding CloudAccountStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{Binding CloudAccountStatusIsError, Converter={StaticResource ErrorToBrush}}"
+                           IsVisible="{Binding CloudAccountStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
             </Border>
 
@@ -1325,19 +1529,55 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          IsVisible="{Binding CloudSyncMetaText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
 
-              <StackPanel Spacing="6">
-                <TextBlock Text="同步服务地址" FontSize="12"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Classes="inline"
-                         PlaceholderText="https://sync.example.com"
-                         Text="{Binding CloudSyncUrl}" />
-                <TextBlock Text="同步 Token（本机加密存储，至少 32 位）" FontSize="12"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBox Classes="inline"
-                         PlaceholderText="粘贴服务端 SYNC_TOKEN"
-                         PasswordChar="&#x2022;"
-                         Text="{Binding CloudSyncTokenInput}" />
-              </StackPanel>
+              <!-- 云账号衔接状态（未登录引导去「账号」页登录；已登录显示当前绑定账号与设备） -->
+              <Border CornerRadius="8" Padding="12,10"
+                      Background="{DynamicResource TodoHover}"
+                      BorderBrush="{DynamicResource TodoBorder}" BorderThickness="1">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding CloudAccountHeaderTitle}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding CloudAccountDeviceSummary}" FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}"
+                               IsVisible="{Binding IsCloudAccountSignedIn}" />
+                    <TextBlock Text="尚未登录云账号，前往「账号」页注册或登录后即可自动下发本机令牌"
+                               FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}"
+                               IsVisible="{Binding !IsCloudAccountSignedIn}" />
+                  </StackPanel>
+                  <Button Grid.Column="1" Classes="primary" Content="前往登录 / 注册" Padding="10,5" FontSize="12"
+                          VerticalAlignment="Center"
+                          IsVisible="{Binding !IsCloudAccountSignedIn}"
+                          Command="{Binding OpenCloudAccountSettingsCommand}" />
+                  <Button Grid.Column="1" Classes="outline" Content="账号与资料" Padding="10,5" FontSize="12"
+                          VerticalAlignment="Center"
+                          IsVisible="{Binding IsCloudAccountSignedIn}"
+                          Command="{Binding OpenCloudAccountSettingsCommand}" />
+                </Grid>
+              </Border>
+
+              <!-- 兼容高级入口：手填服务地址与旧版静态 Token -->
+              <Expander Header="高级：手动配置服务地址或旧版静态 Token（兼容模式）"
+                        HorizontalAlignment="Stretch" Padding="8,6">
+                <StackPanel Spacing="6" Margin="0,6,0,0">
+                  <TextBlock Text="同步服务地址" FontSize="12"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Classes="inline"
+                           PlaceholderText="https://sync.pigeon-lin.top"
+                           Text="{Binding CloudSyncUrl}" />
+                  <TextBlock Text="同步 Token（本机加密存储，至少 32 位）" FontSize="12"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Classes="inline"
+                           PlaceholderText="粘贴服务端 SYNC_TOKEN 或设备令牌"
+                           PasswordChar="&#x2022;"
+                           Text="{Binding CloudSyncTokenInput}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6" Margin="0,4,0,0">
+                    <Button Classes="primary" Content="测试并保存" Padding="10,5" FontSize="12"
+                            Command="{Binding SaveAndTestCloudSyncCommand}"
+                            IsEnabled="{Binding !IsCloudSyncing}" />
+                  </WrapPanel>
+                </StackPanel>
+              </Expander>
 
               <!-- 独立定时同步间隔 -->
               <StackPanel Spacing="6">
@@ -1381,13 +1621,10 @@
               </StackPanel>
 
               <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
-                <Button Classes="primary" Content="测试并保存" Padding="10,5" FontSize="12"
-                        Command="{Binding SaveAndTestCloudSyncCommand}"
-                        IsEnabled="{Binding !IsCloudSyncing}" />
-                <Button Classes="outline" Content="立即同步" Padding="10,5" FontSize="12"
+                <Button Classes="primary" Content="立即同步" Padding="10,5" FontSize="12"
                         Command="{Binding SyncCloudNowCommand}"
                         IsEnabled="{Binding !IsCloudSyncing}" />
-                <Button Classes="outline" Content="复制配对链接" Padding="10,5" FontSize="12"
+                <Button Classes="outline" Content="复制新设备配对码" Padding="10,5" FontSize="12"
                         Click="OnCopyCloudSyncPairingClick" />
                 <Button Classes="outline" Content="粘贴配对链接" Padding="10,5" FontSize="12"
                         Click="OnImportCloudSyncPairingClick" />

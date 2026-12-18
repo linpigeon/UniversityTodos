@@ -20,48 +20,55 @@
           <Border Name="Root" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
             <Grid Width="20" Height="20">
               <Ellipse Name="Ring" Width="20" Height="20"
-                       Stroke="#8A8886" StrokeThickness="1.4" Fill="Transparent" />
+                       Stroke="#8A8886" StrokeThickness="1.5" Fill="Transparent" />
               <Ellipse Name="Disc" Width="20" Height="20"
                        Fill="{DynamicResource TodoAccent}" IsVisible="False" />
-              <Path Name="Tick" Data="M 6,9.7 L 9.6,13.2 L 16,5.7"
-                    Stroke="{DynamicResource TodoAccentOnFill}" StrokeThickness="1.8"
+              <!-- 固定 20x20 且 Stretch=None：避免 Avalonia 按 (0,0)-(maxX,maxY) 居中时把对勾整体右下偏移 -->
+              <Path Name="Tick" Width="20" Height="20" Stretch="None"
+                    Data="M 5.5,10.2 L 8.6,13.3 L 14.7,7.0"
+                    Stroke="{DynamicResource TodoAccentOnFill}" StrokeThickness="1.9"
                     StrokeLineCap="Round" StrokeJoin="Round"
-                    IsVisible="False"
-                    HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    IsVisible="False" />
             </Grid>
           </Border>
         </ControlTemplate>
       </Setter>
+
+      <Style Selector="^:pointerover /template/ Ellipse#Ring">
+        <Setter Property="Stroke" Value="{DynamicResource TodoAccent}" />
+      </Style>
+      <Style Selector="^:checked /template/ Ellipse#Ring">
+        <Setter Property="IsVisible" Value="False" />
+      </Style>
+      <Style Selector="^:checked /template/ Ellipse#Disc">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:checked /template/ Path#Tick">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:checked:pointerover /template/ Ellipse#Disc">
+        <Setter Property="Fill" Value="{DynamicResource TodoAccentHover}" />
+      </Style>
+      <Style Selector="^:disabled">
+        <Setter Property="Cursor" Value="Arrow" />
+      </Style>
+      <Style Selector="^:disabled:checked /template/ Ellipse#Disc">
+        <Setter Property="Fill" Value="{DynamicResource TodoSuccess}" />
+      </Style>
+      <Style Selector="^:disabled:checked /template/ Path#Tick">
+        <Setter Property="Stroke" Value="#FFFFFF" />
+      </Style>
     </ControlTheme>
   </Styles.Resources>
 
   <!-- ============ 圆形勾选框 ============
        两种用法：
          .todocircle —— 只有圆环与对勾，用于待办行（紧邻标题，不需要重复文本）
-         .todo       —— 圆环 + 文本，用于「隐藏已勾选」这类带标签的开关
+         .todo       —— 圆环 + 文本，用于「隐藏已完成」这类带标签的开关
        分开定义是因为一旦自定义 Template，就必须自己保留 ContentPresenter，
        否则带文本的复选框会只显示圆环。 -->
   <Style Selector="CheckBox.todocircle">
     <Setter Property="Theme" Value="{DynamicResource TodoCircleCheckBox}" />
-  </Style>
-
-  <Style Selector="CheckBox.todocircle /template/ Ellipse#Ring">
-    <Setter Property="Stroke" Value="#8A8886" />
-  </Style>
-  <Style Selector="CheckBox.todocircle:pointerover /template/ Ellipse#Ring">
-    <Setter Property="Stroke" Value="{DynamicResource TodoAccent}" />
-  </Style>
-  <Style Selector="CheckBox.todocircle:checked /template/ Ellipse#Ring">
-    <Setter Property="IsVisible" Value="False" />
-  </Style>
-  <Style Selector="CheckBox.todocircle:checked /template/ Ellipse#Disc">
-    <Setter Property="IsVisible" Value="True" />
-  </Style>
-  <Style Selector="CheckBox.todocircle:checked /template/ Path#Tick">
-    <Setter Property="IsVisible" Value="True" />
-  </Style>
-  <Style Selector="CheckBox.todocircle:checked:pointerover /template/ Ellipse#Disc">
-    <Setter Property="Fill" Value="{DynamicResource TodoAccentHover}" />
   </Style>
 
   <!-- 带标签的开关：圆环 + 文本，未勾选也显示文本 -->
@@ -75,11 +82,11 @@
                      Stroke="#8A8886" StrokeThickness="1.4" Fill="Transparent" />
             <Ellipse Name="Disc" Width="18" Height="18"
                      Fill="{DynamicResource TodoAccent}" IsVisible="False" />
-            <Path Name="Tick" Data="M 5.4,8.8 L 8.7,11.9 L 14.4,5.1"
-                  Stroke="{DynamicResource TodoAccentOnFill}" StrokeThickness="1.7"
+            <Path Name="Tick" Width="18" Height="18" Stretch="None"
+                  Data="M 4.9,9.2 L 7.7,12.0 L 13.3,6.2"
+                  Stroke="{DynamicResource TodoAccentOnFill}" StrokeThickness="1.8"
                   StrokeLineCap="Round" StrokeJoin="Round"
-                  IsVisible="False"
-                  HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  IsVisible="False" />
           </Grid>
           <ContentPresenter Name="PART_ContentPresenter"
                             Content="{TemplateBinding Content}"

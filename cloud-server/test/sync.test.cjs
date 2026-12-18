@@ -1,0 +1,306 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { openDatabase } = require('../src/db.cjs');
+const { SyncStore } = require('../src/sync-store.cjs');
+const { parseTokens } = require('../src/auth.cjs');
+const { createCloudApp } = require('../src/app.cjs');
+
+async function startSyncOnlyServer(tokensEnv, clockFn, heartbeatMs = 25000) {
+  const db = openDatabase(':memory:');
+  const syncStore = new SyncStore(db);
+  const tokenHashes = parseTokens(tokensEnv);
+  const { server } = createCloudApp({
+    tokenHashes,
+    syncStore,
+    enableSync: true,
+    enablePush: false,
+    enableAdminUi: true,
+    heartbeatMs,
+    now: clockFn,
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const addr = server.address();
+  return {
+    baseUrl: `http://127.0.0.1:${addr.port}`,
+    close: async () => {
+      await new Promise((resolve) => server.close(resolve));
+      db.close();
+    },
+  };
+}
+
+test('healthz, auth, 3-device bidirectional sync, delete tombstone, conflict resolution, and schedule/cards', async () => {
+  const tokenA = 'a'.repeat(40);
+  const tokenB = 'b'.repeat(40);
+  let now = 1_797_137_000_000;
+  const srv = await startSyncOnlyServer({ CLOUD_TOKENS: `lin:${tokenA},other:${tokenB}` }, () => now);
+  try {
+    const hz = await fetch(`${srv.baseUrl}/healthz`).then((r) => r.json());
+    assert.equal(hz.ok, true);
+    assert.equal(hz.protocol, 1);
+    assert.equal(hz.modules.sync, true);
+    assert.equal(hz.modules.push, false);
+
+    const unauth = await fetch(`${srv.baseUrl}/v1/health`);
+    assert.equal(unauth.status, 401);
+
+    const h = await fetch(`${srv.baseUrl}/v1/health`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    }).then((r) => r.json());
+    assert.equal(h.ok, true);
+    assert.equal(h.userId, 'lin');
+    assert.equal(h.serverRev, 0);
+
+    // Windows 推送自建待办 + 已完成标记
+    const syncWin1 = await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'X-Device-Id': 'win-pc-1',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        protocol: 1,
+        cursorRev: 0,
+        changes: [
+          {
+            kind: 'manual_todo',
+            id: 'man-0001',
+            baseRev: 0,
+            updatedAtMs: now,
+            deleted: false,
+            payload: {
+              title: '准备高数期中复习',
+              dueAtMs: now + 86_400_000,
+              remindAtMs: now + 3_600_000,
+              priority: 'high',
+              tags: ['高数', '考试', '高数'],
+              note: '整理错题本',
+            },
+          },
+          {
+            kind: 'local_flag',
+            id: 'done:hw-cx-work-999',
+            baseRev: 0,
+            updatedAtMs: now + 10,
+            deleted: false,
+            payload: { enabled: true },
+          },
+        ],
+      }),
+    }).then((r) => r.json());
+
+    assert.equal(syncWin1.serverRev, 2);
+    assert.equal(syncWin1.acks.length, 2);
+    assert.equal(syncWin1.acks[0].accepted, true);
+    assert.equal(syncWin1.changes.length, 0);
+
+    // 鸿蒙首次同步，拉回 Windows 记录并上传新待办
+    now += 1000;
+    const syncHm1 = await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'X-Device-Id': 'harmony-phone-1',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        protocol: 1,
+        cursorRev: 0,
+        changes: [
+          {
+            kind: 'manual_todo',
+            id: 'man-hm-0002',
+            baseRev: 0,
+            updatedAtMs: now,
+            deleted: false,
+            payload: { title: '交实验报告', dueAtMs: null, remindAtMs: null, priority: 'normal', tags: [], note: '' },
+          },
+        ],
+      }),
+    }).then((r) => r.json());
+
+    assert.equal(syncHm1.serverRev, 3);
+    assert.equal(syncHm1.changes.length, 2);
+    assert.deepEqual(syncHm1.changes[0].payload.tags, ['高数', '考试']);
+
+    // 并发编辑冲突裁决
+    now += 5000;
+    const hmEdit = await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'X-Device-Id': 'harmony-phone-1',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        protocol: 1,
+        cursorRev: 3,
+        changes: [
+          {
+            kind: 'manual_todo',
+            id: 'man-0001',
+            baseRev: 1,
+            updatedAtMs: now,
+            deleted: false,
+            payload: { title: '高数期中复习（新版）', dueAtMs: null, remindAtMs: null, priority: 'urgent', tags: [], note: '' },
+          },
+        ],
+      }),
+    }).then((r) => r.json());
+    assert.equal(hmEdit.serverRev, 4);
+
+    const androidStale = await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'X-Device-Id': 'android-1',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        protocol: 1,
+        cursorRev: 3,
+        changes: [
+          {
+            kind: 'manual_todo',
+            id: 'man-0001',
+            baseRev: 1,
+            updatedAtMs: now - 2000,
+            deleted: false,
+            payload: { title: '旧离线版', dueAtMs: null, remindAtMs: null, priority: 'low', tags: [], note: '' },
+          },
+        ],
+      }),
+    }).then((r) => r.json());
+    assert.equal(androidStale.acks[0].accepted, false);
+    assert.equal(androidStale.changes[0].payload.title, '高数期中复习（新版）');
+
+    // 删除墓碑 + 作息表 + Bento 卡片
+    now += 2000;
+    const syncBundle = await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'X-Device-Id': 'win-pc-1',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        protocol: 1,
+        cursorRev: 2,
+        changes: [
+          {
+            kind: 'manual_todo',
+            id: 'man-0001',
+            baseRev: 4,
+            updatedAtMs: now,
+            deleted: true,
+            payload: null,
+          },
+          {
+            kind: 'schedule',
+            id: 'periods-bundle',
+            baseRev: 0,
+            updatedAtMs: now,
+            deleted: false,
+            payload: {
+              termStartDate: '2026-08-31',
+              periods: [{ period: 1, startTime: '08:00', endTime: '08:45' }],
+              periodSchedules: [],
+            },
+          },
+          {
+            kind: 'overview_cards',
+            id: 'default',
+            baseRev: 0,
+            updatedAtMs: now,
+            deleted: false,
+            payload: {
+              cards: [{ id: 'c1', kind: 'countdown', title: '期末考试', targetDate: '2026-12-30' }],
+            },
+          },
+        ],
+      }),
+    }).then((r) => r.json());
+    assert.equal(syncBundle.serverRev, 7);
+
+    // 另一用户完全隔离
+    const otherSync = await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${tokenB}`,
+        'X-Device-Id': 'other-1',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ protocol: 1, cursorRev: 0, changes: [] }),
+    }).then((r) => r.json());
+    assert.equal(otherSync.serverRev, 0);
+    assert.equal(otherSync.changes.length, 0);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('SSE /v1/events broadcasts sync_update to peer devices and reports online devices in /v1/status', async () => {
+  const token = 's'.repeat(40);
+  let now = 1_797_137_500_000;
+  const srv = await startSyncOnlyServer({ SYNC_TOKEN: token, SYNC_DEFAULT_USER: 'lin' }, () => now);
+  const ac = new AbortController();
+  try {
+    const resp = await fetch(`${srv.baseUrl}/v1/events`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Device-Id': 'harmony-sse-1',
+        Accept: 'text/event-stream',
+      },
+      signal: ac.signal,
+    });
+    assert.equal(resp.status, 200);
+    const reader = resp.body.getReader();
+    const decoder = new TextDecoder();
+
+    const firstChunk = await reader.read();
+    const firstText = decoder.decode(firstChunk.value);
+    assert.match(firstText, /event: connected/);
+
+    // 检查 /v1/status 能看到在线 SSE 设备
+    const status = await fetch(`${srv.baseUrl}/v1/status`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }).then((r) => r.json());
+    assert.equal(status.sync.onlineSseDevices.length, 1);
+    assert.equal(status.sync.onlineSseDevices[0].deviceId, 'harmony-sse-1');
+
+    // 另一端推送变更
+    await fetch(`${srv.baseUrl}/v1/sync`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-Device-Id': 'win-pc-2',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        protocol: 1,
+        cursorRev: 0,
+        changes: [
+          {
+            kind: 'manual_todo',
+            id: 'man-sse-1',
+            baseRev: 0,
+            updatedAtMs: now,
+            deleted: false,
+            payload: { title: 'SSE 实时验证', dueAtMs: null, remindAtMs: null, priority: 'normal', tags: [], note: '' },
+          },
+        ],
+      }),
+    });
+
+    const secondChunk = await reader.read();
+    const secondText = decoder.decode(secondChunk.value);
+    assert.match(secondText, /event: sync_update/);
+    assert.match(secondText, /"updatedBy":"win-pc-2"/);
+  } finally {
+    ac.abort();
+    await srv.close();
+  }
+});

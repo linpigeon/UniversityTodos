@@ -1,0 +1,8 @@
+# 开启云推送模块时，与 compose.yaml 组合启动：
+# docker compose -f compose.yaml -f compose.push.yaml up -d --build
+services:
+  cloud:
+    environment:
+      HUAWEI_SERVICE_ACCOUNT_PATH: /run/secrets/huawei-service-account.json
+    volumes:
+      - ./service-account.json:/run/secrets/huawei-service-account.json:ro

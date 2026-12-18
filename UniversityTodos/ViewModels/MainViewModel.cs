@@ -144,7 +144,7 @@ public sealed partial class MainViewModel : ViewModelBase
             new NavItem("exam-info", "考试", "\uF073", "教务考试安排、学分与成绩"),
             new NavItem("electricity", "水电费", "\uF0E7", "宿舍电费与水费总览"),
             new NavItem("announcement", "公告", "\uF0A1", "课程公告，未读的排在前面", "归档与汇总"),
-            new NavItem("completed", "已完成", "\uF058", "雨课堂判定已完成的作业"),
+            new NavItem("completed", "已完成", "\uF058", "已完成与已勾选的待办事项"),
             new NavItem("all", "全部", "\uF03A", "作业与公告的全部内容"),
         ];
 
@@ -2079,28 +2079,7 @@ public sealed partial class MainViewModel : ViewModelBase
         TimetableStatus = url.Length > 0 ? "教务系统网址已保存。" : "已清空教务系统网址。";
     }
 
-    // ---------------- 个人信息（设置页手动填写） ----------------
-
-    [ObservableProperty]
-    private string _profileNameInput = AppSettings.Current.CustomUserName ?? string.Empty;
-
-    [ObservableProperty]
-    private string _profileSubtitleInput = AppSettings.Current.CustomUserSubtitle ?? string.Empty;
-
-    [ObservableProperty]
-    private string _profileAvatarInput = AppSettings.Current.CustomAvatarUrl ?? string.Empty;
-
-    /// <summary>保存手动填写的个人信息并立即刷新侧栏显示。</summary>
-    public void SaveProfile()
-    {
-        static string? Norm(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-        AppSettings.Current.CustomUserName = Norm(ProfileNameInput);
-        AppSettings.Current.CustomUserSubtitle = Norm(ProfileSubtitleInput);
-        AppSettings.Current.CustomAvatarUrl = Norm(ProfileAvatarInput);
-        AppSettings.Current.Save();
-        ApplyCustomProfile();
-        SyncStatus = "个人信息已保存";
-    }
+    // ---------------- 个人信息（用户名即显示昵称，头像来自本地选图与云端同步） ----------------
 
     /// <summary>主内容是否可见。启动即进主界面（登录已迁入设置页），恒为 true。</summary>
     public bool ShowContent => true;
@@ -2139,7 +2118,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>
     /// 是否显示「隐藏已勾选」开关（仅作业/全部视图有意义）。
     /// </summary>
-    public bool ShowHideDoneToggle => SelectedNav?.Key is "homework" or "all" or "planned" or "myday";
+    public bool ShowHideDoneToggle => SelectedNav?.Key == "homework";
 
     /// <summary>
     /// 是否显示「分组 / 排序」两个下拉框。只在计划内与作业视图出现：
@@ -2997,6 +2976,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         AppSettings.Current.NotifyDueSoon = value;
         AppSettings.Current.Save();
+        RefreshBackgroundReminders();
     }
 
     /// <summary>临近截止提醒提前量（分钟）。</summary>
@@ -3009,6 +2989,7 @@ public sealed partial class MainViewModel : ViewModelBase
         AppSettings.Current.DueSoonMinutes = minutes;
         SaveSettingsDebounced();
         OnPropertyChanged(nameof(DueSoonMinutes)); // 夹取后回写界面
+        RefreshBackgroundReminders();
     }
 
     /// <summary>是否每天发一条逾期汇总。</summary>
@@ -3019,6 +3000,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         AppSettings.Current.NotifyOverdue = value;
         AppSettings.Current.Save();
+        RefreshBackgroundReminders();
     }
 
     /// <summary>逾期汇总发送时刻（HH:mm）。</summary>
@@ -3042,6 +3024,7 @@ public sealed partial class MainViewModel : ViewModelBase
         AppSettings.Current.OverdueDigestTime = text;
         SaveSettingsDebounced();
         OnPropertyChanged(nameof(OverdueDigestTimeValue));
+        RefreshBackgroundReminders();
     }
 
     /// <summary>当前平台是否支持开机自启（桌面 Windows 支持）。</summary>
@@ -3141,6 +3124,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 按新值启停：0 或「没设学期基准」都不跑，避免空转。
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
         else _ = ClassReminder.StopAsync();
+        RefreshBackgroundReminders();
     }
 
     /// <summary>
@@ -3291,12 +3275,16 @@ public sealed partial class MainViewModel : ViewModelBase
         get
         {
             var connected = new List<string>();
+            if (IsCloudAccountSignedIn && !string.IsNullOrWhiteSpace(CloudAccountUserId))
+                connected.Add($"云账号 @{CloudAccountUserId}");
+            else if (HasPendingCloudRegistration)
+                connected.Add("云账号待审批");
             if (!NoYktAccount) connected.Add("雨课堂");
             if (HasChaoxingSession) connected.Add("学习通");
             if (HasPigaiSession) connected.Add("批改网");
             return connected.Count > 0
                 ? $"已连接 {string.Join(" · ", connected)}"
-                : "雨课堂 · 学习通 · 批改网 · 教务";
+                : "云账号 · 雨课堂 · 学习通 · 批改网";
         }
     }
 
@@ -4077,8 +4065,10 @@ public sealed partial class MainViewModel : ViewModelBase
     private void ApplyCustomProfile()
     {
         var s = AppSettings.Current;
-        UserName = string.IsNullOrWhiteSpace(s.CustomUserName) ? "未登录" : s.CustomUserName!;
-        UserSubtitle = s.CustomUserSubtitle ?? string.Empty;
+        UserName = IsCloudAccountSignedIn && !string.IsNullOrWhiteSpace(CloudAccountUserId)
+            ? CloudAccountUserId
+            : "未登录";
+        UserSubtitle = string.Empty;
         UserAvatarUrl = string.IsNullOrWhiteSpace(s.CustomAvatarUrl) ? null : s.CustomAvatarUrl;
         _ = LoadAvatarAsync(UserAvatarUrl);
     }
@@ -4291,6 +4281,7 @@ public sealed partial class MainViewModel : ViewModelBase
             .Where(i => !i.IsDone && !i.IsCompletedOnServer && i.Kind != TodoKind.Announcement)
             .Select(i => i.Model)
             .ToList();
+        RefreshBackgroundReminders();
     }
 
     /// <summary>当前是否正在搜索（列表标题/空态据此调整）。</summary>
@@ -4365,9 +4356,9 @@ public sealed partial class MainViewModel : ViewModelBase
             ? []
             : SelectedNav?.Key switch
         {
-            // 「我的一天」= 自动（今日到期/逾期）∪ 用户手动加入。
+            // 「我的一天」= 自动（今日到期/逾期）∪ 用户手动加入；已完成（含自建/本地勾选）自动移出。
             "myday" => source
-                .Where(i => i.Kind != TodoKind.Announcement && !i.IsCompletedOnServer)
+                .Where(i => i.Kind != TodoKind.Announcement && !i.IsEffectivelyCompleted)
                 .Where(i => i.InMyDay
                             || i.IsOverdue
                             || (i.Model.EffectiveDueAt is { } d && d.Date <= DateTimeOffset.Now.Date))
@@ -4375,7 +4366,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue),
 
             "planned" => OrderPlanned(
-                source.Where(i => i.Model.EffectiveDueAt is not null && !i.IsCompletedOnServer)),
+                source.Where(i => i.Model.EffectiveDueAt is not null && !i.IsEffectivelyCompleted)),
 
             "homework" => OrderHomework(source.Where(i => i.Kind == TodoKind.Homework)),
 
@@ -4384,13 +4375,13 @@ public sealed partial class MainViewModel : ViewModelBase
                 .OrderBy(i => i.IsDone ? 1 : 0)
                 .ThenByDescending(i => i.Model.PublishedAt),
 
+            // 「已完成」统一收纳：平台已完成的作业 ∪ 用户勾选的作业 ∪ 用户勾选的自建事项。
             "completed" => source
-                .Where(i => (i.Kind == TodoKind.Homework && i.Model.Status == TodoStatus.Completed)
-                            || (i.Kind == TodoKind.Custom && i.IsDone))
+                .Where(i => i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted)
                 .OrderByDescending(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MinValue),
 
             _ => source
-                .Where(i => !(i.Kind == TodoKind.Homework && i.Model.Status == TodoStatus.Completed))
+                .Where(i => !(i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted))
                 .OrderBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
                 .ThenBy(i => i.Kind),
         };
@@ -4420,6 +4411,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         // 视图据此在「待办列表」与「课程列表」之间切换。
         List.ShowCourseList = isCourseView;
+        List.IsCompletedView = SelectedNav?.Key == "completed";
 
         // 分组只对「计划内 / 作业」开放；其他视图忽略持久化的设置。
         List.GroupMode = ShowListLayoutControls
@@ -4444,11 +4436,11 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 「作业」排序：已完成的永远排在后面（与原先口径一致），未完成内部再按时间或有效优先级排。
+    /// 「作业」排序：已完成（含平台完成与本地勾选）的永远排在后面，未完成内部再按时间或有效优先级排。
     /// </summary>
     private IEnumerable<TodoItemViewModel> OrderHomework(IEnumerable<TodoItemViewModel> items)
     {
-        var byStatus = items.OrderBy(i => i.Model.Status == TodoStatus.Completed ? 1 : 0);
+        var byStatus = items.OrderBy(i => i.IsEffectivelyCompleted ? 1 : 0);
         return ListSortModeIndex == 1
             ? byStatus.ThenByDescending(i => (int)i.Model.EffectivePriority)
                       .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
@@ -4504,16 +4496,17 @@ public sealed partial class MainViewModel : ViewModelBase
     private void RefreshNavState()
     {
         var homework = _cache.Where(i => i.Kind == TodoKind.Homework).ToList();
-        var pending = homework.Where(i => i.Model.Status != TodoStatus.Completed).ToList();
+        var pending = homework.Where(i => !i.IsEffectivelyCompleted).ToList();
         var manualPending = _cache
-            .Where(i => i.Kind == TodoKind.Custom && !i.IsDone)
+            .Where(i => i.Kind == TodoKind.Custom && !i.IsEffectivelyCompleted)
             .ToList();
+        var completedCount = _cache.Count(i => i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted);
         var announcements = _cache.Where(i => i.Kind == TodoKind.Announcement).ToList();
         var unreadAnnouncements = announcements.Count(a => !a.IsDone);
 
         var myDay = _cache.Count(i =>
             i.Kind != TodoKind.Announcement
-            && !i.IsCompletedOnServer
+            && !i.IsEffectivelyCompleted
             && (i.InMyDay
                 || i.IsOverdue
                 || (i.Model.EffectiveDueAt is { } d && d.Date <= DateTimeOffset.Now.Date)));
@@ -4531,8 +4524,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 // 课程角标 = 有未完成任务点的课程数（不是任务点总数：那是每门课的明细）。
                 "course" => List.CoursesWithPending,
                 "announcement" => unreadAnnouncements,
-                "completed" => homework.Count(i => i.Model.Status == TodoStatus.Completed)
-                               + _cache.Count(i => i.Kind == TodoKind.Custom && i.IsDone),
+                "completed" => completedCount,
                 "all" => pending.Count + manualPending.Count + unreadAnnouncements,
                 _ => 0,
             };
@@ -4591,9 +4583,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
     partial void OnIsCheckingLoginChanged(bool value) => OnPropertyChanged(nameof(LoginButtonText));
 
-    /// <summary>由 View 在复选框被点击时调用，持久化本地勾选。</summary>
+    /// <summary>由 View 在复选框被点击时调用，持久化本地勾选并按「已完成」口径刷新视图。</summary>
     public async Task ToggleDoneAsync(TodoItemViewModel item)
     {
+        if (item.IsCompletedOnServer) return;
+
         item.IsDone = !item.IsDone;
 
         if (item.Kind == TodoKind.Announcement)
@@ -4612,7 +4606,7 @@ public sealed partial class MainViewModel : ViewModelBase
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
         EnqueueCloudLocalFlag(item.Kind == TodoKind.Announcement ? "read" : "done", item.Id, item.IsDone);
         RefreshReminderSnapshot();
-        List.Rebuild();
+        ApplyFilter();
         RefreshNavState();
         OnPropertyChanged(nameof(ListSubtitle));
     }

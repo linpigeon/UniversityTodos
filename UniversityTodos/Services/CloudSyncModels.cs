@@ -17,7 +17,7 @@ public static class CloudSyncProtocol
     public const string ScheduleRecordId = "periods-bundle";
     public const string KindOverviewCards = "overview_cards";
     public const string OverviewCardsRecordId = "default";
-    public const string DefaultServerUrl = "";
+    public const string DefaultServerUrl = "https://sync.pigeon-lin.top";
     public const string PairingSchemePrefix = "utodo-sync://v1?";
 
     public static string NormalizeServerUrl(string? raw)
@@ -75,6 +75,50 @@ public static class CloudSyncProtocol
         {
             serverUrl = NormalizeServerUrl(parsedUrl);
             token = parsedToken;
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    public static string BuildPairCodeUri(string serverUrl, string pairCode)
+    {
+        var normalized = NormalizeServerUrl(serverUrl);
+        var cleanCode = (pairCode ?? string.Empty).Trim();
+        if (cleanCode.Length < 16)
+            throw new ArgumentException("设备配对码无效");
+        return $"{PairingSchemePrefix}url={Uri.EscapeDataString(normalized)}&pairCode={Uri.EscapeDataString(cleanCode)}";
+    }
+
+    public static bool TryParsePairCodeUri(string? raw, out string serverUrl, out string pairCode)
+    {
+        serverUrl = string.Empty;
+        pairCode = string.Empty;
+        var text = (raw ?? string.Empty).Trim();
+        if (!text.StartsWith(PairingSchemePrefix, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        var query = text[PairingSchemePrefix.Length..];
+        string? parsedUrl = null;
+        string? parsedCode = null;
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var idx = pair.IndexOf('=');
+            if (idx <= 0) continue;
+            var key = pair[..idx].Trim().ToLowerInvariant();
+            var val = Uri.UnescapeDataString(pair[(idx + 1)..]);
+            if (key == "url") parsedUrl = val;
+            else if (key is "paircode" or "code") parsedCode = val.Trim();
+        }
+
+        if (string.IsNullOrWhiteSpace(parsedUrl) || string.IsNullOrWhiteSpace(parsedCode) || parsedCode.Length < 16)
+            return false;
+        try
+        {
+            serverUrl = NormalizeServerUrl(parsedUrl);
+            pairCode = parsedCode;
             return true;
         }
         catch (ArgumentException)
@@ -142,6 +186,12 @@ public sealed class CloudSyncErrorResponse
 {
     [JsonPropertyName("error")]
     public string? Error { get; set; }
+
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("expectedDeviceId")]
+    public string? ExpectedDeviceId { get; set; }
 }
 
 public sealed class CloudSyncEventPayload
@@ -157,6 +207,486 @@ public sealed class CloudSyncEventPayload
 
     [JsonPropertyName("serverTimeMs")]
     public long ServerTimeMs { get; set; }
+
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; set; }
+
+    [JsonPropertyName("subtitle")]
+    public string? Subtitle { get; set; }
+
+    [JsonPropertyName("hasAvatar")]
+    public bool? HasAvatar { get; set; }
+
+    [JsonPropertyName("avatarUpdatedAt")]
+    public long? AvatarUpdatedAt { get; set; }
+
+    [JsonPropertyName("sourceDeviceId")]
+    public string? SourceDeviceId { get; set; }
+
+    [JsonPropertyName("items")]
+    public List<CloudNotificationItem>? Items { get; set; }
+}
+
+public sealed class CloudNotificationItem
+{
+    [JsonPropertyName("seq")]
+    public long Seq { get; set; }
+
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "homework";
+
+    [JsonPropertyName("title")]
+    public string Title { get; set; } = string.Empty;
+
+    [JsonPropertyName("body")]
+    public string Body { get; set; } = string.Empty;
+
+    [JsonPropertyName("sourceDeviceId")]
+    public string? SourceDeviceId { get; set; }
+
+    [JsonPropertyName("createdAt")]
+    public long CreatedAt { get; set; }
+}
+
+public sealed class CloudNotificationsResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("latestSeq")]
+    public long LatestSeq { get; set; }
+
+    [JsonPropertyName("serverTimeMs")]
+    public long ServerTimeMs { get; set; }
+
+    [JsonPropertyName("items")]
+    public List<CloudNotificationItem>? Items { get; set; }
+}
+
+public sealed class CloudNotificationCursorFile
+{
+    public long LastSeq { get; set; }
+    public List<string> ShownIds { get; set; } = [];
+}
+
+public sealed class LocalAlarmStoreFile
+{
+    public List<LocalAlarmSpec> Alarms { get; set; } = [];
+}
+
+public sealed class CloudPushDeviceUtilityDto
+{
+    [JsonPropertyName("electricityAccount")]
+    public string ElectricityAccount { get; set; } = string.Empty;
+
+    [JsonPropertyName("electricityLowThreshold")]
+    public double ElectricityLowThreshold { get; set; } = 20;
+
+    [JsonPropertyName("notifyElectricityLowBalance")]
+    public bool NotifyElectricityLowBalance { get; set; } = true;
+
+    [JsonPropertyName("notifyWaterBill")]
+    public bool NotifyWaterBill { get; set; } = true;
+}
+
+public sealed class CloudPushDeviceRemindersDto
+{
+    [JsonPropertyName("notifyOnNewHomework")]
+    public bool NotifyOnNewHomework { get; set; } = true;
+
+    [JsonPropertyName("notifyDueSoon")]
+    public bool NotifyDueSoon { get; set; } = true;
+
+    [JsonPropertyName("dueSoonMinutes")]
+    public int DueSoonMinutes { get; set; } = 60;
+
+    [JsonPropertyName("notifyOverdue")]
+    public bool NotifyOverdue { get; set; } = true;
+
+    [JsonPropertyName("overdueDigestTime")]
+    public string OverdueDigestTime { get; set; } = "08:00";
+
+    [JsonPropertyName("classReminderMinutes")]
+    public int ClassReminderMinutes { get; set; } = 15;
+}
+
+public sealed class CloudPushDeviceRegisterRequest
+{
+    [JsonPropertyName("contractVersion")]
+    public int ContractVersion { get; set; } = 3;
+
+    [JsonPropertyName("pushEnabled")]
+    public bool PushEnabled { get; set; } = true;
+
+    [JsonPropertyName("pushCategory")]
+    public string PushCategory { get; set; } = "android_pull";
+
+    [JsonPropertyName("pushToken")]
+    public string PushToken { get; set; } = string.Empty;
+
+    [JsonPropertyName("enableSseNotifications")]
+    public bool EnableSseNotifications { get; set; } = true;
+
+    [JsonPropertyName("sessions")]
+    public Dictionary<string, string> Sessions { get; set; } = [];
+
+    [JsonPropertyName("term")]
+    public int Term { get; set; } = 202601;
+
+    [JsonPropertyName("universityId")]
+    public int UniversityId { get; set; } = 3214;
+
+    [JsonPropertyName("termStartDate")]
+    public string TermStartDate { get; set; } = string.Empty;
+
+    [JsonPropertyName("utility")]
+    public CloudPushDeviceUtilityDto? Utility { get; set; }
+
+    [JsonPropertyName("reminders")]
+    public CloudPushDeviceRemindersDto? Reminders { get; set; }
+}
+
+public sealed class CloudPushDeviceRegisterResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("pushEnabled")]
+    public bool PushEnabled { get; set; }
+
+    [JsonPropertyName("pushCategory")]
+    public string? PushCategory { get; set; }
+
+    [JsonPropertyName("allocatedService")]
+    public string? AllocatedService { get; set; }
+}
+
+public sealed class CloudPushDevicePatchRequest
+{
+    [JsonPropertyName("pushEnabled")]
+    public bool? PushEnabled { get; set; }
+
+    [JsonPropertyName("pushCategory")]
+    public string? PushCategory { get; set; }
+
+    [JsonPropertyName("enableSseNotifications")]
+    public bool? EnableSseNotifications { get; set; }
+}
+
+public sealed class CloudAuthDeviceDto
+{
+    [JsonPropertyName("bound")]
+    public bool Bound { get; set; }
+
+    [JsonPropertyName("deviceId")]
+    public string? DeviceId { get; set; }
+
+    [JsonPropertyName("deviceIdGenerated")]
+    public bool DeviceIdGenerated { get; set; }
+
+    [JsonPropertyName("deviceName")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("platform")]
+    public string? Platform { get; set; }
+
+    [JsonPropertyName("osInfo")]
+    public string? OsInfo { get; set; }
+
+    [JsonPropertyName("appVersion")]
+    public string? AppVersion { get; set; }
+
+    [JsonPropertyName("createdAt")]
+    public long CreatedAt { get; set; }
+
+    [JsonPropertyName("lastSeenAt")]
+    public long LastSeenAt { get; set; }
+
+    [JsonPropertyName("lastIp")]
+    public string? LastIp { get; set; }
+
+    [JsonPropertyName("sseOnline")]
+    public bool SseOnline { get; set; }
+
+    [JsonPropertyName("hasPushRegistration")]
+    public bool HasPushRegistration { get; set; }
+}
+
+public sealed class CloudAuthRegisterRequest
+{
+    [JsonPropertyName("username")]
+    public string Username { get; set; } = string.Empty;
+
+    [JsonPropertyName("password")]
+    public string Password { get; set; } = string.Empty;
+
+    [JsonPropertyName("displayName")]
+    public string DisplayName { get; set; } = string.Empty;
+
+    [JsonPropertyName("note")]
+    public string Note { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceId")]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceName")]
+    public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; set; } = "unknown";
+
+    [JsonPropertyName("osInfo")]
+    public string OsInfo { get; set; } = string.Empty;
+
+    [JsonPropertyName("appVersion")]
+    public string AppVersion { get; set; } = string.Empty;
+}
+
+public sealed class CloudAuthLoginRequest
+{
+    [JsonPropertyName("username")]
+    public string Username { get; set; } = string.Empty;
+
+    [JsonPropertyName("password")]
+    public string Password { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceId")]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceName")]
+    public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; set; } = "unknown";
+
+    [JsonPropertyName("osInfo")]
+    public string OsInfo { get; set; } = string.Empty;
+
+    [JsonPropertyName("appVersion")]
+    public string AppVersion { get; set; } = string.Empty;
+}
+
+public sealed class CloudAuthClaimRequest
+{
+    [JsonPropertyName("registrationTicket")]
+    public string RegistrationTicket { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceName")]
+    public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; set; } = "unknown";
+
+    [JsonPropertyName("osInfo")]
+    public string OsInfo { get; set; } = string.Empty;
+
+    [JsonPropertyName("appVersion")]
+    public string AppVersion { get; set; } = string.Empty;
+}
+
+public sealed class CloudAuthPairExchangeRequest
+{
+    [JsonPropertyName("pairCode")]
+    public string PairCode { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceId")]
+    public string DeviceId { get; set; } = string.Empty;
+
+    [JsonPropertyName("deviceName")]
+    public string DeviceName { get; set; } = string.Empty;
+
+    [JsonPropertyName("platform")]
+    public string Platform { get; set; } = "unknown";
+
+    [JsonPropertyName("osInfo")]
+    public string OsInfo { get; set; } = string.Empty;
+
+    [JsonPropertyName("appVersion")]
+    public string AppVersion { get; set; } = string.Empty;
+}
+
+public sealed class CloudAuthSessionResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("status")]
+    public string? Status { get; set; }
+
+    [JsonPropertyName("token")]
+    public string? Token { get; set; }
+
+    [JsonPropertyName("registrationTicket")]
+    public string? RegistrationTicket { get; set; }
+
+    [JsonPropertyName("ticketExpiresAt")]
+    public long TicketExpiresAt { get; set; }
+
+    [JsonPropertyName("userId")]
+    public string? UserId { get; set; }
+
+    [JsonPropertyName("role")]
+    public string? Role { get; set; }
+
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; set; }
+
+    [JsonPropertyName("subtitle")]
+    public string? Subtitle { get; set; }
+
+    [JsonPropertyName("hasAvatar")]
+    public bool HasAvatar { get; set; }
+
+    [JsonPropertyName("avatarUpdatedAt")]
+    public long AvatarUpdatedAt { get; set; }
+
+    [JsonPropertyName("deviceId")]
+    public string? DeviceId { get; set; }
+
+    [JsonPropertyName("deviceIdGenerated")]
+    public bool DeviceIdGenerated { get; set; }
+
+    [JsonPropertyName("deviceName")]
+    public string? DeviceName { get; set; }
+
+    [JsonPropertyName("platform")]
+    public string? Platform { get; set; }
+
+    [JsonPropertyName("osInfo")]
+    public string? OsInfo { get; set; }
+
+    [JsonPropertyName("appVersion")]
+    public string? AppVersion { get; set; }
+
+    [JsonPropertyName("device")]
+    public CloudAuthDeviceDto? Device { get; set; }
+
+    [JsonPropertyName("message")]
+    public string? Message { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+}
+
+public sealed class CloudAuthPairCodeResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("pairCode")]
+    public string? PairCode { get; set; }
+
+    [JsonPropertyName("expiresAt")]
+    public long ExpiresAt { get; set; }
+
+    [JsonPropertyName("expiresInSeconds")]
+    public int ExpiresInSeconds { get; set; }
+}
+
+public sealed class CloudAuthMeResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("userId")]
+    public string? UserId { get; set; }
+
+    [JsonPropertyName("role")]
+    public string? Role { get; set; }
+
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; set; }
+
+    [JsonPropertyName("subtitle")]
+    public string? Subtitle { get; set; }
+
+    [JsonPropertyName("hasAvatar")]
+    public bool HasAvatar { get; set; }
+
+    [JsonPropertyName("avatarUpdatedAt")]
+    public long AvatarUpdatedAt { get; set; }
+
+    [JsonPropertyName("authType")]
+    public string? AuthType { get; set; }
+
+    [JsonPropertyName("hasPassword")]
+    public bool HasPassword { get; set; }
+
+    [JsonPropertyName("device")]
+    public CloudAuthDeviceDto? Device { get; set; }
+}
+
+public sealed class CloudAuthProfileDto
+{
+    [JsonPropertyName("userId")]
+    public string? UserId { get; set; }
+
+    [JsonPropertyName("role")]
+    public string? Role { get; set; }
+
+    [JsonPropertyName("displayName")]
+    public string? DisplayName { get; set; }
+
+    [JsonPropertyName("subtitle")]
+    public string? Subtitle { get; set; }
+
+    [JsonPropertyName("hasAvatar")]
+    public bool HasAvatar { get; set; }
+
+    [JsonPropertyName("avatarUpdatedAt")]
+    public long AvatarUpdatedAt { get; set; }
+}
+
+public sealed class CloudAuthProfileResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("profile")]
+    public CloudAuthProfileDto? Profile { get; set; }
+}
+
+public sealed class CloudAuthUpdateProfileRequest
+{
+    [JsonPropertyName("displayName")]
+    public string DisplayName { get; set; } = string.Empty;
+
+    [JsonPropertyName("subtitle")]
+    public string Subtitle { get; set; } = string.Empty;
+}
+
+public sealed class CloudAuthAvatarResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("hasAvatar")]
+    public bool HasAvatar { get; set; }
+
+    [JsonPropertyName("mimeType")]
+    public string? MimeType { get; set; }
+
+    [JsonPropertyName("sizeBytes")]
+    public int SizeBytes { get; set; }
+
+    [JsonPropertyName("etag")]
+    public string? Etag { get; set; }
+
+    [JsonPropertyName("avatarUpdatedAt")]
+    public long AvatarUpdatedAt { get; set; }
+}
+
+public sealed class CloudPendingRegistrationFile
+{
+    public string ServerUrl { get; set; } = string.Empty;
+    public string Username { get; set; } = string.Empty;
+    public string Ticket { get; set; } = string.Empty;
+    public long TicketExpiresAt { get; set; }
+    public string DeviceId { get; set; } = string.Empty;
+    public string DeviceName { get; set; } = string.Empty;
 }
 
 public sealed class CloudSyncManualTodoPayload

@@ -171,11 +171,11 @@
           <Button Classes="m3-chip" Classes.active="{Binding List.HideLocallyDone}"
                   IsVisible="{Binding ShowHideDoneToggle}"
                   Click="OnToggleHideDoneClick"
-                  ToolTip.Tip="隐藏已在应用内勾选的事项">
+                  ToolTip.Tip="隐藏已完成与已勾选的事项">
             <StackPanel Orientation="Horizontal" Spacing="5">
               <TextBlock Classes="icon" Text="&#xF00C;" FontSize="10"
                          IsVisible="{Binding List.HideLocallyDone}" VerticalAlignment="Center" />
-              <TextBlock Text="隐藏已勾选" VerticalAlignment="Center" />
+              <TextBlock Text="隐藏已完成" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
         </WrapPanel>
@@ -388,7 +388,7 @@
             </Button.Flyout>
           </Button>
 
-          <CheckBox Classes="todo" Content="隐藏已勾选" FontSize="11.5"
+          <CheckBox Classes="todo" Content="隐藏已完成" FontSize="11.5"
                     Margin="4,0,0,0" VerticalAlignment="Center"
                     Foreground="{DynamicResource TodoTextSecondary}"
                     IsChecked="{Binding List.HideLocallyDone}"
@@ -453,7 +453,7 @@
 
                 <Border Classes="row"
                         Classes.selected="{Binding IsSelected}"
-                        Classes.serverdone="{Binding IsCompletedOnServer}"
+                        Classes.serverdone="{Binding IsEffectivelyCompleted}"
                         Classes.localdone="{Binding IsDone}"
                         Tapped="OnRowTapped">
                   <Grid ColumnDefinitions="Auto,Auto,*,Auto">
@@ -463,10 +463,11 @@
                             IsVisible="{Binding IsSelected}" />
 
                     <CheckBox Grid.Column="1" Classes="todocircle"
-                              IsChecked="{Binding IsDone, Mode=OneWay}"
+                              IsChecked="{Binding IsCheckedForDisplay, Mode=OneWay}"
+                              IsEnabled="{Binding CanToggleDone}"
                               Click="OnCheckboxClick"
                               VerticalAlignment="Top" Margin="0,1,0,0"
-                              ToolTip.Tip="在应用内标记（不改变平台完成状态）" />
+                              ToolTip.Tip="{Binding CheckBoxTooltip}" />
 
                     <!-- 精简双行结构：行 1 具体任务标题；行 2 [来源徽标] 精简科目 · 截止时间 -->
                     <StackPanel Grid.Column="2" Margin="12,0,10,0" Spacing="4">
@@ -491,9 +492,9 @@
                                    IsVisible="{Binding ShowRemainingNotOverdue}" />
                         <TextBlock Classes="overdue" Text="{Binding RemainingText}" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowRemainingOverdue}" />
-                        <TextBlock Classes="meta" Text="{Binding StatusText}" VerticalAlignment="Center"
+                        <TextBlock Classes="meta" Text="{Binding EffectiveStatusText}" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TodoSuccess}"
-                                   IsVisible="{Binding IsCompletedOnServer}" />
+                                   IsVisible="{Binding IsEffectivelyCompleted}" />
                       </WrapPanel>
                     </StackPanel>
 
@@ -516,11 +517,11 @@
                               HorizontalAlignment="Right">
                         <TextBlock Text="{Binding ProgressText}" />
                       </Border>
-                      <Border Classes="badge warn" IsVisible="{Binding IsOverdue}"
+                      <Border Classes="badge warn" IsVisible="{Binding ShowOverdueBadge}"
                               HorizontalAlignment="Right">
                         <TextBlock Text="已过期" />
                       </Border>
-                      <Border Classes="badge ok" IsVisible="{Binding IsCompletedOnServer}"
+                      <Border Classes="badge ok" IsVisible="{Binding IsEffectivelyCompleted}"
                               HorizontalAlignment="Right">
                         <TextBlock Text="已完成" />
                       </Border>

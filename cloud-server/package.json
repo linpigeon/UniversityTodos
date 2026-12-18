@@ -1,0 +1,14 @@
+{
+  "name": "university-todos-cloud-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Unified zero-dependency cloud sync (SSE + SQLite) and push polling server for UniversityTodos (Windows / Android / HarmonyOS)",
+  "main": "src/server.cjs",
+  "scripts": {
+    "start": "node src/server.cjs",
+    "test": "node --test test/*.test.cjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

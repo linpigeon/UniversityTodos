@@ -1,5 +1,7 @@
 # UniversityTodos 自建云同步服务端（SyncServer）
 
+> **提示**：如果你同时需要部署三端云同步与鸿蒙云推送，或希望使用统一状态控制台（`/admin`、`/v1/status`）与跨端完成状态实时联动，推荐直接使用全新的统一云服务端 [cloud-server](../cloud-server/README.md)（100% 兼容本服务协议并自动复用 `sync.db`）。
+
 零第三方依赖的轻量自建同步服务端（基于 **Node.js 22 内置 `node:sqlite`** + WAL 模式），支持 **Windows / Android / HarmonyOS** 三端同步：
 
 - **自建事项**（标题、截止/提醒时间、优先级、标签、备注与墓碑删除）

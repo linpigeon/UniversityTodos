@@ -92,6 +92,34 @@ public interface IPlatformServices
     /// <para>默认空实现：不支持该能力的平台不应被调用（调用方先看 <see cref="SupportsAutoLaunch"/>）。</para>
     /// </summary>
     string? SetAutoLaunch(bool enabled) => null;
+
+    /// <summary>当前平台是否支持移动端后台推送与本地闹钟调度（仅 Android 为 true）。</summary>
+    bool SupportsBackgroundPush => false;
+
+    /// <summary>当前应用是否已豁免系统电池优化（桌面端恒为 true；Android 端读取 PowerManager）。</summary>
+    bool IsBatteryOptimizationIgnored => true;
+
+    /// <summary>跳转到系统电池优化设置页，引导用户设为「无限制」以提升后台提醒准时度。</summary>
+    string? OpenBatteryOptimizationSettings() => null;
+
+    /// <summary>
+    /// 将共享层规划好的未来本地精准闹钟（课表/作业截止/每日逾期）与云端后台拉取开关同步给平台调度器
+    /// （Android 端写入 AlarmManager + JobScheduler 并落盘以支持重启后自动恢复）。
+    /// </summary>
+    void SyncBackgroundReminders(
+        System.Collections.Generic.IReadOnlyList<LocalAlarmSpec> alarms,
+        bool cloudPullEnabled,
+        int pullIntervalMinutes) { }
+}
+
+/// <summary>一条可由移动端本地闹钟（AlarmManager）离线准时触发的提醒计划。</summary>
+public sealed class LocalAlarmSpec
+{
+    public string Id { get; set; } = string.Empty;
+    public long TriggerAtUnixMs { get; set; }
+    public string Title { get; set; } = string.Empty;
+    public string Body { get; set; } = string.Empty;
+    public string Attribution { get; set; } = string.Empty;
 }
 
 /// <summary>

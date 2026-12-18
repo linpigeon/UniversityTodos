@@ -121,6 +121,8 @@ public partial class MainViewModel
             s.Save();
         }
         OnPropertyChanged(nameof(CloudSyncDeviceIdText));
+        InitCloudAccountFromSettings();
+        InitCloudPushFromSettings();
         RefreshCloudSyncStatusIndicators();
     }
 
@@ -131,9 +133,11 @@ public partial class MainViewModel
             await _cloudSyncEngine.LoadAsync().ConfigureAwait(true);
             _cloudSyncToken = await _cloudSyncTokenStore.LoadAsync().ConfigureAwait(true);
             CloudSyncTokenInput = _cloudSyncToken;
+            await InitializeCloudAccountAsync().ConfigureAwait(true);
             RefreshCloudSyncStatusIndicators();
             RestartCloudSyncPeriodicTimer();
             RestartCloudSyncRealtimeListener();
+            await InitializeCloudPushAsync().ConfigureAwait(true);
 
             if (CloudSyncEnabled && _cloudSyncToken.Length >= 32)
                 _ = SyncCloudAsync(silent: true);
@@ -159,8 +163,17 @@ public partial class MainViewModel
         RefreshCloudSyncStatusIndicators();
         RestartCloudSyncPeriodicTimer();
         RestartCloudSyncRealtimeListener();
+        RefreshBackgroundReminders();
         if (value && _cloudSyncToken.Length >= 32)
+        {
             _ = SyncCloudAsync(silent: true);
+            if (CloudPushEnabled)
+            {
+                if (PlatformServices?.SupportsBackgroundPush == true)
+                    _ = SyncAndroidPushDeviceRegistrationAsync(enabled: true);
+                _ = PullCloudNotificationsAsync(silent: true);
+            }
+        }
     }
 
     partial void OnCloudSyncIntervalMinutesChanged(int value)
@@ -303,11 +316,25 @@ public partial class MainViewModel
                         {
                             _cloudSyncRealtimeConnected = connected;
                             if (connected) attempt = 0;
-                            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
+                            Dispatcher.UIThread.Post(() =>
+                            {
+                                RefreshCloudSyncStatusIndicators();
+                                UpdateCloudPushSummaryText();
+                            });
                         },
                         async (eventName, payload) =>
                         {
                             if (cts.IsCancellationRequested) return;
+                            if (eventName == "notification")
+                            {
+                                await HandleSseNotificationEventAsync(payload).ConfigureAwait(false);
+                                return;
+                            }
+                            if (eventName == "profile_update")
+                            {
+                                await Dispatcher.UIThread.InvokeAsync(() => RefreshCloudAccountProfileAsync(forceAvatarCheck: true));
+                                return;
+                            }
                             if (eventName is "sync_update" or "connected"
                                 && payload.ServerRev > _cloudSyncEngine.CursorRev
                                 && !string.Equals(payload.UpdatedBy, deviceId, StringComparison.Ordinal))
@@ -429,6 +456,8 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(IsCloudSyncStateError));
         OnPropertyChanged(nameof(IsCloudSyncStateIdle));
         OnPropertyChanged(nameof(SettingsCloudSyncSummary));
+        OnPropertyChanged(nameof(CloudAccountHeaderSubtitle));
+        OnPropertyChanged(nameof(CloudAccountDeviceSummary));
     }
 
     [RelayCommand]
@@ -452,6 +481,7 @@ public partial class MainViewModel
             var health = await _cloudSyncEngine.CheckHealthAsync(normalizedUrl, token).ConfigureAwait(true);
 
             CloudSyncUrl = normalizedUrl;
+            CloudAuthServerUrlInput = normalizedUrl;
             _cloudSyncToken = token;
             await _cloudSyncTokenStore.SaveAsync(token).ConfigureAwait(true);
 
@@ -468,6 +498,15 @@ public partial class MainViewModel
             {
                 _suppressCloudSyncHooks = false;
             }
+
+            IsCloudAccountSignedIn = true;
+            if (!string.IsNullOrWhiteSpace(health.UserId))
+            {
+                CloudAccountUserId = health.UserId!;
+                s.CloudAccountUserId = health.UserId!;
+                s.Save();
+            }
+            _ = RefreshCloudAccountProfileAsync(forceAvatarCheck: false);
 
             RestartCloudSyncPeriodicTimer();
             RestartCloudSyncRealtimeListener();
@@ -496,7 +535,7 @@ public partial class MainViewModel
         if (!CloudSyncEnabled || _cloudSyncToken.Length < 32)
         {
             OpenSettings();
-            OpenSettingsSubpage(3);
+            OpenSettingsSubpage(1);
             return;
         }
         await SyncCloudAsync(silent: false).ConfigureAwait(true);
@@ -534,6 +573,7 @@ public partial class MainViewModel
         var s = AppSettings.Current;
         s.CloudSyncEnabled = false;
         s.Save();
+        ResetCloudAccountSignedOutState();
         RestartCloudSyncPeriodicTimer();
         RestartCloudSyncRealtimeListener();
         RefreshCloudSyncStatusIndicators();
@@ -557,13 +597,7 @@ public partial class MainViewModel
 
     public async Task<string> ImportCloudSyncPairingUriAsync(string? raw)
     {
-        if (!CloudSyncProtocol.TryParsePairingUri(raw, out var url, out var token))
-            return "剪贴板中未找到有效的配对链接（应以 utodo-sync://v1? 开头）";
-
-        CloudSyncUrl = url;
-        CloudSyncTokenInput = token;
-        await SaveAndTestCloudSyncAsync().ConfigureAwait(true);
-        return CloudSyncStatusText;
+        return await ImportCloudAccountPairingAsync(raw).ConfigureAwait(true);
     }
 
     private void EnqueueCloudManualUpsert(TodoItem? item, bool isNew = false)
