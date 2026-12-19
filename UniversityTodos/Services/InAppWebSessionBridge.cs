@@ -14,6 +14,8 @@ public enum InAppWebPlatform
     Yuketang,
     Chaoxing,
     Pigai,
+    Jw,
+    CampusPortal,
 }
 
 /// <summary>
@@ -27,7 +29,7 @@ public static class InAppWebSessionBridge
 {
     private static readonly TimeSpan DefaultCookieLifetime = TimeSpan.FromDays(30);
 
-    public static InAppWebPlatform DetectPlatform(string? url)
+    public static InAppWebPlatform DetectPlatform(string? url, string? jwLoginUrl = null)
     {
         if (!PlatformUrlValidator.TryGetSafeWebUri(url, out var uri))
             return InAppWebPlatform.None;
@@ -36,10 +38,21 @@ public static class InAppWebSessionBridge
         if (MatchesSuffix(host, "yuketang.cn")) return InAppWebPlatform.Yuketang;
         if (MatchesSuffix(host, "chaoxing.com")) return InAppWebPlatform.Chaoxing;
         if (MatchesSuffix(host, "pigai.org")) return InAppWebPlatform.Pigai;
+        if (!string.IsNullOrWhiteSpace(jwLoginUrl)
+            && PlatformUrlValidator.TryGetSafeWebUri(jwLoginUrl, out var jwUri)
+            && host.Equals(jwUri.Host, StringComparison.OrdinalIgnoreCase))
+        {
+            return InAppWebPlatform.Jw;
+        }
+        if (WaterSessionService.IsWaterDomain(host))
+        {
+            return InAppWebPlatform.CampusPortal;
+        }
         return InAppWebPlatform.None;
     }
 
-    public static bool IsSupportedPlatformUrl(string? url) => DetectPlatform(url) != InAppWebPlatform.None;
+    public static bool IsSupportedPlatformUrl(string? url, string? jwLoginUrl = null) =>
+        DetectPlatform(url, jwLoginUrl) != InAppWebPlatform.None;
 
     private static bool MatchesSuffix(string host, string suffix) =>
         host.Equals(suffix, StringComparison.OrdinalIgnoreCase)
@@ -116,10 +129,16 @@ public static class InAppWebSessionBridge
         string url,
         YktSession? yktSession,
         string? chaoxingCookie,
-        string? pigaiCookie)
+        string? pigaiCookie,
+        string? jwLoginUrl = null)
     {
-        var platform = DetectPlatform(url);
+        var platform = DetectPlatform(url, jwLoginUrl);
         if (platform == InAppWebPlatform.None) return 0;
+
+        if (platform == InAppWebPlatform.Jw && !string.IsNullOrWhiteSpace(jwLoginUrl))
+            return await JwSessionService.RestoreAsync(webView, jwLoginUrl).ConfigureAwait(true);
+        if (platform == InAppWebPlatform.CampusPortal)
+            return await WaterSessionService.RestoreAsync(webView).ConfigureAwait(true);
 
         IReadOnlyList<Cookie> cookies = platform switch
         {

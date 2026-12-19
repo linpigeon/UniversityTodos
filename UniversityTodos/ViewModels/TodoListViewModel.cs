@@ -176,6 +176,9 @@ public sealed partial class TodoListViewModel : ViewModelBase
     /// <summary>当前是否处于「已完成」视图（该视图始终展示全部已完成与已勾选事项，不受隐藏开关过滤）。</summary>
     public bool IsCompletedView { get; set; }
 
+    /// <summary>当前是否处于全局搜索视图（允许搜到已完成与已勾选事项，不受隐藏开关过滤）。</summary>
+    public bool IsSearchView { get; set; }
+
     [ObservableProperty]
     private string _emptyMessage = "这里没有待办事项。";
 
@@ -198,9 +201,9 @@ public sealed partial class TodoListViewModel : ViewModelBase
     public void Rebuild()
     {
         var query = Items.AsEnumerable();
-        // 「隐藏已完成」只作用于非公告且非「已完成」视图：公告标记已读后保留可见（issue #1）；
-        // 「已完成」视图下必须完整展示已勾选与平台已完成的事项。
-        if (HideLocallyDone && !IsCompletedView)
+        // 「隐藏已完成」只作用于非公告且非「已完成」/全局搜索视图：公告标记已读后保留可见（issue #1）；
+        // 「已完成」与全局搜索视图下必须完整展示已勾选与平台已完成的事项。
+        if (HideLocallyDone && !IsCompletedView && !IsSearchView)
             query = query.Where(i => i.Kind == TodoKind.Announcement || !i.IsEffectivelyCompleted);
 
         var visible = query.ToList();

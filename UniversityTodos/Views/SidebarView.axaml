@@ -59,10 +59,10 @@
       <StackPanel Grid.Row="1" Margin="8,4,8,10" Spacing="4">
         <Border Height="1" Background="{DynamicResource TodoBorder}" Margin="6,2,6,4" />
 
-        <!-- 打开雨课堂 + 折叠式二级快捷跳转菜单（学习通 / 批改网 / 教务系统 / 学校 OA） -->
+        <!-- 打开雨课堂 + 折叠式二级快捷跳转菜单（学习通 / 批改网 / 教务系统 / 信息门户） -->
         <StackPanel Spacing="2">
           <Border Classes="navrow" Tapped="OnOpenYktHomeTapped"
-                  ToolTip.Tip="点击直达长江雨课堂；点右侧箭头展开学习通 / 批改网 / 教务系统 / 学校 OA 快捷跳转">
+                  ToolTip.Tip="点击直达长江雨课堂（支持多开独立窗口）；点右侧箭头展开学习通 / 批改网 / 教务系统 / 信息门户">
             <Border.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="打开雨课堂" Click="OnOpenYktHomeMenuClick" />
@@ -70,7 +70,7 @@
                 <MenuItem Header="学习通" Click="OnOpenChaoxingHomeMenuClick" />
                 <MenuItem Header="批改网" Click="OnOpenPigaiHomeMenuClick" />
                 <MenuItem Header="教务系统" Click="OnOpenJwPortalMenuClick" />
-                <MenuItem Header="学校 OA" Click="OnOpenSchoolOaMenuClick" />
+                <MenuItem Header="信息门户" Click="OnOpenSchoolOaMenuClick" />
               </ContextMenu>
             </Border.ContextMenu>
             <Grid ColumnDefinitions="6,Auto,*,Auto" Margin="4,6,4,6">
@@ -99,7 +99,7 @@
                   BorderBrush="{DynamicResource TodoBorder}">
             <StackPanel Spacing="2">
               <Border Classes="navrow subnav" Tapped="OnOpenChaoxingHomeTapped"
-                      ToolTip.Tip="打开学习通（复用登录态）">
+                      ToolTip.Tip="打开学习通（复用登录态，支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF02D;"
                              FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
@@ -111,7 +111,7 @@
               </Border>
 
               <Border Classes="navrow subnav" Tapped="OnOpenPigaiHomeTapped"
-                      ToolTip.Tip="打开批改网（复用登录态）">
+                      ToolTip.Tip="打开批改网（复用登录态，支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF304;"
                              FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
@@ -123,7 +123,7 @@
               </Border>
 
               <Border Classes="navrow subnav" Tapped="OnOpenJwPortalTapped"
-                      ToolTip.Tip="打开教务系统">
+                      ToolTip.Tip="打开教务系统（支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF19C;"
                              FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
@@ -135,12 +135,12 @@
               </Border>
 
               <Border Classes="navrow subnav" Tapped="OnOpenSchoolOaTapped"
-                      ToolTip.Tip="打开学校 OA（oa.zcst.edu.cn）">
+                      ToolTip.Tip="打开珠海科技学院信息门户（my.zcst.edu.cn，支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF1AD;"
                              FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
                              Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Grid.Column="1" Text="学校 OA" FontSize="12.5" VerticalAlignment="Center"
+                  <TextBlock Grid.Column="1" Text="信息门户" FontSize="12.5" VerticalAlignment="Center"
                              TextTrimming="CharacterEllipsis"
                              Foreground="{DynamicResource TodoTextPrimary}" />
                 </Grid>

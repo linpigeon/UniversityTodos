@@ -48,10 +48,13 @@ public sealed class AppSettings
     /// <summary>桌面端点击雨课堂 / 学习通 / 批改网链接时是否在应用内 WebView 窗口打开（默认 true）。</summary>
     public bool OpenLinksInApp { get; set; } = true;
 
-    /// <summary>默认学校 OA 入口网址（珠海科技学院校内 OA）。</summary>
-    public const string DefaultSchoolOaUrl = "https://oa.zcst.edu.cn";
+    /// <summary>旧版校内 OA 地址（自动迁移到新版信息门户）。</summary>
+    public const string LegacySchoolOaUrl = "https://oa.zcst.edu.cn";
 
-    /// <summary>学校 OA 快捷入口网址（默认 https://oa.zcst.edu.cn）。</summary>
+    /// <summary>默认信息门户入口网址（珠海科技学院信息门户）。</summary>
+    public const string DefaultSchoolOaUrl = "https://my.zcst.edu.cn/_web/sopplus/sopplus/index.html";
+
+    /// <summary>校内信息门户快捷入口网址（默认珠海科技学院信息门户）。</summary>
     public string SchoolOaUrl { get; set; } = DefaultSchoolOaUrl;
 
     /// <summary>桌面三栏：侧边栏宽度（DIP，GridSplitter 拖动后记忆）。</summary>
@@ -260,6 +263,9 @@ public sealed class AppSettings
     /// <summary>安卓后台离线收件箱拉取间隔（分钟，默认 15，受系统 JobScheduler 最小 15 分钟限制）。</summary>
     public int CloudPushBackgroundIntervalMinutes { get; set; } = 15;
 
+    /// <summary>是否已完成（或跳过）首次启动的新手向导；随时可在设置 → 关于或顶栏帮助按钮重看。</summary>
+    public bool OnboardingCompleted { get; set; }
+
     /// <summary>归一化安卓后台拉取间隔：夹在 15..120 分钟。</summary>
     public static int NormalizeCloudPushBackgroundIntervalMinutes(int minutes) =>
         Math.Clamp(minutes, 15, 120);
@@ -283,6 +289,11 @@ public sealed class AppSettings
             var text = File.ReadAllText(Location);
             var settings = JsonSerializer.Deserialize(text, AppJsonContext.Default.AppSettings) ?? new AppSettings();
             DataCompatibility.Observe(settings.SchemaVersion, Location);
+            if (string.IsNullOrWhiteSpace(settings.SchoolOaUrl)
+                || settings.SchoolOaUrl.Trim().TrimEnd('/').Equals(LegacySchoolOaUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                settings.SchoolOaUrl = DefaultSchoolOaUrl;
+            }
             return settings;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)

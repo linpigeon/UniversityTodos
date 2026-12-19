@@ -18,5 +18,6 @@
            IsVisible="{Binding HasWallpaper}" />
     <Border Background="{Binding VeilBrush}" Opacity="{Binding VeilOpacity}" />
     <ContentControl Name="ShellHost" />
+    <views:OnboardingOverlayView />
   </Panel>
 </UserControl>

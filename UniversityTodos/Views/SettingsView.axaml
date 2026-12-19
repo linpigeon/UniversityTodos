@@ -1453,6 +1453,9 @@
                 <Button Classes="outline" Content="检查更新" Padding="10,5" FontSize="12"
                         Command="{Binding CheckUpdateCommand}"
                         IsEnabled="{Binding !IsCheckingUpdate}" />
+                <Button Classes="outline" Content="新手向导" Padding="10,5" FontSize="12"
+                        Command="{Binding OpenOnboardingCommand}"
+                        ToolTip.Tip="重新查看 5 步快速上手指南" />
                 <!-- 直接下载并更新：仅当挑到了适用于本平台的更新包时出现 -->
                 <Button Classes="primary" Content="下载并更新" Padding="10,5" FontSize="12"
                         Command="{Binding DownloadUpdateCommand}"
@@ -1685,6 +1688,12 @@
                            Foreground="{DynamicResource TodoTextTertiary}"
                            TextWrapping="Wrap" />
                 <TextBlock Text="{Binding CloudSyncStatusText, StringFormat='云同步：{0}'}" FontSize="12"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding JwSessionStatus}" FontSize="12"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           TextWrapping="Wrap" />
+                <TextBlock Text="{Binding PortalSessionStatus}" FontSize="12"
                            Foreground="{DynamicResource TodoTextTertiary}"
                            TextWrapping="Wrap" />
               </StackPanel>

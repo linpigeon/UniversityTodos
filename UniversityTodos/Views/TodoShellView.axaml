@@ -50,10 +50,11 @@
                            IsHitTestVisible="False" />
                 <TextBox x:Name="TitleSearchBox" Grid.Column="1" Classes="title-search"
                          Text="{Binding SearchText, Mode=TwoWay}"
-                         PlaceholderText="搜索作业、课程、备注、标签…"
+                         PlaceholderText="搜索待办、作业、课程、备注、标签…"
                          FontSize="12" MinHeight="28" Padding="2,4"
                          Background="Transparent" BorderThickness="0"
                          GotFocus="OnSearchGotFocus" LostFocus="OnSearchLostFocus"
+                         KeyDown="OnSearchKeyDown"
                          VerticalAlignment="Center" VerticalContentAlignment="Center" />
                 <Button Grid.Column="2" Classes="tool card-remove" Click="OnClearSearchClick"
                         Padding="5,3" VerticalAlignment="Center"
@@ -150,6 +151,12 @@
                       Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.4" Opacity="0.7"
                       IsVisible="{Binding IsCloudSyncStateIdle}" />
               </Grid>
+            </Button>
+            <Button Classes="tool" Command="{Binding OpenOnboardingCommand}"
+                    Padding="7,6"
+                    ToolTip.Tip="打开新手向导">
+              <TextBlock Classes="icon" Text="&#xF059;" FontSize="13.5"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
             </Button>
             <Button Classes="tool" Click="OnCloseDetailClick"
                     Padding="8,6"

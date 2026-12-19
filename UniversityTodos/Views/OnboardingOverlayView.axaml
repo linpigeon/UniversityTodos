@@ -1,0 +1,141 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="900" d:DesignHeight="640"
+             x:Class="UniversityTodos.Views.OnboardingOverlayView"
+             x:DataType="vm:MainViewModel"
+             IsVisible="{Binding OnboardingOpen}">
+
+  <Border Background="#6A000000">
+    <Border Classes="onboarding-card"
+            MaxWidth="500"
+            Margin="20"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center">
+      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="14">
+
+        <!-- 顶行：步骤计数胶囊 + 跳过 -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
+          <Border Grid.Column="0" CornerRadius="999" Padding="10,4"
+                  Background="{DynamicResource TodoAccentSoft}"
+                  VerticalAlignment="Center">
+            <TextBlock Text="{Binding OnboardingStepCounter}"
+                       FontSize="11.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TodoAccent}" />
+          </Border>
+          <Button Grid.Column="2" Classes="tool" Padding="10,4"
+                  Command="{Binding CloseOnboardingCommand}"
+                  ToolTip.Tip="跳过引导（可在顶部栏或设置 → 关于中随时重看）">
+            <TextBlock Text="跳过" FontSize="12.5"
+                       Foreground="{DynamicResource TodoTextSecondary}" />
+          </Button>
+        </Grid>
+
+        <!-- 主标题与图标 -->
+        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+          <Border Grid.Column="0" Width="46" Height="46" CornerRadius="12"
+                  Background="{DynamicResource TodoAccentSoft}"
+                  VerticalAlignment="Top">
+            <TextBlock Classes="icon" Text="{Binding OnboardingIconGlyph}"
+                       FontSize="20"
+                       Foreground="{DynamicResource TodoAccent}"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+            <TextBlock Text="{Binding OnboardingTitle}"
+                       FontSize="18" FontWeight="SemiBold"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <TextBlock Text="{Binding OnboardingSubtitle}"
+                       FontSize="12.5" LineHeight="18"
+                       TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextSecondary}" />
+          </StackPanel>
+        </Grid>
+
+        <!-- 核心亮点卡片列表 -->
+        <ScrollViewer Grid.Row="2" MaxHeight="310"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+          <ItemsControl ItemsSource="{Binding OnboardingHighlights}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:OnboardingHighlight">
+                <Border CornerRadius="9" Padding="12,10" Margin="0,0,0,8"
+                        Background="{DynamicResource TodoCardBackground}"
+                        BorderBrush="{DynamicResource TodoCardBorder}"
+                        BorderThickness="1">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+                    <Border Grid.Column="0" Classes="onboarding-tip-icon"
+                            Width="30" Height="30" CornerRadius="8"
+                            Background="{DynamicResource TodoAccentSoft}"
+                            VerticalAlignment="Top" Margin="0,1,0,0">
+                      <TextBlock Classes="icon" Text="{Binding Glyph}"
+                                 FontSize="13"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel Grid.Column="1" Spacing="2">
+                      <TextBlock Text="{Binding Title}"
+                                 FontSize="13" FontWeight="SemiBold"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding Description}"
+                                 FontSize="11.5" LineHeight="17"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </StackPanel>
+                  </Grid>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+
+        <!-- 可选：当前步骤一键直达操作 -->
+        <Button Grid.Row="3" Classes="outline"
+                HorizontalAlignment="Left"
+                Padding="12,6" FontSize="12"
+                IsVisible="{Binding HasOnboardingAction}"
+                Command="{Binding OnboardingPrimaryActionCommand}">
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <TextBlock Text="{Binding OnboardingActionLabel}"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TodoAccent}"
+                       VerticalAlignment="Center" />
+            <TextBlock Classes="icon" Text="&#xF061;" FontSize="10.5"
+                       Foreground="{DynamicResource TodoAccent}"
+                       VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
+
+        <!-- 底部步骤指示点 + 上一步 / 下一步 -->
+        <Grid Grid.Row="4" ColumnDefinitions="Auto,*,Auto" Margin="0,2,0,0">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="onboarding-dot" Classes.active="{Binding OnboardingStep0Active}"
+                    Click="OnStep0Click" ToolTip.Tip="第 1 步" />
+            <Button Classes="onboarding-dot" Classes.active="{Binding OnboardingStep1Active}"
+                    Click="OnStep1Click" ToolTip.Tip="第 2 步" />
+            <Button Classes="onboarding-dot" Classes.active="{Binding OnboardingStep2Active}"
+                    Click="OnStep2Click" ToolTip.Tip="第 3 步" />
+            <Button Classes="onboarding-dot" Classes.active="{Binding OnboardingStep3Active}"
+                    Click="OnStep3Click" ToolTip.Tip="第 4 步" />
+            <Button Classes="onboarding-dot" Classes.active="{Binding OnboardingStep4Active}"
+                    Click="OnStep4Click" ToolTip.Tip="第 5 步" />
+          </StackPanel>
+
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <Button Classes="outline" Content="上一步"
+                    MinWidth="74" Padding="12,7" FontSize="12.5"
+                    IsVisible="{Binding CanOnboardingBack}"
+                    Command="{Binding OnboardingPreviousCommand}" />
+            <Button Classes="primary" Content="{Binding OnboardingNextButtonText}"
+                    MinWidth="88" Padding="14,7" FontSize="12.5"
+                    Command="{Binding OnboardingNextCommand}" />
+          </StackPanel>
+        </Grid>
+
+      </Grid>
+    </Border>
+  </Border>
+</UserControl>

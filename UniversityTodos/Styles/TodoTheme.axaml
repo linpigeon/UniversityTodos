@@ -59,6 +59,79 @@
         <Setter Property="Stroke" Value="#FFFFFF" />
       </Style>
     </ControlTheme>
+
+    <!-- 紧凑日期时间弹层专用极简按钮模板：不带 Fluent/Material 默认最小高度与多余内边距，双端完全居中一致 -->
+    <ControlTheme x:Key="CompactPickerButtonTheme" TargetType="Button">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="PART_Border"
+                  Background="{TemplateBinding Background}"
+                  BorderBrush="{TemplateBinding BorderBrush}"
+                  BorderThickness="{TemplateBinding BorderThickness}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ContentPresenter Name="PART_ContentPresenter"
+                              Content="{TemplateBinding Content}"
+                              ContentTemplate="{TemplateBinding ContentTemplate}"
+                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                              Foreground="{TemplateBinding Foreground}"
+                              FontFamily="{TemplateBinding FontFamily}"
+                              FontSize="{TemplateBinding FontSize}"
+                              FontWeight="{TemplateBinding FontWeight}" />
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
+
+    <!-- 紧凑时分输入框模板：无边框、无 Material 浮动水印、内容严格居中 -->
+    <ControlTheme x:Key="CompactTimeInputTheme" TargetType="TextBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+      <Setter Property="CaretBrush" Value="{DynamicResource TodoAccent}" />
+      <Setter Property="SelectionBrush" Value="{DynamicResource TodoAccentSoft}" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Background="{TemplateBinding Background}"
+                  CornerRadius="{TemplateBinding CornerRadius}"
+                  Padding="{TemplateBinding Padding}">
+            <ScrollViewer Name="PART_ScrollViewer"
+                          HorizontalScrollBarVisibility="Hidden"
+                          VerticalScrollBarVisibility="Disabled"
+                          VerticalAlignment="Center">
+              <TextPresenter Name="PART_TextPresenter"
+                             Text="{TemplateBinding Text, Mode=TwoWay}"
+                             CaretIndex="{TemplateBinding CaretIndex}"
+                             SelectionStart="{TemplateBinding SelectionStart}"
+                             SelectionEnd="{TemplateBinding SelectionEnd}"
+                             TextAlignment="{TemplateBinding TextAlignment}"
+                             LineHeight="{TemplateBinding LineHeight}"
+                             SelectionBrush="{TemplateBinding SelectionBrush}"
+                             SelectionForegroundBrush="{TemplateBinding SelectionForegroundBrush}"
+                             CaretBrush="{TemplateBinding CaretBrush}"
+                             VerticalAlignment="Center" />
+            </ScrollViewer>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+    </ControlTheme>
   </Styles.Resources>
 
   <!-- ============ 圆形勾选框 ============
@@ -170,6 +243,8 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="8,6" />
     <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
@@ -193,6 +268,8 @@
     <Setter Property="Padding" Value="15,8" />
     <Setter Property="CornerRadius" Value="6" />
     <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
@@ -219,6 +296,8 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="Padding" Value="13,7" />
     <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="RenderTransform" Value="scale(1)" />
     <Setter Property="Transitions">
@@ -890,6 +969,185 @@
   </Style>
   <Style Selector="GridSplitter.colsplit:pointerover">
     <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+  </Style>
+
+  <!-- ============ 紧凑日期时间选择弹层（DateTimeField） ============ -->
+  <Style Selector="Border.dt-popup">
+    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="10" />
+    <Setter Property="BoxShadow" Value="0 8 24 0 #28000000" />
+  </Style>
+
+  <Style Selector="Button.dt-chip">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Button.dt-chip:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoCardHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="Button.dt-chip.active">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="Button.dt-nav">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Button.dt-nav:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+
+  <Style Selector="Button.dt-month-title">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Height" Value="26" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="Button.dt-month-title:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+  </Style>
+
+  <Style Selector="Button.dt-day">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="Margin" Value="1,0.5" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="Button.dt-day:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+  </Style>
+  <Style Selector="Button.dt-day.other">
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+    <Setter Property="Opacity" Value="0.45" />
+  </Style>
+  <Style Selector="Button.dt-day.today">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.dt-day.today:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoftHover}" />
+  </Style>
+  <Style Selector="Button.dt-day.selected">
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccentOnFill}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Opacity" Value="1" />
+  </Style>
+  <Style Selector="Button.dt-day.selected:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentHover}" />
+  </Style>
+
+  <Style Selector="Border.dt-timebox">
+    <Setter Property="Height" Value="26" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Padding" Value="1,0" />
+  </Style>
+
+  <Style Selector="Button.dt-step">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Button.dt-step:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+
+  <Style Selector="TextBox.dt-time-input">
+    <Setter Property="Theme" Value="{DynamicResource CompactTimeInputTheme}" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="MaxLength" Value="2" />
+  </Style>
+
+  <Style Selector="Button.dt-timechip">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Height" Value="22" />
+    <Setter Property="CornerRadius" Value="5" />
+    <Setter Property="FontSize" Value="11" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Button.dt-timechip:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="Button.dt-timechip.active">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+
+  <Style Selector="Button.dt-footer-btn">
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="Padding" Value="12,0" />
+    <Setter Property="FontSize" Value="12" />
+  </Style>
+
+  <!-- ============ 新手向导浮层卡片与步骤指示点 ============ -->
+  <Style Selector="Border.onboarding-card">
+    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="22,18" />
+    <Setter Property="BoxShadow" Value="0 14 40 0 #44000000" />
+  </Style>
+
+  <Style Selector="Border.onboarding-tip-icon TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+  </Style>
+
+  <Style Selector="Button.onboarding-dot">
+    <Setter Property="Theme" Value="{DynamicResource CompactPickerButtonTheme}" />
+    <Setter Property="Width" Value="7" />
+    <Setter Property="Height" Value="7" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Background" Value="{DynamicResource TodoBorder}" />
+  </Style>
+  <Style Selector="Button.onboarding-dot:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoTextTertiary}" />
+  </Style>
+  <Style Selector="Button.onboarding-dot.active">
+    <Setter Property="Width" Value="20" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
   </Style>
 
 </Styles>

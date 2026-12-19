@@ -4409,6 +4409,337 @@ public static class JsonSelfTest
                 "从普通列表进入考试后应返回原列表");
         });
 
+        Check("全局搜索：在课表/设置/网课等页面快速搜索可立即展示并清空返回", () =>
+        {
+            var vm = new MainViewModel();
+            var now = DateTimeOffset.Now;
+            var seed = new SyncResult
+            {
+                Homework =
+                [
+                    new TodoItem
+                    {
+                        Id = "search-hw-pending",
+                        Kind = TodoKind.Homework,
+                        Title = "实验报告三",
+                        CourseName = "数据结构",
+                        DueAt = now.AddDays(3),
+                        Status = TodoStatus.NotStarted,
+                    },
+                    new TodoItem
+                    {
+                        Id = "search-hw-done",
+                        Kind = TodoKind.Homework,
+                        Title = "实验报告一",
+                        CourseName = "数据结构",
+                        DueAt = now.AddDays(-5),
+                        Status = TodoStatus.Completed,
+                    },
+                ],
+                Announcements =
+                [
+                    new TodoItem
+                    {
+                        Id = "search-ann",
+                        Kind = TodoKind.Announcement,
+                        Title = "实验课调课通知",
+                        CourseName = "数据结构",
+                        PublishedAt = now.AddHours(-2),
+                    },
+                ],
+            };
+            typeof(MainViewModel)
+                .GetMethod("BuildCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(vm, [seed]);
+
+            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "timetable");
+            vm.OnNavChanged();
+            Assert(vm.TimetableOpen && !vm.ShowTodoPane, "进入课表页后待办区应让位");
+
+            vm.SearchText = "实验";
+            Assert(vm.IsSearching && vm.ShowTodoPane && !vm.TimetableOpen,
+                "在课表页输入搜索词后应立即关闭课表覆盖层并显示待办区");
+            Assert(vm.List.Count == 3, $"全站搜索应命中 3 条（含已完成与公告），实际 {vm.List.Count}");
+            Assert(vm.List.VisibleItems[0].Id == "search-hw-pending", "未完成事项应排在最前面");
+            Assert(vm.List.VisibleItems[2].Id == "search-hw-done", "已完成事项应可搜到且排在后面");
+            Assert(vm.ListTitle.Contains("实验", StringComparison.Ordinal), $"搜索态标题应包含关键词，实际「{vm.ListTitle}」");
+
+            vm.ClearSearch();
+            Assert(!vm.IsSearching && vm.TimetableOpen && !vm.ShowTodoPane,
+                "清空搜索后应自动返回原课表页");
+
+            vm.OpenSettings();
+            Assert(vm.SettingsOpen && !vm.ShowTodoPane, "设置页应打开");
+            vm.SearchText = "数据结构";
+            Assert(vm.ShowTodoPane && !vm.SettingsOpen && vm.List.Count == 3,
+                "在设置页搜索应立即显示全站匹配结果");
+            vm.ClearSearch();
+            Assert(vm.SettingsOpen && !vm.ShowTodoPane, "清空后应返回设置页");
+
+            vm.SearchText = "数据结构";
+            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "homework");
+            vm.OnNavChanged();
+            Assert(!vm.IsSearching && !vm.SettingsOpen && vm.ShowTodoPane,
+                "搜索态下点击侧栏导航应退出搜索并停留在目标列表");
+
+            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "course");
+            vm.OnNavChanged();
+            Assert(vm.List.ShowCourseList, "网课视图默认显示课程通道");
+            vm.SearchText = "实验报告三";
+            Assert(!vm.List.ShowCourseList && vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "search-hw-pending",
+                "在网课视图搜索应切回待办通道并显示匹配结果");
+            vm.ClearSearch();
+            Assert(vm.List.ShowCourseList, "清空搜索后应恢复网课视图");
+        });
+
+        Check("新手向导与快捷入口多开：步骤切换、一键直达与独立事件派发", () =>
+        {
+            var prevCompleted = AppSettings.Current.OnboardingCompleted;
+            var prevDefer = App.DeferInitialLoad;
+            var prevForce = App.ForceLoginPage;
+            try
+            {
+                App.DeferInitialLoad = false;
+                App.ForceLoginPage = false;
+                AppSettings.Current.OnboardingCompleted = false;
+
+                var vm = new MainViewModel();
+                vm.MaybeOpenFirstRunOnboarding();
+                Assert(vm.OnboardingOpen && vm.OnboardingStepIndex == 0, "首次启动应自动弹出新手向导第 1 步");
+                Assert(!vm.CanOnboardingBack && !vm.IsOnboardingLastStep && vm.OnboardingNextButtonText == "下一步",
+                    "第 1 步不应显示上一步且按钮文案应为「下一步」");
+
+                vm.OnboardingNext();
+                Assert(vm.OnboardingStepIndex == 1 && vm.CanOnboardingBack && vm.HasOnboardingAction,
+                    "第 2 步应允许返回并提供「立即去绑定账号」直达按钮");
+
+                vm.OnboardingPrimaryAction();
+                Assert(!vm.OnboardingOpen && vm.SettingsOpen && vm.SettingsTabIndex == 1,
+                    "第 2 步一键直达应关闭向导并打开设置 → 账号");
+                Assert(AppSettings.Current.OnboardingCompleted, "完成/直达后应标记 OnboardingCompleted");
+
+                vm.MaybeOpenFirstRunOnboarding();
+                Assert(!vm.OnboardingOpen, "已完成向导后不应再自动弹出");
+
+                vm.OpenOnboarding();
+                Assert(vm.OnboardingOpen && vm.OnboardingStepIndex == 0, "手动重开应回到第 1 步");
+                vm.OnboardingGoToStep(MainViewModel.OnboardingTotalSteps - 1);
+                Assert(vm.IsOnboardingLastStep && vm.OnboardingNextButtonText == "开始使用",
+                    "最后一步按钮文案应为「开始使用」");
+                vm.OnboardingNext();
+                Assert(!vm.OnboardingOpen, "最后一步点击「开始使用」应关闭向导");
+
+                var opened = new List<(string Url, string? Title)>();
+                vm.InAppWebRequested += (url, title) => opened.Add((url, title));
+                vm.OpenYuketangHome();
+                vm.OpenChaoxingHome();
+                vm.OpenPigaiHome();
+                vm.OpenJwPortal();
+                vm.OpenSchoolOa();
+                vm.RequestInAppWeb("https://changjiang.yuketang.cn/v2/web/index", "长江雨课堂");
+                Assert(opened.Count == 6, $"应触发 6 次独立应用内窗口打开请求，实际 {opened.Count}");
+            }
+            finally
+            {
+                AppSettings.Current.OnboardingCompleted = prevCompleted;
+                App.DeferInitialLoad = prevDefer;
+                App.ForceLoginPage = prevForce;
+                try { AppSettings.Current.Save(); } catch { }
+            }
+        });
+
+        Check("教务保活与双向桥接：滑动心跳续期、Cookie 轮换回写、302 过期判定与登录页过滤", () =>
+        {
+            Assert(InAppWebSessionBridge.DetectPlatform(
+                       "https://jw.zcst.edu.cn/cjcx/cjcx_cxDgXscj.html",
+                       "https://jw.zcst.edu.cn/xtgl/login_slogin.html") == InAppWebPlatform.Jw,
+                "配置教务域名后应识别为 InAppWebPlatform.Jw");
+            Assert(JwSessionService.IsLoginPageUrl(new Uri("https://jw.zcst.edu.cn/xtgl/login_slogin.html")),
+                "正方登录页应被拦截不覆盖有效会话");
+            Assert(JwSessionService.IsLoginPageUrl(new Uri("https://sos.zcst.edu.cn/login")),
+                "统一身份认证登录页应被拦截");
+            Assert(!JwSessionService.IsLoginPageUrl(new Uri("https://jw.zcst.edu.cn/xtgl/index_initMenu.html")),
+                "已登录菜单页应允许保存会话");
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "ut-jw-keepalive-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var store = new JwSessionStore(tempDir);
+                store.SaveAsync(new JwSessionFile
+                {
+                    Cookies =
+                    [
+                        new JwSessionCookie { Name = "JSESSIONID", Value = "OLD_SID_123", Domain = "jw.zcst.edu.cn", Path = "/" },
+                        new JwSessionCookie { Name = "route", Value = "ROUTE_A", Domain = "jw.zcst.edu.cn", Path = "/" },
+                    ],
+                }).GetAwaiter().GetResult();
+
+                string? capturedCookie = null;
+                string? capturedUa = null;
+                var mode = 0;
+                var handler = new InlineHttpHandler(req =>
+                {
+                    capturedCookie = req.Headers.TryGetValues("Cookie", out var cv) ? string.Join("; ", cv) : null;
+                    capturedUa = req.Headers.UserAgent.ToString();
+                    if (mode == 0)
+                    {
+                        var ok = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                        {
+                            Content = new System.Net.Http.StringContent("<html><body><div id=\"nav\">个人课表查询</div></body></html>"),
+                        };
+                        ok.Headers.TryAddWithoutValidation("Set-Cookie", "JSESSIONID=NEW_SID_456; Path=/; HttpOnly");
+                        return ok;
+                    }
+                    if (mode == 1)
+                    {
+                        var redir = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Found);
+                        redir.Headers.Location = new Uri("/xtgl/login_slogin.html", UriKind.Relative);
+                        return redir;
+                    }
+                    return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new System.Net.Http.StringContent("<html><script src='/zfdun_captcha.js'></script><input name=\"dlsfbxyzm\" value=0></html>"),
+                    };
+                });
+
+                using var svc = new JwKeepAliveService(store, handler);
+                var alive = svc.ProbeOnceAsync("https://jw.zcst.edu.cn/xtgl/login_slogin.html").GetAwaiter().GetResult();
+                Assert(alive.Outcome == JwKeepAliveOutcome.Alive && alive.CookiesRotated,
+                    $"HTTP 200 菜单页应返回 Alive 且回写轮换 Cookie，实际 {alive.Outcome} rotated={alive.CookiesRotated}");
+                Assert(capturedCookie is not null
+                       && capturedCookie.Contains("JSESSIONID=OLD_SID_123", StringComparison.Ordinal)
+                       && capturedCookie.Contains("route=ROUTE_A", StringComparison.Ordinal),
+                    $"心跳请求应同时携带 JSESSIONID 与 route，实际 {capturedCookie}");
+                Assert(capturedUa is not null && capturedUa.Contains("Chrome/", StringComparison.Ordinal),
+                    "心跳请求应携带浏览器 UA 以避免网关 403");
+
+                var reloaded = store.LoadAsync().GetAwaiter().GetResult();
+                var sid = reloaded?.Cookies.FirstOrDefault(c => c.Name == "JSESSIONID")?.Value;
+                Assert(sid == "NEW_SID_456", $"轮换后的 JSESSIONID 应加密回写，实际 {sid}");
+
+                mode = 1;
+                var expired302 = svc.ProbeOnceAsync("https://jw.zcst.edu.cn/xtgl/login_slogin.html").GetAwaiter().GetResult();
+                Assert(expired302.Outcome == JwKeepAliveOutcome.Expired,
+                    $"HTTP 302 跳登录页应判定 Expired，实际 {expired302.Outcome}");
+
+                mode = 2;
+                var expiredCaptcha = svc.ProbeOnceAsync("https://jw.zcst.edu.cn/xtgl/login_slogin.html").GetAwaiter().GetResult();
+                Assert(expiredCaptcha.Outcome == JwKeepAliveOutcome.Expired,
+                    $"HTTP 200 返回正方盾登录页应判定 Expired，实际 {expiredCaptcha.Outcome}");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        });
+
+        Check("信息门户双层保活：checkUser 心跳、CAS SSO 无感换票回写、登录页熔断与 Cookie 合并", () =>
+        {
+            Assert(InAppWebSessionBridge.DetectPlatform("https://my.zcst.edu.cn/_web/sopplus/sopplus/index.html")
+                   == InAppWebPlatform.CampusPortal, "信息门户应识别为 CampusPortal");
+            Assert(WaterSessionService.IsWaterDomain("my.zcst.edu.cn")
+                   && WaterSessionService.IsWaterDomain("work.zcst.edu.cn")
+                   && !WaterSessionService.IsWaterDomain("jw.zcst.edu.cn"),
+                "统一认证池应包含信息门户与办事大厅且与教务域隔离");
+            Assert(WaterSessionService.IsSsoLoginPageUrl(new Uri("https://sos.zcst.edu.cn/login?service=abc")),
+                "sos.zcst.edu.cn 登录页应被识别并不覆盖已保存会话");
+
+            var merged = WaterSessionService.MergeCookies(
+                [new WaterSessionCookie { Name = "JSESSIONID", Value = "WATER_1", Domain = "mapp.zcst.edu.cn", Path = "/" }],
+                [new WaterSessionCookie { Name = "JSESSIONID", Value = "PORTAL_1", Domain = "my.zcst.edu.cn", Path = "/" }]);
+            Assert(merged.Count == 2, $"合并后应同时保留水费与门户会话，实际 {merged.Count}");
+
+            var tempDir = Path.Combine(Path.GetTempPath(), "ut-portal-keepalive-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            try
+            {
+                var store = new WaterSessionStore(tempDir);
+                store.SaveAsync(new WaterSessionFile
+                {
+                    Cookies =
+                    [
+                        new WaterSessionCookie { Name = "JSESSIONID", Value = "PORTAL_OLD", Domain = "my.zcst.edu.cn", Path = "/" },
+                        new WaterSessionCookie { Name = "SESSION", Value = "SSO_TGT_ALIVE", Domain = "sos.zcst.edu.cn", Path = "/" },
+                    ],
+                }).GetAwaiter().GetResult();
+
+                var scenario = 0; // 0 = direct 200, 1 = CAS 302 ticket reauth, 2 = SSO expired 200 login
+                var handler = new InlineHttpHandler(req =>
+                {
+                    var uri = req.RequestUri!;
+                    if (scenario == 0)
+                    {
+                        return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                        {
+                            Content = new System.Net.Http.StringContent("{\"ok\":true}"),
+                        };
+                    }
+                    if (scenario == 1)
+                    {
+                        if (uri.Host == "my.zcst.edu.cn" && !uri.Query.Contains("ticket=", StringComparison.Ordinal))
+                        {
+                            var r = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Found);
+                            r.Headers.Location = new Uri("https://sos.zcst.edu.cn/login?service=" + Uri.EscapeDataString(uri.AbsoluteUri));
+                            return r;
+                        }
+                        if (uri.Host == "sos.zcst.edu.cn")
+                        {
+                            var hasSsoCookie = req.Headers.TryGetValues("Cookie", out var c)
+                                && string.Join(";", c).Contains("SESSION=SSO_TGT_ALIVE", StringComparison.Ordinal);
+                            Assert(hasSsoCookie, "向 sos.zcst.edu.cn 换票时必须携带统一认证 Cookie");
+                            var r = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Found);
+                            r.Headers.Location = new Uri("https://my.zcst.edu.cn/_web/fusionportal/checkUser.jsp?ticket=ST-999");
+                            r.Headers.TryAddWithoutValidation("Set-Cookie", "SESSION=SSO_TGT_RENEWED; Path=/; HttpOnly; Secure");
+                            return r;
+                        }
+                        var ok = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                        {
+                            Content = new System.Net.Http.StringContent("{\"ok\":true}"),
+                        };
+                        ok.Headers.TryAddWithoutValidation("Set-Cookie", "JSESSIONID=PORTAL_FRESH_777; Path=/; HttpOnly");
+                        return ok;
+                    }
+
+                    // scenario == 2: portal 302 -> sos returns 200 login form
+                    if (uri.Host == "my.zcst.edu.cn")
+                    {
+                        var r = new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Found);
+                        r.Headers.Location = new Uri("https://sos.zcst.edu.cn/login?service=" + Uri.EscapeDataString(uri.AbsoluteUri));
+                        return r;
+                    }
+                    return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                    {
+                        Content = new System.Net.Http.StringContent("<html><input placeholder=\"请输入学工号\" /></html>"),
+                    };
+                });
+
+                using var svc = new PortalKeepAliveService(store, handler);
+                var r0 = svc.ProbeOnceAsync().GetAwaiter().GetResult();
+                Assert(r0.Outcome == PortalKeepAliveOutcome.Alive && !r0.ReauthenticatedViaSso,
+                    $"场景 0 应直接返回 Alive，实际 {r0.Outcome}");
+
+                scenario = 1;
+                var r1 = svc.ProbeOnceAsync().GetAwaiter().GetResult();
+                Assert(r1.Outcome == PortalKeepAliveOutcome.Alive && r1.ReauthenticatedViaSso && r1.CookiesUpdated,
+                    $"场景 1 应经由统一认证无感换票成功并回写 Cookie，实际 {r1.Outcome} sso={r1.ReauthenticatedViaSso} updated={r1.CookiesUpdated}");
+                var reloaded = store.LoadAsync().GetAwaiter().GetResult();
+                var portalSid = reloaded?.Cookies.FirstOrDefault(c => c.Domain.Contains("my.zcst.edu.cn"))?.Value;
+                var ssoSid = reloaded?.Cookies.FirstOrDefault(c => c.Domain.Contains("sos.zcst.edu.cn"))?.Value;
+                Assert(portalSid == "PORTAL_FRESH_777" && ssoSid == "SSO_TGT_RENEWED",
+                    $"换票后的门户与统一认证 Cookie 均应回写，实际 portal={portalSid}, sso={ssoSid}");
+
+                scenario = 2;
+                var r2 = svc.ProbeOnceAsync().GetAwaiter().GetResult();
+                Assert(r2.Outcome == PortalKeepAliveOutcome.Expired,
+                    $"统一认证返回 200 登录页时应立即判定 Expired 熔断，实际 {r2.Outcome}");
+            }
+            finally
+            {
+                try { Directory.Delete(tempDir, recursive: true); } catch { }
+            }
+        });
+
         Check("待办时间选择：空值、秒毫秒归零、下一个 30 分钟刻度", () =>
         {
             var disabled = DateTimeSelection.Compose(
@@ -5120,7 +5451,7 @@ public static class JsonSelfTest
             Assert(opened[1].Url.Contains("chaoxing.com", StringComparison.OrdinalIgnoreCase), "第 2 项应为学习通");
             Assert(opened[2].Url.Contains("pigai.org", StringComparison.OrdinalIgnoreCase), "第 3 项应为批改网");
             Assert(opened[3].Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase), "第 4 项教务系统应为有效 https 网址");
-            Assert(opened[4].Url.Contains("oa.zcst.edu.cn", StringComparison.OrdinalIgnoreCase), "第 5 项应为学校 OA");
+            Assert(opened[4].Url.Contains("my.zcst.edu.cn", StringComparison.OrdinalIgnoreCase), "第 5 项应为珠海科技学院信息门户");
         });
 
         Check("自建云同步：协议地址/配对链接、首次合并、远端增删与本地状态取消勾选", () =>
@@ -5742,5 +6073,13 @@ public static class JsonSelfTest
                 Content = new System.Net.Http.StringContent(json, System.Text.Encoding.UTF8, "application/json"),
             };
         }
+    }
+
+    private sealed class InlineHttpHandler(Func<System.Net.Http.HttpRequestMessage, System.Net.Http.HttpResponseMessage> onSend)
+        : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(onSend(request));
     }
 }

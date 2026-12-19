@@ -17,8 +17,8 @@ public sealed partial class MainViewModel
     /// <summary>「我的一天」顶部可自定义 Bento 摘要卡片集合。</summary>
     public ObservableCollection<OverviewCardViewModel> OverviewCards { get; } = [];
 
-    /// <summary>当前导航在「我的一天」时显示顶部 Bento 卡片区。</summary>
-    public bool ShowOverviewStrip => SelectedNav?.Key == "myday";
+    /// <summary>当前导航在「我的一天」且未处于搜索态时显示顶部 Bento 卡片区。</summary>
+    public bool ShowOverviewStrip => !IsSearching && SelectedNav?.Key == "myday";
 
     /// <summary>顶部是否至少有一张卡片。</summary>
     public bool HasOverviewCards => OverviewCards.Count > 0;
@@ -40,13 +40,13 @@ public sealed partial class MainViewModel
 
     // ---------------- 内联快捷新建待办 & 来源筛选胶囊 ----------------
 
-    public bool ShowQuickAddBar => SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
+    public bool ShowQuickAddBar => !IsSearching && SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
 
     public string QuickAddPlaceholder => SelectedNav?.Key == "myday"
         ? "添加任务到「我的一天」…"
         : "快速添加自建待办…";
 
-    public bool ShowQuickFilterChips => SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
+    public bool ShowQuickFilterChips => IsSearching || SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
 
     [ObservableProperty]
     private string _quickSourceFilter = "all";

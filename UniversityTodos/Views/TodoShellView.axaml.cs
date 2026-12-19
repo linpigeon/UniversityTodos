@@ -131,7 +131,21 @@ public partial class TodoShellView : UserControl
 
     private void OnClearSearchClick(object? sender, RoutedEventArgs e)
     {
-        if (_vm is not null) _vm.SearchText = string.Empty;
+        _vm?.ClearSearch();
+    }
+
+    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            _vm?.FlushSearchNow();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _vm?.IsSearching == true)
+        {
+            _vm.ClearSearch();
+            e.Handled = true;
+        }
     }
 
     private async void OnRefreshClick(object? sender, RoutedEventArgs e)

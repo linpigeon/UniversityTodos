@@ -202,6 +202,8 @@ public sealed partial class MainViewModel : ViewModelBase
             () => Electricity.LowBalanceThreshold,
             () => Electricity.NotifyLowBalance,
             Notifier);
+        JwKeepAlive.StatusChanged += OnJwKeepAliveStatusChanged;
+        PortalKeepAlive.StatusChanged += OnPortalKeepAliveStatusChanged;
         Electricity.SettingsChanged += changed => _ = RestartElectricityReminderAsync(changed);
 
         Electricity.PropertyChanged += (_, e) =>
@@ -484,6 +486,15 @@ public sealed partial class MainViewModel : ViewModelBase
     private CancellationTokenSource? _waterQueryCts;
 
     public ElectricityReminderService ElectricityReminder { get; }
+
+    /// <summary>教务系统 10 分钟轻量滑动保活服务（纯 HttpClient，不触发滑块，302 即熔断）。</summary>
+    public JwKeepAliveService JwKeepAlive { get; } = new();
+
+    /// <summary>珠海科技学院信息门户（my.zcst.edu.cn）与统一认证（sos.zcst.edu.cn）双层保活服务。</summary>
+    public PortalKeepAliveService PortalKeepAlive { get; } = new();
+
+    [ObservableProperty]
+    private string _portalSessionStatus = "信息门户：未保存登录状态";
 
     [ObservableProperty]
     private bool _electricityOpen;
@@ -1086,12 +1097,14 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>打开设置页并切到「账号」选项卡。</summary>
     public void OpenAccountSettings()
     {
+        ExitSearchForNavigation();
         SettingsTabIndex = 1;
         SettingsMobileSubpage = 1;
         SettingsOpen = true;
         TimetableOpen = false;
         ExamInfoOpen = false;
         ElectricityOpen = false;
+        JwImportOpen = false;
         DrawerOpen = false;
         NotifySettingsHubSummaries();
     }
@@ -1242,9 +1255,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void OpenElectricity()
     {
+        ExitSearchForNavigation();
         SettingsOpen = false;
         TimetableOpen = false;
         ExamInfoOpen = false;
+        JwImportOpen = false;
         ElectricityOpen = true;
     }
 
@@ -1349,7 +1364,10 @@ public sealed partial class MainViewModel : ViewModelBase
             }
 
             if (await WaterSessionService.SaveAsync(webView).ConfigureAwait(true))
+            {
                 WaterCredentialStatus = "登录状态已加密保存，主动查询时在后台恢复";
+                OnCampusPortalSessionSaved();
+            }
             await Water.SaveAsync(bills, cts.Token, includeHistory).ConfigureAwait(true);
             Water.StatusMessage = includeHistory
                 ? $"已缓存 {Water.LatestBills.Count} 条本学期账单和 {Water.HistoryBills.Count} 条往期账单"
@@ -1411,19 +1429,23 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>打开课程表（按当前日期定位到本周）。</summary>
     public void OpenTimetable()
     {
+        ExitSearchForNavigation();
         SettingsOpen = false;
         ElectricityOpen = false;
         ExamInfoOpen = false;
+        JwImportOpen = false;
         GotoCurrentTimetableWeek();
         TimetableOpen = true;
     }
 
     public void OpenExamInfo()
     {
+        ExitSearchForNavigation();
         SelectedNav = NavItems.First(item => item.Key == "exam-info");
         SettingsOpen = false;
         ElectricityOpen = false;
         TimetableOpen = false;
+        JwImportOpen = false;
         ExamInfoOpen = true;
     }
 
@@ -1631,6 +1653,8 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task ClearWaterCredentialsAsync()
     {
+        PortalKeepAlive.Stop();
+        PortalSessionStatus = "信息门户：未保存登录状态";
         await _waterCredentialStore.ClearAsync().ConfigureAwait(true);
         await _waterSessionStore.ClearAsync().ConfigureAwait(true);
         _waterCredential = null;
@@ -1804,7 +1828,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public ObservableCollection<ClassSessionViewModel> TodayClasses { get; } = [];
 
     /// <summary>是否展示「今天的课」数据存在标志（供课程卡片刷新使用）。</summary>
-    public bool ShowTodayClasses => SelectedNav?.Key == "myday" && TodayClasses.Count > 0;
+    public bool ShowTodayClasses => !IsSearching && SelectedNav?.Key == "myday" && TodayClasses.Count > 0;
     public bool ShowEmptyState => !List.HasAnyContent;
 
     /// <summary>重算今天的课程（课表变化、跨天时调用）。</summary>
@@ -2085,13 +2109,31 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool ShowContent => true;
 
     /// <summary>当前列表的标题，用于中间栏顶部。</summary>
-    public string ListTitle => SelectedNav?.Label ?? "待办";
+    public string ListTitle => IsSearching
+        ? $"搜索「{SearchText.Trim()}」"
+        : (SelectedNav?.Label ?? "待办");
 
     /// <summary>当前列表的说明文字。</summary>
     public string ListSubtitle
     {
         get
         {
+            if (IsSearching)
+            {
+                var matched = List.Count;
+                if (matched == 0) return "全站未找到匹配事项";
+                var filterNote = QuickSourceFilter switch
+                {
+                    "urgent" => " · 仅紧急",
+                    "ykt" => " · 雨课堂",
+                    "chaoxing" => " · 学习通",
+                    "pigai" => " · 批改网",
+                    "manual" => " · 自建",
+                    _ => string.Empty,
+                };
+                return $"全站共找到 {matched} 项匹配{filterNote}";
+            }
+
             // 课程视图是另一条通道：按「课程数 / 有未完成的课程数 / 任务点合计」描述。
             if (SelectedNav?.Key == "course")
             {
@@ -2116,15 +2158,15 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 是否显示「隐藏已勾选」开关（仅作业/全部视图有意义）。
+    /// 是否显示「隐藏已勾选」开关（仅作业视图且非搜索态有意义）。
     /// </summary>
-    public bool ShowHideDoneToggle => SelectedNav?.Key == "homework";
+    public bool ShowHideDoneToggle => !IsSearching && SelectedNav?.Key == "homework";
 
     /// <summary>
-    /// 是否显示「分组 / 排序」两个下拉框。只在计划内与作业视图出现：
+    /// 是否显示「分组 / 排序」两个下拉框。只在计划内与作业视图（非搜索态）出现：
     /// 其他视图的排序口径是固定的（如公告按未读、已完成按时间倒序），不该让用户改。
     /// </summary>
-    public bool ShowListLayoutControls => SelectedNav?.Key is "planned" or "homework";
+    public bool ShowListLayoutControls => !IsSearching && SelectedNav?.Key is "planned" or "homework";
 
     /// <summary>
     /// 是否显示课程详情面板。
@@ -2226,6 +2268,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         // 个人信息展示一律来自设置页的手动填写。
         ApplyCustomProfile();
+        MaybeOpenFirstRunOnboarding();
         // 必须 await：RestoreChaoxingAsync / RestorePigaiAsync 要读盘 + 解密，
         // 若与下面的 RefreshAsync 并发，首次同步会因 cookie 仍为 null 而跳过该来源。
         // 两者互不依赖，并发加载以缩短冷启动等待。
@@ -2247,6 +2290,7 @@ public sealed partial class MainViewModel : ViewModelBase
         var scheduleTask = LoadScheduleSafeAsync();
         var jwProfileTask = LoadJwProfileSafeAsync();
         var jwSessionTask = new JwSessionStore().LoadAsync();
+        var waterSessionTask = _waterSessionStore.LoadAsync();
         var examLoadTask = ExamInfo.LoadAsync();
         var gradeLoadTask = GradeInfo.LoadAsync();
         var electricityLoadTask = Electricity.LoadAsync();
@@ -2320,7 +2364,19 @@ public sealed partial class MainViewModel : ViewModelBase
 
         var jwSession = jwSessionTask.Result;
         if (jwSession is not null)
-            JwSessionStatus = "教务系统：登录状态已加密保存，点击获取时在后台恢复";
+        {
+            JwSessionStatus = "教务系统：登录状态已加密保存，正在校验并启动保活…";
+            if (!App.DeferInitialLoad && !string.IsNullOrWhiteSpace(JwEffectiveLoginUrl))
+                JwKeepAlive.Start(JwEffectiveLoginUrl, probeImmediately: true);
+        }
+
+        var campusSsoSession = await waterSessionTask.ConfigureAwait(true);
+        if (campusSsoSession is not null)
+        {
+            PortalSessionStatus = "信息门户：统一认证会话已加密保存，正在校验并启动保活…";
+            if (!App.DeferInitialLoad)
+                PortalKeepAlive.Start(probeImmediately: true);
+        }
 
         var saved = sessionLoadTask.Result;
         SessionDiagnostics.Write("restore-read", saved);
@@ -2658,14 +2714,29 @@ public sealed partial class MainViewModel : ViewModelBase
         OpenPortalSite(url, "教务系统");
     }
 
-    /// <summary>快捷打开学校 OA 门户（默认 https://oa.zcst.edu.cn）。</summary>
+    /// <summary>快捷打开珠海科技学院信息门户（默认 https://my.zcst.edu.cn/_web/sopplus/sopplus/index.html）。</summary>
     public void OpenSchoolOa()
     {
         var configured = AppSettings.Current.SchoolOaUrl;
-        var url = PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed)
+        var isLegacy = string.IsNullOrWhiteSpace(configured)
+            || configured.Trim().TrimEnd('/').Equals(AppSettings.LegacySchoolOaUrl, StringComparison.OrdinalIgnoreCase);
+        var url = !isLegacy && PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed)
             ? parsed.AbsoluteUri
             : AppSettings.DefaultSchoolOaUrl;
-        OpenPortalSite(url, "学校 OA");
+        OpenPortalSite(url, "珠海科技学院信息门户");
+    }
+
+    /// <summary>在桌面端打开一个新的应用内浏览器窗口（供工具栏多开按钮或页面 target="_blank" 调用）。</summary>
+    internal void RequestInAppWeb(string url, string? title)
+    {
+        if (!PlatformUrlValidator.TryGetSafeWebUri(url, out var safeUri)) return;
+        var target = safeUri.AbsoluteUri;
+        if (InAppWebRequested is { } openInApp)
+        {
+            openInApp(target, title);
+            return;
+        }
+        PlatformServices?.OpenUrl(target);
     }
 
     private void OpenPortalSite(string url, string title, bool syncYktSession = false)
@@ -3330,12 +3401,14 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>打开设置页（侧边栏齿轮按钮 / 移动底部导航「设置」）。</summary>
     public void OpenSettings()
     {
+        ExitSearchForNavigation();
         SettingsMobileSubpage = -1;
         SettingsOpen = true;
         // 设置与课表都是整页覆盖，同时打开会互相遮挡。
         TimetableOpen = false;
         ExamInfoOpen = false;
         ElectricityOpen = false;
+        JwImportOpen = false;
         DrawerOpen = false;
         NotifySettingsHubSummaries();
     }
@@ -4284,36 +4357,178 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshBackgroundReminders();
     }
 
+    private enum SearchReturnPage
+    {
+        None,
+        Settings,
+        Timetable,
+        Electricity,
+        ExamInfo,
+        JwImport,
+    }
+
+    private SearchReturnPage _searchReturnPage;
+    private bool _wasSearching;
+    private bool _suppressSearchRestore;
+
     /// <summary>当前是否正在搜索（列表标题/空态据此调整）。</summary>
     public bool IsSearching => !string.IsNullOrWhiteSpace(SearchText);
 
     /// <summary>
     /// 列表搜索关键词。空 = 不过滤；匹配标题、课程、学科、备注与标签。
+    /// 在课表/设置/水电费/考试/课程等其他页面输入时，自动切出搜索结果页并在清空搜索后返回原页面。
     /// </summary>
     [ObservableProperty]
     private string _searchText = string.Empty;
 
     partial void OnSearchTextChanged(string value)
     {
-        OnPropertyChanged(nameof(IsSearching));
+        var nowSearching = !string.IsNullOrWhiteSpace(value);
+        var enteredSearch = nowSearching && !_wasSearching;
+        _wasSearching = nowSearching;
+
         _searchFilterCts?.Cancel();
 
-        // 清空搜索立即恢复列表；连续输入只保留最后一次筛选，避免每个字符都重建集合。
-        if (string.IsNullOrWhiteSpace(value))
+        if (nowSearching)
         {
-            ApplyFilter();
+            if (!ShowTodoPane)
+            {
+                if (_searchReturnPage == SearchReturnPage.None)
+                    _searchReturnPage = CaptureCurrentOverlayPage();
+                SettingsOpen = false;
+                TimetableOpen = false;
+                ElectricityOpen = false;
+                ExamInfoOpen = false;
+                JwImportOpen = false;
+                QuickSourceFilter = "all";
+            }
+
+            if (enteredSearch)
+            {
+                List.ClearCourseSelection();
+                if (SelectedNav?.Key == "course")
+                    QuickSourceFilter = "all";
+            }
+
+            NotifySearchHeaderProperties();
+
+            // 首次进入搜索立即展示结果，避免从其他页面切入时看到 300ms 旧内容闪烁；后续连续输入做 120ms 防抖。
+            if (enteredSearch)
+            {
+                ApplyFilter();
+                return;
+            }
+
+            var cts = _searchFilterCts = new CancellationTokenSource();
+            _ = DebounceApplyFilterAsync(cts);
             return;
         }
 
-        var cts = _searchFilterCts = new CancellationTokenSource();
-        _ = DebounceApplyFilterAsync(cts);
+        // 清空搜索：若最初是从覆盖页（课表/设置/水电费/考试/教务导入）发起的搜索，自动还原回原页面。
+        if (!_suppressSearchRestore && _searchReturnPage != SearchReturnPage.None)
+        {
+            var pageToRestore = _searchReturnPage;
+            _searchReturnPage = SearchReturnPage.None;
+            RestoreOverlayPage(pageToRestore);
+        }
+
+        NotifySearchHeaderProperties();
+        ApplyFilter();
+    }
+
+    /// <summary>立即刷新当前搜索结果（用于搜索框按 Enter 跳过防抖）。</summary>
+    public void FlushSearchNow()
+    {
+        _searchFilterCts?.Cancel();
+        if (IsSearching && !ShowTodoPane)
+        {
+            if (_searchReturnPage == SearchReturnPage.None)
+                _searchReturnPage = CaptureCurrentOverlayPage();
+            SettingsOpen = false;
+            TimetableOpen = false;
+            ElectricityOpen = false;
+            ExamInfoOpen = false;
+            JwImportOpen = false;
+        }
+        NotifySearchHeaderProperties();
+        ApplyFilter();
+    }
+
+    /// <summary>退出搜索态（清空关键词并在需要时返回原覆盖页）。</summary>
+    public void ClearSearch()
+    {
+        if (!string.IsNullOrEmpty(SearchText))
+            SearchText = string.Empty;
+    }
+
+    /// <summary>用户主动点击导航项或打开其他页面时，静默退出搜索态且不再还原旧覆盖页。</summary>
+    private void ExitSearchForNavigation()
+    {
+        _searchReturnPage = SearchReturnPage.None;
+        if (string.IsNullOrEmpty(SearchText)) return;
+        _suppressSearchRestore = true;
+        try
+        {
+            SearchText = string.Empty;
+        }
+        finally
+        {
+            _suppressSearchRestore = false;
+        }
+    }
+
+    private SearchReturnPage CaptureCurrentOverlayPage()
+    {
+        if (JwImportOpen) return SearchReturnPage.JwImport;
+        if (SettingsOpen) return SearchReturnPage.Settings;
+        if (TimetableOpen) return SearchReturnPage.Timetable;
+        if (ElectricityOpen) return SearchReturnPage.Electricity;
+        if (ExamInfoOpen) return SearchReturnPage.ExamInfo;
+        return SearchReturnPage.None;
+    }
+
+    private void RestoreOverlayPage(SearchReturnPage page)
+    {
+        switch (page)
+        {
+            case SearchReturnPage.Settings:
+                SettingsOpen = true;
+                break;
+            case SearchReturnPage.Timetable:
+                TimetableOpen = true;
+                break;
+            case SearchReturnPage.Electricity:
+                ElectricityOpen = true;
+                break;
+            case SearchReturnPage.ExamInfo:
+                ExamInfoOpen = true;
+                break;
+            case SearchReturnPage.JwImport:
+                JwImportOpen = true;
+                break;
+        }
+    }
+
+    private void NotifySearchHeaderProperties()
+    {
+        OnPropertyChanged(nameof(IsSearching));
+        OnPropertyChanged(nameof(ListTitle));
+        OnPropertyChanged(nameof(ListSubtitle));
+        OnPropertyChanged(nameof(ShowOverviewStrip));
+        OnPropertyChanged(nameof(ShowEmptyOverviewHint));
+        OnPropertyChanged(nameof(ShowMyDayLowElectricityBanner));
+        OnPropertyChanged(nameof(ShowTodayClasses));
+        OnPropertyChanged(nameof(ShowQuickAddBar));
+        OnPropertyChanged(nameof(ShowQuickFilterChips));
+        OnPropertyChanged(nameof(ShowHideDoneToggle));
+        OnPropertyChanged(nameof(ShowListLayoutControls));
     }
 
     private async Task DebounceApplyFilterAsync(CancellationTokenSource cts)
     {
         try
         {
-            await Task.Delay(300, cts.Token).ConfigureAwait(true);
+            await Task.Delay(120, cts.Token).ConfigureAwait(true);
             if (!cts.IsCancellationRequested) ApplyFilter();
         }
         catch (OperationCanceledException)
@@ -4342,19 +4557,30 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private void ApplyFilter()
     {
-        // 「课程」视图走另一条通道（课程汇总），待办集合保持为空。
-        var isCourseView = SelectedNav?.Key == "course";
         var keyword = (SearchText ?? string.Empty).Trim();
+        var isSearching = keyword.Length > 0;
+        // 「课程」视图走另一条通道（课程汇总），但在全局搜索态下必须切回待办列表展示全部匹配事项。
+        var isCourseView = !isSearching && SelectedNav?.Key == "course";
 
         IEnumerable<TodoItemViewModel> source = _cache;
-        if (keyword.Length > 0)
+        if (isSearching)
             source = source.Where(i => MatchesKeyword(i, keyword));
         if (ShowQuickFilterChips && QuickSourceFilter != "all")
             source = source.Where(MatchesQuickSourceFilter);
 
-        IEnumerable<TodoItemViewModel> query = isCourseView
-            ? []
-            : SelectedNav?.Key switch
+        IEnumerable<TodoItemViewModel> query = isSearching
+            // 全局搜索：跨所有分类（未完成待办/作业置顶 → 公告 → 已完成事项），不受当前侧栏标签局限。
+            ? source
+                .OrderBy(i => !i.IsEffectivelyCompleted && i.Kind != TodoKind.Announcement ? 0
+                    : i.Kind == TodoKind.Announcement ? 1
+                    : 2)
+                .ThenBy(i => i.IsEffectivelyCompleted
+                    ? DateTimeOffset.MaxValue
+                    : (i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue))
+                .ThenByDescending(i => i.Model.EffectiveDueAt ?? i.Model.PublishedAt ?? DateTimeOffset.MinValue)
+            : isCourseView
+                ? []
+                : SelectedNav?.Key switch
         {
             // 「我的一天」= 自动（今日到期/逾期）∪ 用户手动加入；已完成（含自建/本地勾选）自动移出。
             "myday" => source
@@ -4389,7 +4615,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 空状态文案。没登录雨课堂时在这里给出登录指引——原先顶部有一条常驻横幅
         // 做这件事，现已移除：它就压在列表上方占地方，而列表通常有内容、不需要提示。
         var noYkt = _api is null;
-        List.EmptyMessage = keyword.Length > 0
+        List.EmptyMessage = isSearching
             ? $"没有匹配「{keyword}」的事项。"
             : SelectedNav?.Key switch
             {
@@ -4411,15 +4637,18 @@ public sealed partial class MainViewModel : ViewModelBase
 
         // 视图据此在「待办列表」与「课程列表」之间切换。
         List.ShowCourseList = isCourseView;
-        List.IsCompletedView = SelectedNav?.Key == "completed";
+        List.IsCompletedView = !isSearching && SelectedNav?.Key == "completed";
+        List.IsSearchView = isSearching;
 
-        // 分组只对「计划内 / 作业」开放；其他视图忽略持久化的设置。
+        // 分组只对「计划内 / 作业」（非搜索态）开放；其他视图忽略持久化的设置。
         List.GroupMode = ShowListLayoutControls
             ? (TodoGroupMode)Math.Clamp(ListGroupModeIndex, 0, 2)
             : TodoGroupMode.None;
 
         List.Replace(query);
+        OnPropertyChanged(nameof(ListTitle));
         OnPropertyChanged(nameof(ListSubtitle));
+        OnPropertyChanged(nameof(ShowEmptyState));
     }
 
     /// <summary>
@@ -4455,7 +4684,9 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public void OnNavChanged()
     {
+        ExitSearchForNavigation();
         SettingsOpen = false;
+        JwImportOpen = false;
 
         // 「课表」是整页覆盖（网格需要宽度），不是列表筛选：切到它时打开课表页，
         // 切到别的导航项时自动关掉，避免它盖住待办列表。
@@ -4712,8 +4943,35 @@ public sealed partial class MainViewModel : ViewModelBase
     public void CloseExamWeb() => ExamWebUrl = null;
 
     /// <summary>打开前将当前三源会话 Cookie 写入桌面应用内 WebView2。</summary>
+    /// <summary>教务会话保存成功后立即激活/重置 10 分钟滑动保活。</summary>
+    internal void OnJwSessionSaved()
+    {
+        JwSessionStatus = $"教务系统：已登录，后台每 {(int)JwKeepAliveService.DefaultInterval.TotalMinutes} 分钟自动保活";
+        if (!App.DeferInitialLoad && !string.IsNullOrWhiteSpace(JwEffectiveLoginUrl))
+            JwKeepAlive.Start(JwEffectiveLoginUrl, probeImmediately: false);
+    }
+
+    private void OnJwKeepAliveStatusChanged(JwKeepAliveProbeResult result)
+    {
+        Dispatcher.UIThread.Post(() => JwSessionStatus = result.Message);
+    }
+
+    /// <summary>信息门户或水费统一认证会话保存成功后立即激活/重置双层保活。</summary>
+    internal void OnCampusPortalSessionSaved()
+    {
+        PortalSessionStatus = $"信息门户：已登录，后台每 {(int)PortalKeepAliveService.DefaultInterval.TotalMinutes} 分钟自动保活（支持统一认证无感续期）";
+        if (!App.DeferInitialLoad)
+            PortalKeepAlive.Start(probeImmediately: false);
+    }
+
+    private void OnPortalKeepAliveStatusChanged(PortalKeepAliveProbeResult result)
+    {
+        Dispatcher.UIThread.Post(() => PortalSessionStatus = result.Message);
+    }
+
     public Task<int> SyncSessionCookiesToWebViewAsync(Avalonia.Controls.NativeWebView webView, string url) =>
-        InAppWebSessionBridge.InjectForUrlAsync(webView, url, _session, _chaoxingCookie, _pigaiCookie);
+        InAppWebSessionBridge.InjectForUrlAsync(
+            webView, url, _session, _chaoxingCookie, _pigaiCookie, JwEffectiveLoginUrl);
 
     /// <summary>
     /// 从应用内 WebView 回读可能已被服务端续期/轮换的 Cookie，回写到本地加密会话文件。
@@ -4723,7 +4981,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         try
         {
-            var platform = InAppWebSessionBridge.DetectPlatform(currentUrl);
+            var platform = InAppWebSessionBridge.DetectPlatform(currentUrl, JwEffectiveLoginUrl);
             if (platform == InAppWebPlatform.Yuketang)
             {
                 var fresh = await YktLoginService.ReadSessionAsync(
@@ -4774,6 +5032,16 @@ public sealed partial class MainViewModel : ViewModelBase
                     await _pigaiStore.SaveAsync(fresh).ConfigureAwait(true);
                     NotifyAccountChanged();
                 }
+            }
+            else if (platform == InAppWebPlatform.Jw && !string.IsNullOrWhiteSpace(JwEffectiveLoginUrl))
+            {
+                if (await JwSessionService.SaveAsync(webView, JwEffectiveLoginUrl, currentUrl).ConfigureAwait(true))
+                    OnJwSessionSaved();
+            }
+            else if (platform == InAppWebPlatform.CampusPortal)
+            {
+                if (await WaterSessionService.SaveAsync(webView, currentUrl).ConfigureAwait(true))
+                    OnCampusPortalSessionSaved();
             }
         }
         catch (Exception)

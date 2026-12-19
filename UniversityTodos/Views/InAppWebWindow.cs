@@ -61,6 +61,13 @@ public sealed class InAppWebWindow : Window
             if (_adapterReady) _webView.Refresh();
         };
 
+        var duplicateButton = MakeNavButton("\uF24D", "在新窗口中多开当前页面");
+        duplicateButton.Click += (_, _) =>
+        {
+            if (!string.IsNullOrWhiteSpace(_currentUrl))
+                _vm.RequestInAppWeb(_currentUrl, _titleText?.Text);
+        };
+
         var openExternalButton = new Button
         {
             Content = "在浏览器打开",
@@ -121,9 +128,11 @@ public sealed class InAppWebWindow : Window
         var rightStack = new StackPanel
         {
             Orientation = Orientation.Horizontal,
+            Spacing = 6,
             VerticalAlignment = VerticalAlignment.Center,
         };
         rightStack.Children.Add(_statusText);
+        rightStack.Children.Add(duplicateButton);
         rightStack.Children.Add(openExternalButton);
 
         var toolbarGrid = new Grid
@@ -174,8 +183,11 @@ public sealed class InAppWebWindow : Window
             e.Handled = true;
             if (e.Request is { } req && PlatformUrlValidator.TryGetSafeWebUri(req.AbsoluteUri, out var safe))
             {
-                if (InAppWebSessionBridge.IsSupportedPlatformUrl(safe.AbsoluteUri))
-                    _ = NavigateWithSessionAsync(safe.AbsoluteUri);
+                // 同源或受支持的学习/校内平台新开链接直接多开新的应用内窗口，保持会话互通。
+                var sameHost = Uri.TryCreate(_currentUrl, UriKind.Absolute, out var cur)
+                               && string.Equals(cur.Host, safe.Host, StringComparison.OrdinalIgnoreCase);
+                if (sameHost || InAppWebSessionBridge.IsSupportedPlatformUrl(safe.AbsoluteUri, _vm.JwEffectiveLoginUrl))
+                    _vm.RequestInAppWeb(safe.AbsoluteUri, _titleText.Text);
                 else
                     MainViewModel.PlatformServices?.OpenUrl(safe.AbsoluteUri);
             }

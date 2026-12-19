@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -30,8 +31,8 @@ public partial class MainWindow : Window
     /// <summary>桌面小组件窗口。按需创建（用户从不开启就不必付出初始化成本）。</summary>
     private WidgetWindow? _widget;
 
-    /// <summary>应用内浏览器窗口（复用同一实例，避免连续打开作业时创建过多 WebView2）。</summary>
-    private InAppWebWindow? _inAppWebWindow;
+    /// <summary>应用内浏览器窗口集合（支持多开独立窗口，共享同一 WebView2 会话目录与 Cookie）。</summary>
+    private readonly List<InAppWebWindow> _inAppWebWindows = [];
 
     public MainWindow()
     {
@@ -49,9 +50,19 @@ public partial class MainWindow : Window
             DesktopShell.FocusSearchBox();
             e.Handled = true;
         }
+        else if (e.Key == Key.Escape && _vm?.OnboardingOpen == true)
+        {
+            _vm.CloseOnboarding();
+            e.Handled = true;
+        }
         else if (e.Key == Key.Escape && _vm?.HasDetailSelection == true)
         {
             _vm.CloseDetail();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && _vm?.IsSearching == true)
+        {
+            _vm.ClearSearch();
             e.Handled = true;
         }
     }
@@ -112,16 +123,22 @@ public partial class MainWindow : Window
     private void OnInAppWebRequested(string url, string? title)
     {
         if (_vm is null) return;
-        if (_inAppWebWindow is null)
+        var win = new InAppWebWindow(_vm);
+
+        // 已打开其他应用内浏览器窗口时轻微错位展开，避免新窗口完全叠在旧窗口正上方让人误以为没打开。
+        var existingCount = _inAppWebWindows.Count;
+        if (existingCount > 0 && _inAppWebWindows[^1] is { IsVisible: true } lastWin)
         {
-            var win = new InAppWebWindow(_vm);
-            win.Closed += (_, _) =>
-            {
-                if (ReferenceEquals(_inAppWebWindow, win)) _inAppWebWindow = null;
-            };
-            _inAppWebWindow = win;
+            var offset = ((existingCount - 1) % 6 + 1) * 28;
+            win.WindowStartupLocation = WindowStartupLocation.Manual;
+            win.Position = new Avalonia.PixelPoint(
+                lastWin.Position.X + offset,
+                lastWin.Position.Y + offset);
         }
-        _inAppWebWindow.Open(url, title);
+
+        _inAppWebWindows.Add(win);
+        win.Closed += (_, _) => _inAppWebWindows.Remove(win);
+        win.Open(url, title);
     }
 
     /// <summary>同步完成后刷新小组件内容（数据复用主界面缓存，不额外请求）。</summary>
@@ -152,6 +169,17 @@ public partial class MainWindow : Window
         _widget.ShowWidget();
     }
 
-    /// <summary>窗口真正退出前收尾（保存小组件位置，避免把「隐藏」误写回设置）。</summary>
-    public void PrepareForShutdown() => _widget?.PersistPositionForShutdown();
+    /// <summary>窗口真正退出前收尾（保存小组件位置、停止教务保活并关闭所有已多开的应用内浏览器窗口）。</summary>
+    public void PrepareForShutdown()
+    {
+        _vm?.JwKeepAlive.Stop();
+        _vm?.PortalKeepAlive.Stop();
+        _widget?.PersistPositionForShutdown();
+        foreach (var win in _inAppWebWindows.ToArray())
+        {
+            try { win.Close(); }
+            catch { }
+        }
+        _inAppWebWindows.Clear();
+    }
 }

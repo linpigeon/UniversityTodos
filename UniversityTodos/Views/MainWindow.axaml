@@ -57,6 +57,8 @@
     <Panel>
       <!-- 主界面（启动即进；雨课堂登录已迁入设置页） -->
       <views:TodoShellView x:Name="DesktopShell" />
+      <!-- 新手向导浮层（首次启动自动展示，随时可在顶栏或设置 → 关于重看） -->
+      <views:OnboardingOverlayView />
     </Panel>
   </Grid>
 </Window>

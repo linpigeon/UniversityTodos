@@ -173,7 +173,7 @@ public partial class JwImportView : UserControl
                 ? $"当前页面：{e.Request}"
                 : $"页面加载失败（{e.Request}）：请确认网址与网络后重试。";
             _pageGate.MarkReady();
-            if (e.IsSuccess) _ = JwSessionService.SaveAsync(dialog, vm.JwEffectiveLoginUrl);
+            if (e.IsSuccess) _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, e.Request);
             // 页面每次加载完成后悬浮球都会被清掉，这里立刻重启循环（内部会重新注入）。
             StartBallLoop();
             if (vm.JwImportForExam && e.IsSuccess && ExamService.IsExamPage(e.Request))
@@ -202,7 +202,7 @@ public partial class JwImportView : UserControl
             // 用户直接关掉弹窗：同步收起导入面板，否则会留下一个没有窗口的空面板。
             JwCaptureService.Log("弹窗被用户关闭");
             StopBallLoop();
-            _ = JwSessionService.SaveAsync(dialog, vm.JwEffectiveLoginUrl);
+            _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, null);
             _dialog = null;
             MainViewModel.JwDialogAccessor = null;
             MainViewModel.JwPageGate = null;
@@ -306,8 +306,8 @@ public partial class JwImportView : UserControl
         StopBallLoop();
         var dialog = _dialog;
         var loginUrl = Vm?.JwEffectiveLoginUrl;
-        if (dialog is not null && _adapterCreated && !string.IsNullOrWhiteSpace(loginUrl))
-            _ = JwSessionService.SaveAsync(dialog, loginUrl);
+        if (dialog is not null && _adapterCreated && !string.IsNullOrWhiteSpace(loginUrl) && Vm is { } vm)
+            _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, null);
         _dialogShown = false;
         _adapterCreated = false;
         _initialNavigationStarted = false;
@@ -449,6 +449,12 @@ public partial class JwImportView : UserControl
         {
             JwCaptureService.Log($"自动读取成绩与学分异常: {ex.Message}");
         }
+    }
+
+    private static async Task SaveJwSessionAndKeepAliveAsync(NativeWebDialog dialog, MainViewModel vm, Uri? currentUri)
+    {
+        if (await JwSessionService.SaveAsync(dialog, vm.JwEffectiveLoginUrl, currentUri).ConfigureAwait(true))
+            vm.OnJwSessionSaved();
     }
 
     private void OnCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => Vm?.CloseJwImport();

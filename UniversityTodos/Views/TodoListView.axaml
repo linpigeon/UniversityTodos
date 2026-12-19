@@ -47,6 +47,21 @@
         </StackPanel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <!-- 桌面端搜索态快捷退出按钮（清除关键词，若从课表/设置等页面切入则自动返回原页） -->
+          <Button Classes="outline" Click="OnClearSearchClick" Padding="10,6" FontSize="12"
+                  ToolTip.Tip="清除搜索并返回原页面 (Esc)">
+            <Button.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="IsSearching" />
+                <Binding Path="!DrawerMode" RelativeSource="{RelativeSource AncestorType=views:TodoListView}" />
+              </MultiBinding>
+            </Button.IsVisible>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="icon" Text="&#xF00D;" FontSize="10"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock Text="退出搜索" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
           <!-- 桌面端显眼的新建待办主按钮 -->
           <Button Classes="primary" Click="OnAddTodoClick" Padding="12,6" FontSize="12"
                   IsVisible="{Binding !DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}"
