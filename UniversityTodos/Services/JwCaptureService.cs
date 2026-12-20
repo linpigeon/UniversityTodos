@@ -660,7 +660,7 @@ public static class JwCaptureService
             return new JwFetchResult(false, $"未获取到课程（{why}）。请先进入课表查询页再点悬浮球。", 0, 0, 0);
         }
 
-        var (merged, result) = ScheduleMerge.Merge(current.Items, parsed.Items, term);
+        var (merged, result) = ScheduleMerge.SyncImportedTerm(current.Items, parsed.Items, term);
         current.Items = merged;
         await saveAsync(current, result).ConfigureAwait(true);
 

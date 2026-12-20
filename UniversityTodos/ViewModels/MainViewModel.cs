@@ -64,6 +64,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private YktSession? _session;
     private SessionFile? _sessionFile;
     private IYktApi? _api;
+    private Action<YktSession>? _yktRefreshHandler;
     private LocalState _localState = new();
 
     /// <summary>
@@ -260,42 +261,41 @@ public sealed partial class MainViewModel : ViewModelBase
             var batch = syncTask.Result;
             ct.ThrowIfCancellationRequested();
 
-            // 自动同步没有 UI 同步上下文，账号状态与 ObservableCollection 统一回 UI 线程更新。
+            // 自动同步没有 UI 同步上下文，账号状态、会话落盘与 ObservableCollection 统一回 UI 线程更新。
             // 即便雨课堂 401 失效，学习通/批改网本轮拉回的新数据仍应正常合并落盘。
-            await Dispatcher.UIThread.InvokeAsync(
-                () => ApplySyncResult(batch, localStateTask.Result, localStateVersion));
+            var yktOutcomeAccepted = await Dispatcher.UIThread.InvokeAsync(
+                () => ApplySyncResult(batch, localStateTask.Result, localStateVersion, api));
             if (CloudSyncEnabled)
                 await Dispatcher.UIThread.InvokeAsync(() => SyncCloudAsync(silent: true));
-            if (batch.YktAuthFailure is { } yktFailure)
+            if (yktOutcomeAccepted && batch.YktAuthFailure is { } yktFailure)
             {
-                await RecordSessionAuthFailureAsync(yktFailure).ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(() => RecordSessionAuthFailureAsync(yktFailure)).ConfigureAwait(false);
                 if (_chaoxingCookie is null && _pigaiCookie is null)
                 {
                     _ = AutoSync.StopAsync();
-                    throw yktFailure;
+                    return batch.Result;
                 }
             }
-            else if (api is not null)
+            else if (yktOutcomeAccepted && batch.YktAuthFailure is null)
             {
-                await RecordSessionValidatedAsync().ConfigureAwait(false);
+                await Dispatcher.UIThread.InvokeAsync(RecordSessionValidatedAsync).ConfigureAwait(false);
             }
             return batch.Result;
         }
         catch (YktAuthExpiredException ex)
         {
-            await RecordSessionAuthFailureAsync(ex).ConfigureAwait(false);
-            // 与手动同步一致：登录态失效必须浮到界面，而不是只在循环日志里空转。
-            await Dispatcher.UIThread.InvokeAsync(() =>
+            // 与手动同步一致：仅当当前 _api 仍是发起本轮同步的旧实例时才标失效，避免误杀并发重登的新会话。
+            var shouldStopAutoSync = await Dispatcher.UIThread.InvokeAsync(async () =>
             {
-                LoginStatusText = ex.ErrorCode == 401000 ? "会话已被顶掉" : "登录已过期";
+                if (_api is null) return false;
+                await RecordSessionAuthFailureAsync(ex).ConfigureAwait(true);
+                LoginStatusText = ex.ErrorCode == 401000 ? "会话已失效" : "登录已过期";
                 AuthWarning = FormatYktAuthFailureWarning(ex.ErrorCode);
-                _api?.Dispose();
-                _api = null;
+                ReplaceYktApi(null);
                 NotifyAccountChanged();
-            });
-            // 停掉自动同步。不能在循环里 await StopAsync（它会等待循环自己），
-            // 火忘即可：令牌取消后循环本轮抛出、不再进入下一轮。
-            _ = AutoSync.StopAsync();
+                return _chaoxingCookie is null && _pigaiCookie is null;
+            }).ConfigureAwait(false);
+            if (shouldStopAutoSync) _ = AutoSync.StopAsync();
             throw;
         }
         finally
@@ -1370,9 +1370,9 @@ public sealed partial class MainViewModel : ViewModelBase
             }
             await Water.SaveAsync(bills, cts.Token, includeHistory).ConfigureAwait(true);
             Water.StatusMessage = includeHistory
-                ? $"已缓存 {Water.LatestBills.Count} 条本学期账单和 {Water.HistoryBills.Count} 条往期账单"
+                ? $"已缓存 {Water.LatestBills.Count} 条当期账单和 {Water.MonthlyHistoryGroups.Count} 个月历史水费"
                 : Water.HasData
-                    ? $"已更新本学期账单，合计 {Water.TotalFee:F2} 元"
+                    ? $"已更新当期账单，合计 {Water.TotalFee:F2} 元（人均 {Water.PerPersonTotalFee:F2} 元）"
                     : "本学期暂无水费账单";
             if (WaterLoginOpen)
             {
@@ -2405,13 +2405,13 @@ public sealed partial class MainViewModel : ViewModelBase
 
             _session = saved.ToSession();
             PlatformServices?.SyncYktWebViewSession(_session);
-            _api = CreateYktApi(_session);
+            ReplaceYktApi(new YktApiClient(_session));
             NotifyAccountChanged();
             State = AppState.Syncing;
             LoginStatusText = "已登录";
 
-            // RefreshAsync 自己负责把耗时工作挪到后台线程，这里直接等待即可。
-            await RefreshAsync().ConfigureAwait(true);
+            // RunRefreshCoreAsync 自己负责把耗时工作挪到后台线程，这里直接等待即可。
+            await RunRefreshCoreAsync().ConfigureAwait(true);
 
             // 首次同步成功才启动自动同步：失败（如登录态失效）时 _api 已置空，
             // 不启动可避免循环每个间隔都空转报错。
@@ -2762,8 +2762,8 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     internal static string FormatYktAuthFailureWarning(int? errorCode) => errorCode == 401000
-        ? "雨课堂会话已被服务端清除（可能在其他浏览器或设备登录被顶掉），请到 设置 → 账号 重新登录或导入共用会话。"
-        : "雨课堂登录态已失效，请到 设置 → 账号 重新登录。";
+        ? "雨课堂服务端会话已失效（可能因服务端定期回收，或在其他浏览器/微信端重新登录被顶掉），请到 设置 → 账号 或应用内雨课堂窗口重新登录。"
+        : "雨课堂登录态已失效，请到 设置 → 账号 或应用内雨课堂窗口重新登录。";
 
     /// <summary>
     /// 兜底登录：直接使用粘贴的 cookie 字符串建立会话。
@@ -2783,22 +2783,46 @@ public sealed partial class MainViewModel : ViewModelBase
         }
     }
 
-    private YktApiClient CreateYktApi(YktSession session)
+    /// <summary>
+    /// 统一替换/释放当前雨课堂 API 实例：先退订旧实例的 <see cref="IYktApi.SessionRefreshed"/> 再释放，
+    /// 配合回调中的实例引用比对彻底杜绝旧会话的迟到 <c>Set-Cookie</c> 覆写新登录会话。
+    /// </summary>
+    internal void ReplaceYktApi(IYktApi? next)
     {
-        var api = new YktApiClient(session);
-        api.SessionRefreshed += OnYktSessionRefreshed;
-        return api;
+        var old = _api;
+        if (ReferenceEquals(old, next)) return;
+
+        _api = next;
+        if (old is not null)
+        {
+            if (_yktRefreshHandler is not null)
+                old.SessionRefreshed -= _yktRefreshHandler;
+            _yktRefreshHandler = null;
+            old.Dispose();
+        }
+        if (next is not null)
+        {
+            Action<YktSession> handler = refreshed => OnYktSessionRefreshed(next, refreshed);
+            _yktRefreshHandler = handler;
+            next.SessionRefreshed += handler;
+        }
     }
 
-    private void OnYktSessionRefreshed(YktSession refreshed)
+    internal bool TryApplyYktSessionRefreshOnUiThread(IYktApi source, YktSession refreshed)
     {
-        // Set-Cookie 回调来自网络线程池，统一回 UI 线程更新内存会话并落盘。
+        if (!ReferenceEquals(_api, source) || _session is null) return false;
+        _session = refreshed;
+        return true;
+    }
+
+    private void OnYktSessionRefreshed(IYktApi source, YktSession refreshed)
+    {
+        // Set-Cookie 回调来自网络线程池，统一回 UI 线程校验来源实例后更新内存会话并落盘。
         Dispatcher.UIThread.Post(async void () =>
         {
             try
             {
-                if (_api is null || _session is null) return;
-                _session = refreshed;
+                if (!TryApplyYktSessionRefreshOnUiThread(source, refreshed)) return;
                 await SaveSessionStateAsync("session-refreshed", validated: true).ConfigureAwait(true);
             }
             catch (Exception ex)
@@ -2837,7 +2861,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         _sessionFile = file;
         await _sessionStore.SaveAsync(file).ConfigureAwait(true);
-        SessionDiagnostics.Write(eventName, file);
+        SessionDiagnostics.Write(eventName, file, authFailure?.FormatDiagnosticDetail());
     }
 
     private async Task RecordSessionValidatedAsync()
@@ -2886,18 +2910,18 @@ public sealed partial class MainViewModel : ViewModelBase
         // 最终卡在登录页（State=Error/NeedsLogin）却显示已登录。
         await WaitForSyncToStopAsync().ConfigureAwait(true);
 
-        _api?.Dispose();
-        _api = CreateYktApi(session);
+        ReplaceYktApi(new YktApiClient(session));
         NotifyAccountChanged();
 
         await SaveSessionStateAsync("login-saved", newLogin: true).ConfigureAwait(true);
 
         ShowCookieInput = false;
         ErrorMessage = string.Empty;
+        AuthWarning = string.Empty;
         LoginPageOpen = null; // 从设置页的登录覆盖层进来的，登录完成后收起它。
         State = AppState.Syncing;
         LoginStatusText = "已登录";
-        await RefreshAsync().ConfigureAwait(true);
+        await RunRefreshCoreAsync().ConfigureAwait(true);
 
         // 登录成功即启动自动同步（与 InitializeAsync 恢复会话的路径一致），
         // 否则本次会话收不到新作业通知；失败则保持停止，避免空转报错。
@@ -3274,15 +3298,14 @@ public sealed partial class MainViewModel : ViewModelBase
             UniversityId = old.UniversityId,
             Term = term,
         };
-        _api?.Dispose();
-        _api = CreateYktApi(_session);
+        ReplaceYktApi(new YktApiClient(_session));
         NotifyAccountChanged();
         await SaveSessionStateAsync("term-changed").ConfigureAwait(true);
 
         // 清掉增量同步基准：旧学期的签名与按课全量时间戳对新学期无意义。
         _cacheFile = null;
 
-        await RefreshAsync().ConfigureAwait(true);
+        await RunRefreshCoreAsync().ConfigureAwait(true);
         if (State == AppState.Ready)
             await AutoSync.StartAsync(AppSettings.Current.AutoRefreshMinutes).ConfigureAwait(true);
     }
@@ -3958,8 +3981,7 @@ public sealed partial class MainViewModel : ViewModelBase
         AutoSync.ResetBaseline();
         // 与 AdoptSessionAsync 同理：等同步彻底停下再 Dispose _api。
         await WaitForSyncToStopAsync().ConfigureAwait(true);
-        _api?.Dispose();
-        _api = null;
+        ReplaceYktApi(null);
         SessionDiagnostics.Write("logout", _sessionFile);
         _session = null;
         _sessionFile = null;
@@ -4030,6 +4052,20 @@ public sealed partial class MainViewModel : ViewModelBase
     [RelayCommand]
     private async Task RefreshAsync()
     {
+        if (IsSyncing)
+        {
+            // 按钮再次触发表示「取消当前同步」。
+            _syncCts?.Cancel();
+            return;
+        }
+        await RunRefreshCoreAsync().ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// 供按钮、启动恢复、重登及应用内窗口回写统一调用的同步执行体（不含“运行中再点即取消”的按钮语义）。
+    /// </summary>
+    private async Task RunRefreshCoreAsync()
+    {
         if (_api is null && _chaoxingCookie is null && _pigaiCookie is null)
         {
             // 三个账号都没登录时刷新按钮无意义：状态栏提示去设置页登录。
@@ -4039,11 +4075,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         if (IsSyncing)
-        {
-            // 再次触发表示「取消当前同步」。
-            _syncCts?.Cancel();
-            return;
-        }
+            await WaitForSyncToStopAsync().ConfigureAwait(true);
 
         IsSyncing = true;
         EnterBusy();
@@ -4056,6 +4088,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 与自动同步互斥：它可能正占着 _api 跑网络，等它这一轮结束再开始。
         // 等待本身可被取消（同步中再点一次按钮）。
         var gateAcquired = false;
+        IYktApi? yktApi = null;
         try
         {
             await _syncGate.WaitAsync(ct).ConfigureAwait(true);
@@ -4067,7 +4100,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
             var localStateVersion = _localStateVersion;
             var localStateTask = _localStateStore.LoadAsync(ct);
-            var yktApi = _api;
+            yktApi = _api;
             var syncTask = Task.Run(
                 () => SourceSyncCoordinator.SyncAsync(
                     yktApi, _cacheFile, _chaoxingCookie, _pigaiCookie, progress, ct), ct);
@@ -4075,10 +4108,10 @@ public sealed partial class MainViewModel : ViewModelBase
 
             var batch = syncTask.Result;
             ct.ThrowIfCancellationRequested();
-            ApplySyncResult(batch, localStateTask.Result, localStateVersion);
-            if (batch.YktAuthFailure is { } yktFailure)
+            var yktOutcomeAccepted = ApplySyncResult(batch, localStateTask.Result, localStateVersion, yktApi);
+            if (yktOutcomeAccepted && batch.YktAuthFailure is { } yktFailure)
                 await RecordSessionAuthFailureAsync(yktFailure).ConfigureAwait(true);
-            else if (yktApi is not null)
+            else if (yktOutcomeAccepted && batch.YktAuthFailure is null)
                 await RecordSessionValidatedAsync().ConfigureAwait(true);
 
             // 手动同步也要喂给「新作业」基线：否则启动后、首次自动同步之前
@@ -4103,13 +4136,15 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         catch (YktAuthExpiredException ex)
         {
-            await RecordSessionAuthFailureAsync(ex).ConfigureAwait(true);
-            LoginStatusText = ex.ErrorCode == 401000 ? "会话已被顶掉" : "登录已过期";
-            AuthWarning = FormatYktAuthFailureWarning(ex.ErrorCode);
-            ErrorMessage = string.Empty;
-            _api?.Dispose();
-            _api = null;
-            NotifyAccountChanged();
+            if (yktApi is not null && ReferenceEquals(_api, yktApi))
+            {
+                await RecordSessionAuthFailureAsync(ex).ConfigureAwait(true);
+                LoginStatusText = ex.ErrorCode == 401000 ? "会话已失效" : "登录已过期";
+                AuthWarning = FormatYktAuthFailureWarning(ex.ErrorCode);
+                ErrorMessage = string.Empty;
+                ReplaceYktApi(null);
+                NotifyAccountChanged();
+            }
         }
         catch (YktApiException ex)
         {
@@ -4153,7 +4188,11 @@ public sealed partial class MainViewModel : ViewModelBase
     /// （导航角标、未读徽标、警告条、统计行）。必须在 UI 线程上调用。
     /// </para>
     /// </summary>
-    private void ApplySyncResult(SourceSyncBatch batch, LocalState localState, int localStateVersionAtLoad)
+    internal bool ApplySyncResult(
+        SourceSyncBatch batch,
+        LocalState localState,
+        int localStateVersionAtLoad,
+        IYktApi? syncedYktApi)
     {
         var result = batch.Result;
         _lastResult = result;
@@ -4177,16 +4216,16 @@ public sealed partial class MainViewModel : ViewModelBase
         if (localStateVersionAtLoad == _localStateVersion)
             _localState = localState;
 
-        if (batch.YktAuthFailure is { } yktAuthFailure)
+        var yktOutcomeAccepted = syncedYktApi is not null && ReferenceEquals(_api, syncedYktApi);
+        if (yktOutcomeAccepted && batch.YktAuthFailure is { } yktAuthFailure)
         {
-            LoginStatusText = yktAuthFailure.ErrorCode == 401000 ? "会话已被顶掉" : "登录已过期";
+            LoginStatusText = yktAuthFailure.ErrorCode == 401000 ? "会话已失效" : "登录已过期";
             AuthWarning = FormatYktAuthFailureWarning(yktAuthFailure.ErrorCode);
             ErrorMessage = string.Empty;
-            _api?.Dispose();
-            _api = null;
+            ReplaceYktApi(null);
             NotifyAccountChanged();
         }
-        else if (_api is not null)
+        else if (yktOutcomeAccepted && batch.YktAuthFailure is null)
         {
             // 雨课堂同步成功说明会话有效：清掉「登录已过期」横幅。
             AuthWarning = string.Empty;
@@ -4256,6 +4295,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         // 通知小组件刷新（数据已就绪）。
         Synced?.Invoke(this, EventArgs.Empty);
+        return yktOutcomeAccepted;
     }
 
     /// <summary>
@@ -4988,22 +5028,8 @@ public sealed partial class MainViewModel : ViewModelBase
                     webView,
                     _session?.UniversityId ?? AppSettings.Current.UniversityId,
                     _session?.Term ?? AppSettings.Current.Term).ConfigureAwait(true);
-                if (fresh is null || !InAppWebSessionBridge.ShouldUpdateYktSession(_session, fresh))
-                    return;
-
-                var sessionChanged = _session is null
-                    || !string.Equals(_session.SessionId, fresh.SessionId, StringComparison.Ordinal);
-                _session = fresh;
-                if (_api is null || sessionChanged)
-                {
-                    await WaitForSyncToStopAsync().ConfigureAwait(true);
-                    _api?.Dispose();
-                    _api = CreateYktApi(fresh);
-                    LoginStatusText = "已登录";
-                    AuthWarning = string.Empty;
-                    NotifyAccountChanged();
-                }
-                await SaveSessionStateAsync("inapp-webview-refreshed", validated: true).ConfigureAwait(true);
+                if (fresh is null) return;
+                await AdoptInAppYktSessionAsync(fresh).ConfigureAwait(true);
             }
             else if (platform == InAppWebPlatform.Chaoxing)
             {
@@ -5048,6 +5074,70 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             // 应用内浏览回写是尽力而为的保活手段，失败不干扰页面交互。
         }
+    }
+
+    /// <summary>
+    /// 接管应用内雨课堂窗口回读到的新会话：
+    /// <list type="bullet">
+    /// <item>若 WebView 仍残留上次已报 401000 失效的旧 <c>sessionid</c>，直接跳过等待用户完成重登；</item>
+    /// <item>若仅延长了有效期或刷新了 csrftoken（且当前已健康登录），静默落盘不打断同步；</item>
+    /// <item>若是重新登录或替换了 <c>sessionid</c>，按与 <see cref="AdoptSessionAsync"/> 一致的闭环执行：
+    /// 先停自动同步与在途同步 → 替换 <c>_api</c> → 落盘 → 立即刷新一次 → 确保恢复自动同步。</item>
+    /// </list>
+    /// </summary>
+    internal async Task<bool> AdoptInAppYktSessionAsync(
+        YktSession fresh,
+        Func<YktSession, IYktApi>? apiFactory = null,
+        Func<Task>? refreshOverride = null,
+        Func<Task>? startAutoSyncOverride = null)
+    {
+        if (_api is null
+            && _sessionFile is { HasUnrecoveredAuthFailure: true } failedFile
+            && string.Equals(failedFile.SessionId, fresh.SessionId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!InAppWebSessionBridge.ShouldUpdateYktSession(_session, fresh))
+            return false;
+
+        var sessionChanged = _session is null
+            || !string.Equals(_session.SessionId, fresh.SessionId, StringComparison.Ordinal);
+        var needsActivation = _api is null || sessionChanged || !string.IsNullOrEmpty(AuthWarning);
+
+        if (!needsActivation)
+        {
+            _session = fresh;
+            await SaveSessionStateAsync("inapp-webview-refreshed", validated: true).ConfigureAwait(true);
+            return true;
+        }
+
+        await AutoSync.StopAsync().ConfigureAwait(true);
+        await WaitForSyncToStopAsync().ConfigureAwait(true);
+
+        _session = fresh;
+        ReplaceYktApi(apiFactory is not null ? apiFactory(fresh) : new YktApiClient(fresh));
+        LoginStatusText = "已登录";
+        AuthWarning = string.Empty;
+        ErrorMessage = string.Empty;
+        NotifyAccountChanged();
+
+        await SaveSessionStateAsync("inapp-webview-refreshed", validated: true).ConfigureAwait(true);
+
+        if (refreshOverride is not null)
+            await refreshOverride().ConfigureAwait(true);
+        else
+            await RunRefreshCoreAsync().ConfigureAwait(true);
+
+        if (State == AppState.Ready && !AutoSync.IsRunning)
+        {
+            if (startAutoSyncOverride is not null)
+                await startAutoSyncOverride().ConfigureAwait(true);
+            else
+                await AutoSync.StartAsync(AppSettings.Current.AutoRefreshMinutes).ConfigureAwait(true);
+        }
+
+        return true;
     }
 
     private string ResolveSourceUrl(TodoItemViewModel item) =>

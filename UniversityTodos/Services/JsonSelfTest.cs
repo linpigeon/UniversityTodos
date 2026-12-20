@@ -309,8 +309,19 @@ public static class JsonSelfTest
             var history = WaterService.FilterHistoryBySemester(bills, start);
             Assert(history.Count == 1 && history[0].Sequence == 3,
                 "往期只能包含学期第一周周一之前结束的账期");
-            Assert(WaterService.FilterHistoryBySemester(bills, null).Count == 0,
-                "未配置学期开始日时不应猜测往期边界");
+            var noTermHistory = WaterService.FilterHistoryBySemester(bills, null);
+            Assert(noTermHistory.Count == 1 && noTermHistory[0].Sequence == 3,
+                "未配置学期开始日时应保留最新月份之外的全部历史账期，不得静默清空");
+            var (noTermCur, noTermHist) = WaterService.SplitCurrentAndHistory(bills, null);
+            Assert(noTermCur.Count == 3 && noTermHist.Count == 1 && noTermHist[0].Sequence == 3,
+                "未配置学期开始日时应按最新月份拆分当期与历史水费");
+            var monthlyGroups = WaterService.GroupByMonth(bills);
+            Assert(monthlyGroups.Count == 2
+                   && monthlyGroups[0].YearMonth == "2026-09"
+                   && monthlyGroups[1].YearMonth == "2026-06"
+                   && Math.Abs(monthlyGroups[0].TotalUsage - 27) < 0.001
+                   && monthlyGroups[0].PerPersonFee == Math.Round(monthlyGroups[0].TotalFee / 4.0, 2, MidpointRounding.AwayFromZero),
+                "历史水费必须按归属月份严格合并、倒序排列并计算 4 人均摊");
             var activeBill = new WaterBill
             {
                 Sequence = 5, WaterType = "热水", StartDate = "2026/09/29",
@@ -677,8 +688,11 @@ public static class JsonSelfTest
                     Assert(vm.LatestBills.Count == 1 && vm.HistoryBills.Count == 1,
                         "保存时必须按学期第一周周一拆分当前与往期账单");
                     vm.ShowHistory = true;
-                    Assert(vm.ShowHistoryBills && vm.HistoryCountText == "1 条往期账单",
-                        "往期开关应控制已缓存账单的可见性");
+                    Assert(vm.ShowHistoryBills
+                           && vm.MonthlyHistoryGroups.Count == 1
+                           && vm.MonthlyHistoryGroups[0].MonthLabel == "2026年09月"
+                           && vm.HistoryCountText == "共 1 个月 · 1 条明细",
+                        "往期开关应控制按月归组后的已缓存账单可见性");
 
                     vm.SaveAsync([current]).GetAwaiter().GetResult();
                     var persisted = store.LoadAsync().GetAwaiter().GetResult();
@@ -699,6 +713,140 @@ public static class JsonSelfTest
                 {
                     AppSettings.Current.TermStartDate = previousStart;
                 }
+            });
+
+            Check("完美水电历史日报（getstroomday）解析与今日实时补差", () =>
+            {
+                var raw = """
+                    {
+                      "code_": 0,
+                      "result_": "true",
+                      "body": "{\"result\":\"0\",\"message\":\"房间日报查询成功\",\"data\":[{\"statdate\":\"2026-12-18\",\"dayuse\":\"11.07\",\"odd\":\"147.18\",\"sumse\":\"6453.62\"},{\"statdate\":\"2026-12-19\",\"dayuse\":\"13.06\",\"odd\":\"134.12\",\"sumse\":\"6466.68\"}]}"
+                    }
+                    """;
+                var parsed = ElectricityJsonParser.ParseDailyUsageList(raw, "99-19--109-313");
+                Assert(parsed is { Count: 2 }
+                       && parsed[0].Date == "2026-12-18" && parsed[0].DayUse == 11.07
+                       && parsed[1].Date == "2026-12-19" && parsed[1].DayUse == 13.06
+                       && parsed[1].SumUse == 6466.68,
+                    "getstroomday 日报解析结果不符");
+
+                var room = new ElectricityRoom
+                {
+                    RoomName = "康园1栋 313", RoomVerify = "99-19--109-313",
+                    Odd = 130.12, Use = 6470.68, Status = 1,
+                };
+                var vm = new ElectricityViewModel { Rooms = [room], SelectedRoom = room };
+                vm.LastUpdated = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.FromHours(8));
+                vm.ApplyDailyRecordsForCheck(parsed!);
+                Assert(vm.HasDirectDailyHistory
+                       && vm.GetDailyUsage(new DateTime(2026, 12, 19)) == 13.06
+                       && vm.GetDailyUsage(new DateTime(2026, 12, 20)) == 4.0,
+                    "电费应优先使用官方日报并用今日累计读数减去昨日累计读数补齐当天实时用电");
+                Assert(Math.Abs((vm.GetMonthlyUsage(2026, 12, new DateTime(2026, 12, 20)) ?? 0) - 28.13) < 0.001,
+                    "月用电应汇总官方每日用电与当天实时用电");
+            });
+
+            Check("正方教务调课（u.title showJxbtkjl）解析与同步清理旧排课", () =>
+            {
+                var adjustedHtml = """
+                    <table id="kblist_table" class="table timetable">
+                      <tbody id="xq_1">
+                        <tr><td id="jc_1-9-10"><span class="festival">9-10</span></td>
+                        <td><div class="timetable_con text-left">
+                          <u class='title showJxbtkjl' data-jxb_id='JXB001' style='cursor: pointer;'><font color='blue'>【调】模拟电子技术★</font></u>
+                          <p><font color='blue'>周数：1-5周, 7-16周</font><font color='blue'>校区:珠海 上课地点：六教 M305 </font><font color='blue'>教师 ：宋刚</font></p>
+                        </div></td></tr>
+                      </tbody>
+                      <tbody id="xq_6">
+                        <tr><td id="jc_6-3-4"><span class="festival">3-4</span></td>
+                        <td><div class="timetable_con text-left">
+                          <u class="title showJxbtkjl" data-jxb_id="JXB001"><font color="blue">【调】模拟电子技术★</font></u>
+                          <p><font color="blue">周数：6周</font><font color="blue">上课地点：六教M210</font><font color="blue">教师：宋刚</font></p>
+                        </div></td></tr>
+                      </tbody>
+                    </table>
+                    """;
+                var parsed = ZhengfangParser.ParseSnapshot(adjustedHtml, term: 1);
+                Assert(parsed.Warnings.Count == 0 && parsed.Items.Count == 3,
+                    $"调课课表应完整解析出 3 段排课，实际 {parsed.Items.Count} 条、警告 {parsed.Warnings.Count} 条");
+                Assert(parsed.Items.Any(i => i.Name == "【调】模拟电子技术★" && i.Weekday == 6 && i.StartWeek == 6 && i.EndWeek == 6),
+                    "补课周次（第6周周六）必须被正确识别");
+                Assert(parsed.Items.Any(i => i.Location == "六教 M305"),
+                    "含空格的上课地点不得被截断");
+
+                var mixedWeeks = ZhengfangParser.ParseWeekRange("2-14周(双),15周");
+                Assert(mixedWeeks.Count == 2
+                       && mixedWeeks[0].Parity == WeekParity.Even
+                       && mixedWeeks[1].StartWeek == 15 && mixedWeeks[1].Parity == WeekParity.Every,
+                    "调课后的混合单双周（2-14周(双),15周）不得把补课单周误标成双周");
+
+                var existing = new List<ScheduleItem>
+                {
+                    new() { Id = "old-1", Name = "模拟电子技术★", Weekday = 1, StartPeriod = 9, EndPeriod = 10, StartWeek = 1, EndWeek = 16, Term = 1 },
+                    new() { Id = "manual-1", Name = "自习社团课", Weekday = 3, StartPeriod = 1, EndPeriod = 2, StartWeek = 1, EndWeek = 16, Term = 1 },
+                };
+                var (synced, syncResult) = ScheduleMerge.SyncImportedTerm(existing, parsed.Items, term: 1);
+                Assert(syncResult.Removed == 1 && syncResult.Added == 3
+                       && synced.All(i => i.Id != "old-1")
+                       && synced.Any(i => i.Id == "manual-1"),
+                    "教务重新导入调课课表时必须清理该门课的旧排课，同时保留无关/手动课程");
+            });
+
+            Check("Issue #2：雨课堂 401000 诊断明细、旧 _api 竞态隔离与应用内窗口重登闭环", () =>
+            {
+                // 1) 诊断明细：包含脱敏后的接口路径、HTTP 状态码与服务端 errmsg，且剥离 query 参数
+                var authEx = new YktAuthExpiredException(
+                    "失效",
+                    errorCode: 401000,
+                    httpStatusCode: 401,
+                    endpointPath: "/v2/api/web/courses/list?identity=2&token=secret",
+                    serverMessage: "Session not exists\n");
+                var detail = authEx.FormatDiagnosticDetail();
+                Assert(detail == "endpoint=/v2/api/web/courses/list http=401 errmsg=Session_not_exists",
+                    $"诊断明细格式化不符：{detail}");
+
+                var diagDir = Path.Combine(tempDir, "issue2-diag");
+                var diagFile = new SessionFile
+                {
+                    SessionId = "s-diag",
+                    LastAuthFailureAt = DateTimeOffset.Now,
+                    LastAuthFailureCode = 401000,
+                };
+                SessionDiagnostics.Write("auth-failed", diagFile, detail, diagDir);
+                var diagLog = File.ReadAllText(Path.Combine(diagDir, "session-history.log"));
+                Assert(diagLog.Contains("detail=endpoint=/v2/api/web/courses/list http=401 errmsg=Session_not_exists", StringComparison.Ordinal)
+                       && !diagLog.Contains("secret", StringComparison.Ordinal),
+                    "session-history.log 应包含非敏感诊断 detail 且不含 query 凭据");
+
+                // 2) 旧 _api 迟到 SessionRefreshed 不得覆写新登录会话；旧同步 401000 不得误杀新 _api
+                var vm = new MainViewModel();
+                var oldSession = new YktSession { SessionId = "old-sid", UniversityId = 1, Term = 20261 };
+                var newSession = new YktSession { SessionId = "new-sid", UniversityId = 1, Term = 20261 };
+                var oldApi = new YktApiClient(oldSession);
+                var newApi = new YktApiClient(newSession);
+                vm.ReplaceYktApi(oldApi);
+                vm.ReplaceYktApi(newApi);
+                Assert(!vm.TryApplyYktSessionRefreshOnUiThread(oldApi, oldSession),
+                    "旧 _api 的迟到 SessionRefreshed 必须被拒绝，不得覆写新会话");
+                var staleBatch = new SourceSyncBatch(new SyncResult(), false, false, authEx);
+                var acceptedStale = vm.ApplySyncResult(staleBatch, new LocalState(), 0, oldApi);
+                Assert(!acceptedStale && string.IsNullOrEmpty(vm.AuthWarning),
+                    "旧 _api 的迟到 401000 同步结果必须被丢弃，不得误杀新会话或弹出失效横幅");
+
+                // 3) 应用内窗口重登闭环：捕获新 sessionid 后必须立即触发刷新并确保启动自动同步
+                var refreshedCount = 0;
+                var autoSyncStartedCount = 0;
+                var adopted = vm.AdoptInAppYktSessionAsync(
+                    new YktSession { SessionId = "inapp-sid-2", UniversityId = 1, Term = 20261 },
+                    apiFactory: s => new YktApiClient(s),
+                    refreshOverride: () => { refreshedCount++; vm.State = AppState.Ready; return Task.CompletedTask; },
+                    startAutoSyncOverride: () => { autoSyncStartedCount++; return Task.CompletedTask; })
+                    .GetAwaiter().GetResult();
+                Assert(adopted && refreshedCount == 1 && autoSyncStartedCount == 1
+                       && vm.LoginStatusText == "已登录" && string.IsNullOrEmpty(vm.AuthWarning),
+                    "应用内窗口重登回写新会话后必须立即同步并确保自动同步启动");
+                vm.ReplaceYktApi(null);
             });
 
             Check("考试缓存往返与分学期切换", () =>

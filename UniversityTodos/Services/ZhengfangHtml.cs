@@ -83,7 +83,7 @@ public static partial class ZhengfangHtml
     [GeneratedRegex(@"<div\b[^>]*class=""[^""]*timetable_con[^""]*""[^>]*>([\s\S]*?)</div>", RegexOptions.IgnoreCase)]
     private static partial Regex ConBlockRegex();
 
-    [GeneratedRegex(@"class=""title""[^>]*>([\s\S]*?)</span>", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"<(span|u)\b[^>]*\bclass\s*=\s*[""'][^""']*\btitle1?\b[^""']*[""'][^>]*>([\s\S]*?)</\1>", RegexOptions.IgnoreCase)]
     private static partial Regex ListTitleRegex();
 
     [GeneratedRegex(@"<table\b[^>]*>([\s\S]*?)</table>", RegexOptions.IgnoreCase)]
@@ -162,11 +162,11 @@ public static partial class ZhengfangHtml
         return string.Join("\n", lines);
     }
 
-    /// <summary>从课块 HTML 中按 <c>标签：值</c> 抽取字段（值到下一个空白或标签为止）。</summary>
+    /// <summary>从课块 HTML 中按 <c>标签：值</c> 抽取字段（值到下一个 HTML 标签为止，兼容含空格的周次/地点）。</summary>
     private static string PickListField(string blockHtml, string label)
     {
-        var m = Regex.Match(blockHtml, label + @"\s*[：:]\s*([^<\s]+)");
-        return m.Success ? m.Groups[1].Value.Trim() : string.Empty;
+        var m = Regex.Match(blockHtml, label + @"\s*[：:]\s*([^<]+)");
+        return m.Success ? DecodeEntities(m.Groups[1].Value).Trim() : string.Empty;
     }
 
     /// <summary>
@@ -206,7 +206,7 @@ public static partial class ZhengfangHtml
                     result.Add(new ListViewBlock(
                         Weekday: weekday,
                         PeriodText: lastPeriod,
-                        Name: titleMatch.Success ? StripTags(titleMatch.Groups[1].Value).Trim() : string.Empty,
+                        Name: titleMatch.Success ? StripTags(titleMatch.Groups[2].Value).Trim() : string.Empty,
                         WeekText: weekText,
                         TeacherText: PickListField(cellHtml, "教师"),
                         LocationText: PickListField(cellHtml, "上课地点")));

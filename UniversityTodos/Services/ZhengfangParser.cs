@@ -33,6 +33,9 @@ public sealed class ZhengfangKbRow
 
     /// <summary>周次（如「1-16周」）。</summary>
     [JsonPropertyName("zcd")] public string? Zcd { get; set; }
+
+    /// <summary>教学班是否调课标记（"1" 或 1 表示该教学班存在调课记录）。</summary>
+    [JsonPropertyName("jxbsftkbj")] public JsonElement Jxbsftkbj { get; set; }
 }
 
 /// <summary>连续周次段：<c>1-8,10-16周(单)</c> 会拆成若干段。</summary>
@@ -93,47 +96,107 @@ public static class ZhengfangParser
         // 必须遍历全部而不是只看开头：真实写法是 `(3-4节)1-15周(单)`，
         // 单双周标在**结尾**，只处理开头会把整串判成非法。
         var body = text.Trim();
-        var parenParity = WeekParity.Every;
-        var guard = 0;
-        while (guard++ < 8)
-        {
-            var open = body.IndexOfAny(['(', '（']);
-            if (open < 0) break;
-            var close = body.IndexOfAny([')', '）'], open);
-            if (close < 0) break;
+        // 先剥掉整串里的节次括号（如 `(1-2节)` / `（3-4节）`），以及纯周次括号（如 `(1-16周)`），
+        // 保留各分段自己的 `(单)` / `(双)` 以便支持 `2-14周(双),15周` 这类调课后混合周次。
+        body = StripNonParityParens(body);
+        if (body.Length == 0) return segments;
 
-            var inner = body[(open + 1)..close];
-            string replacement;
-            if (inner.Contains('节')) replacement = string.Empty;
-            else if (inner.Contains('单')) { parenParity = WeekParity.Odd; replacement = string.Empty; }
-            else if (inner.Contains('双')) { parenParity = WeekParity.Even; replacement = string.Empty; }
-            else replacement = inner.Contains('周') ? inner : inner + "周";
+        var rawParts = body.Split([',', '，', ';', '；', '、'], StringSplitOptions.RemoveEmptyEntries)
+            .Select(p => p.Trim())
+            .Where(p => p.Length > 0)
+            .ToList();
+        if (rawParts.Count == 0) return segments;
 
-            body = (body[..open] + replacement + body[(close + 1)..]).Trim();
-        }
-
-        var parity = parenParity != WeekParity.Every ? parenParity
-            : body.Contains('单') ? WeekParity.Odd
-            : body.Contains('双') ? WeekParity.Even
+        // 识别尾部共享单双周简写：如 `1-8,10-16周(单)` 中前段不含「周」且无独立单双标注、末段带 `(单)/(双)`。
+        var lastPartParity = ExtractPartParity(rawParts[^1], out _);
+        var sharedParity = lastPartParity != WeekParity.Every
+            && rawParts.Take(rawParts.Count - 1).All(p =>
+                !p.Contains('周') && ExtractPartParity(p, out _) == WeekParity.Every)
+            ? lastPartParity
             : WeekParity.Every;
 
-        // 去掉所有「周」字后，剩下的必须是纯「数字 / 分隔符」结构，否则不是周次。
-        // 注意必须在判定 parity 之后再删。
-        var stripped = body.Replace("周", string.Empty);
-        if (stripped.Length == 0) return segments;
-
-        foreach (var part in stripped.Split([',', '，', ';', '；', '、'], StringSplitOptions.RemoveEmptyEntries))
+        foreach (var rawPart in rawParts)
         {
-            var m = System.Text.RegularExpressions.Regex.Match(part, @"^(\d+)(?:-(\d+))?$");
+            var partParity = ExtractPartParity(rawPart, out var withoutParity);
+            var effectiveParity = partParity != WeekParity.Every ? partParity : sharedParity;
+            var stripped = withoutParity.Replace("周", string.Empty).Trim();
+            if (stripped.Length == 0) return [];
+
+            var m = System.Text.RegularExpressions.Regex.Match(stripped, @"^(\d+)(?:-(\d+))?$");
             if (!m.Success) return [];   // 任一段对不上 → 整串不是周次
 
             var start = int.Parse(m.Groups[1].Value);
             var end = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : start;
             if (start < 1 || end < start) return [];
             if (start > Timetable.MaxWeek || end > Timetable.MaxWeek) return [];
-            segments.Add(new WeekSegment(start, end, parity));
+            // 单周独立补课（如 15周）如果被外部共享单双周误判成冲突奇偶，回归 Every 以免该周消失。
+            if (start == end && partParity == WeekParity.Every)
+                effectiveParity = WeekParity.Every;
+            segments.Add(new WeekSegment(start, end, effectiveParity));
         }
         return segments;
+    }
+
+    private static string StripNonParityParens(string input)
+    {
+        var body = input;
+        var sb = new System.Text.StringBuilder(body.Length);
+        var i = 0;
+        while (i < body.Length)
+        {
+            if (body[i] is '(' or '（')
+            {
+                var close = body.IndexOfAny([')', '）'], i + 1);
+                if (close > i)
+                {
+                    var inner = body[(i + 1)..close];
+                    if (inner.Contains('节'))
+                    {
+                        i = close + 1;
+                        continue;
+                    }
+                    if (inner.Contains('单') || inner.Contains('双'))
+                    {
+                        sb.Append(body.AsSpan(i, close - i + 1));
+                        i = close + 1;
+                        continue;
+                    }
+                    // 例如 `(1-16周)` → 展开回正文。
+                    sb.Append(inner);
+                    if (!inner.Contains('周')) sb.Append('周');
+                    i = close + 1;
+                    continue;
+                }
+            }
+            sb.Append(body[i]);
+            i++;
+        }
+        return sb.ToString().Trim();
+    }
+
+    private static WeekParity ExtractPartParity(string part, out string cleaned)
+    {
+        var parity = WeekParity.Every;
+        var text = part.Trim();
+        var guard = 0;
+        while (guard++ < 4)
+        {
+            var open = text.IndexOfAny(['(', '（']);
+            if (open < 0) break;
+            var close = text.IndexOfAny([')', '）'], open + 1);
+            if (close < 0) break;
+            var inner = text[(open + 1)..close];
+            if (inner.Contains('单')) parity = WeekParity.Odd;
+            else if (inner.Contains('双')) parity = WeekParity.Even;
+            text = (text[..open] + text[(close + 1)..]).Trim();
+        }
+        if (parity == WeekParity.Every)
+        {
+            if (text.Contains('单')) { parity = WeekParity.Odd; text = text.Replace("单", string.Empty); }
+            else if (text.Contains('双')) { parity = WeekParity.Even; text = text.Replace("双", string.Empty); }
+        }
+        cleaned = text.Trim();
+        return parity;
     }
 
     /// <summary>
@@ -305,6 +368,10 @@ public static class ZhengfangParser
         {
             index++;
             var name = (row.Kcmc ?? string.Empty).Trim();
+            var isAdjusted = (row.Jxbsftkbj.ValueKind == JsonValueKind.Number && row.Jxbsftkbj.TryGetInt32(out var tkFlag) && tkFlag == 1)
+                || (row.Jxbsftkbj.ValueKind == JsonValueKind.String && row.Jxbsftkbj.GetString()?.Trim() == "1");
+            if (isAdjusted && name.Length > 0 && !name.StartsWith("【调】", StringComparison.Ordinal))
+                name = "【调】" + name;
             var teacher = (row.Xm ?? string.Empty).Trim();
             var location = (row.Cdmc ?? string.Empty).Trim();
 

@@ -16,6 +16,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
     private readonly ElectricityCacheStore _store;
     private readonly SemaphoreSlim _queryGate = new(1, 1);
     private List<ElectricityUsageSnapshot> _usageSnapshots = [];
+    private List<ElectricityDailyRecord> _dailyRecords = [];
 
     private const double DefaultLowBalanceThreshold = 20;
 
@@ -78,6 +79,9 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         ? string.Empty
         : $"电费提醒：{SelectedRoom.RoomName} 剩余电量已低于阈值，请及时充值。";
 
+    public bool HasDirectDailyHistory => SelectedRoom is { } room
+        && _dailyRecords.Any(r => r.RoomVerify == room.RoomVerify);
+
     public async Task LoadAsync(CancellationToken ct = default)
     {
         var cache = await _store.LoadAsync(ct).ConfigureAwait(true);
@@ -86,11 +90,13 @@ public sealed partial class ElectricityViewModel : ViewModelBase
             : cache.SyncedAt is { } syncedAt
                 ? CaptureUsageSnapshots([], cache.Rooms, syncedAt)
                 : [];
+        _dailyRecords = MergeDailyRecords(cache.DailyRecords, [], DateTimeOffset.Now);
         Rooms = new ObservableCollection<ElectricityRoom>(cache.Rooms);
         LastUpdated = cache.SyncedAt;
         SelectedRoom = Rooms.FirstOrDefault();
         StatusMessage = HasRooms ? "显示本地电费缓存，可点击刷新更新" : "输入学号后查询宿舍电费";
         OnPropertyChanged(nameof(HasRooms));
+        OnPropertyChanged(nameof(HasDirectDailyHistory));
         UsageHistoryChanged?.Invoke();
     }
 
@@ -123,21 +129,49 @@ public sealed partial class ElectricityViewModel : ViewModelBase
             }
 
             var now = DateTimeOffset.Now;
+            var today = DateOnly.FromDateTime(now.LocalDateTime.Date);
+            var historyStart = new DateOnly(today.Year, today.Month, 1).AddMonths(-5);
+            var fetchedDaily = new List<ElectricityDailyRecord>();
+            foreach (var room in rooms)
+            {
+                try
+                {
+                    var roomHistory = await _api.GetDailyUsageHistoryAsync(
+                        account, room.RoomVerify, historyStart, today, ct).ConfigureAwait(true);
+                    if (roomHistory is { Count: > 0 })
+                        fetchedDaily.AddRange(roomHistory);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception)
+                {
+                    // 历史电费接口失败不影响实时余额展示，静默保留本地缓存与快照差值。
+                }
+            }
+
             var snapshots = CaptureUsageSnapshots(_usageSnapshots, rooms, now);
+            var dailyRecords = MergeDailyRecords(_dailyRecords, fetchedDaily, now);
             await _store.SaveAsync(new ElectricityCacheFile
             {
                 Rooms = rooms,
                 UsageSnapshots = snapshots,
+                DailyRecords = dailyRecords,
                 SyncedAt = now
             }, ct).ConfigureAwait(true);
 
             var selectedId = SelectedRoom?.RoomVerify;
             _usageSnapshots = snapshots;
+            _dailyRecords = dailyRecords;
             Rooms = new ObservableCollection<ElectricityRoom>(rooms);
             SelectedRoom = Rooms.FirstOrDefault(r => r.RoomVerify == selectedId) ?? Rooms[0];
             LastUpdated = now;
-            StatusMessage = $"已更新 {rooms.Count} 个宿舍的电费";
+            StatusMessage = fetchedDaily.Count > 0
+                ? $"已更新 {rooms.Count} 个宿舍的电费及 {fetchedDaily.Count} 天历史用电"
+                : $"已更新 {rooms.Count} 个宿舍的电费";
             OnPropertyChanged(nameof(HasRooms));
+            OnPropertyChanged(nameof(HasDirectDailyHistory));
             UsageHistoryChanged?.Invoke();
             return true;
         }
@@ -179,9 +213,55 @@ public sealed partial class ElectricityViewModel : ViewModelBase
             .ToList();
     }
 
+    internal static List<ElectricityDailyRecord> MergeDailyRecords(
+        IEnumerable<ElectricityDailyRecord> previous,
+        IEnumerable<ElectricityDailyRecord> incoming,
+        DateTimeOffset now)
+    {
+        var cutoff = DateOnly.FromDateTime(now.LocalDateTime.Date).AddDays(-220);
+        var map = new Dictionary<(string RoomVerify, string Date), ElectricityDailyRecord>();
+        foreach (var item in previous.Concat(incoming))
+        {
+            if (string.IsNullOrWhiteSpace(item.RoomVerify)
+                || !DateOnly.TryParseExact(item.Date, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var date)
+                || date < cutoff
+                || !double.IsFinite(item.DayUse) || item.DayUse < 0)
+                continue;
+            map[(item.RoomVerify, item.Date)] = item;
+        }
+        return map.Values
+            .OrderBy(r => r.RoomVerify, StringComparer.Ordinal)
+            .ThenBy(r => r.Date, StringComparer.Ordinal)
+            .ToList();
+    }
+
     internal double? GetDailyUsage(DateTime date)
     {
         if (SelectedRoom is not { } room) return null;
+
+        // 1. 优先使用完美水电 getstroomday 返回的官方每日精准抄表数据。
+        var dateKey = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        var direct = _dailyRecords.FirstOrDefault(r =>
+            r.RoomVerify == room.RoomVerify && string.Equals(r.Date, dateKey, StringComparison.Ordinal));
+        if (direct is not null && double.IsFinite(direct.DayUse) && direct.DayUse >= 0)
+            return direct.DayUse;
+
+        // 2. 当天尚未结算（23:30 抄表）时，用当前累计读数减去昨日结算累计读数作为今日实时用电。
+        if (LastUpdated is { } updated && updated.LocalDateTime.Date == date.Date)
+        {
+            var prevDateKey = date.Date.AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            var prevDirect = _dailyRecords.FirstOrDefault(r =>
+                r.RoomVerify == room.RoomVerify && string.Equals(r.Date, prevDateKey, StringComparison.Ordinal));
+            if (prevDirect?.SumUse is { } prevSum && double.IsFinite(prevSum) && double.IsFinite(room.Use))
+            {
+                var diff = room.Use - prevSum;
+                if (diff >= -0.0001 && diff < 1000)
+                    return Math.Round(Math.Max(0, diff), 2);
+            }
+        }
+
+        // 3. 回退本地查询读数快照差值估算。
         var snapshots = _usageSnapshots
             .Where(s => s.RoomVerify == room.RoomVerify)
             .OrderBy(s => s.RecordedAt)
@@ -222,6 +302,13 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         UsageHistoryChanged?.Invoke();
     }
 
+    public void ApplyDailyRecordsForCheck(IEnumerable<ElectricityDailyRecord> records)
+    {
+        _dailyRecords = records.OrderBy(r => r.Date, StringComparer.Ordinal).ToList();
+        OnPropertyChanged(nameof(HasDirectDailyHistory));
+        UsageHistoryChanged?.Invoke();
+    }
+
     public async Task SaveAccountAsync()
     {
         var account = Account.Trim();
@@ -240,11 +327,13 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         if (changed)
         {
             _usageSnapshots = [];
+            _dailyRecords = [];
             Rooms.Clear();
             SelectedRoom = null;
             LastUpdated = null;
             await _store.SaveAsync(new ElectricityCacheFile()).ConfigureAwait(true);
             OnPropertyChanged(nameof(HasRooms));
+            OnPropertyChanged(nameof(HasDirectDailyHistory));
             UsageHistoryChanged?.Invoke();
         }
         SettingsChanged?.Invoke(changed);
@@ -268,6 +357,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         OnPropertyChanged(nameof(SelectedRoomOddText));
         OnPropertyChanged(nameof(SelectedRoomUseText));
         OnPropertyChanged(nameof(SelectedRoomLowBalanceText));
+        OnPropertyChanged(nameof(HasDirectDailyHistory));
         UsageHistoryChanged?.Invoke();
     }
 

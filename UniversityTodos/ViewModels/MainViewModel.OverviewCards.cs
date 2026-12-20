@@ -557,7 +557,7 @@ public sealed partial class MainViewModel
             card.IsWarning = Electricity.SelectedRoomLowBalance;
             card.IsSuccess = !Electricity.SelectedRoomLowBalance;
             card.TagText = Electricity.SelectedRoomLowBalance ? "低电量预警" : "电量正常";
-            card.Subtitle = $"本学期用水 {Water.TotalUsage:F1} m³ · {Electricity.SelectedRoomOverviewName}";
+            card.Subtitle = $"水费人均 ¥{Water.PerPersonTotalFee:F2}（{Water.TotalUsage:F1} m³）· {Electricity.SelectedRoomOverviewName}";
             return;
         }
 
@@ -577,7 +577,7 @@ public sealed partial class MainViewModel
         card.IsWarning = false;
         card.IsSuccess = true;
         card.TagText = "电费待查询";
-        card.Subtitle = $"{Water.PeriodText} · 点击查看水电详情";
+        card.Subtitle = $"4人均摊 ¥{Water.PerPersonTotalFee:F2} · {Water.PeriodText}";
     }
 
     private void PopulateExamsCard(OverviewCardViewModel card) =>

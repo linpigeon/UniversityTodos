@@ -37,18 +37,27 @@ public sealed partial class WaterViewModel : ViewModelBase
     private ObservableCollection<WaterBill> _historyBills = [];
 
     [ObservableProperty]
+    private ObservableCollection<WaterMonthlySummary> _monthlyHistoryGroups = [];
+
+    [ObservableProperty]
     private bool _showHistory;
 
     public bool HasData => LatestBills.Count > 0;
-    public bool HasHistoryBills => HistoryBills.Count > 0;
+    public bool HasHistoryBills => MonthlyHistoryGroups.Count > 0;
     public bool ShowHistoryBills => ShowHistory && HasHistoryBills;
-    public string HistoryCountText => $"{HistoryBills.Count} 条往期账单";
+    public bool ShowHistoryEmptyHint => ShowHistory && !HasHistoryBills;
+    public string HistoryCountText => MonthlyHistoryGroups.Count > 0
+        ? $"共 {MonthlyHistoryGroups.Count} 个月 · {HistoryBills.Count} 条明细"
+        : "暂无往期月份";
     public string PeriodText => LatestBills.Count == 0
         ? "暂无账期"
         : $"本学期 {LatestBills.Count} 条账单";
     public string RoomText => LatestBills.Count == 0 ? "" : $"房间 {LatestBills[0].RoomNumber}";
     public double TotalFee => LatestBills.Sum(b => b.Fee);
     public double TotalUsage => LatestBills.Sum(b => b.Usage);
+    public double PerPersonTotalFee => Math.Round(TotalFee / WaterBill.DefaultShareCount, 2, MidpointRounding.AwayFromZero);
+    public double PerPersonTotalUsage => Math.Round(TotalUsage / WaterBill.DefaultShareCount, 2, MidpointRounding.AwayFromZero);
+    public string PerPersonSummaryText => $"4人均摊 · 人均 ¥ {PerPersonTotalFee:F2}（{PerPersonTotalUsage:0.##} m³）";
     public string LastUpdatedText => LastUpdated is { } time
         ? $"更新于 {time:MM-dd HH:mm}"
         : "尚未更新";
@@ -58,11 +67,10 @@ public sealed partial class WaterViewModel : ViewModelBase
         var cache = await _store.LoadAsync(ct).ConfigureAwait(true);
         var semesterStart = Services.Timetable.ParseDate(AppSettings.Current.TermStartDate);
         var cachedBills = cache.LatestBills.Concat(cache.HistoryBills).ToList();
-        var latestBills = WaterService.FilterBySemester(
+        var (latestBills, historyBills) = WaterService.SplitCurrentAndHistory(
             cachedBills, semesterStart, semesterEnd: null);
         ApplyBills(latestBills, cache.SyncedAt);
-        ApplyHistoryBills(
-            WaterService.FilterHistoryBySemester(cachedBills, semesterStart), cache.SyncedAt);
+        ApplyHistoryBills(historyBills, cache.SyncedAt);
         if (HasData || HasHistoryBills) StatusMessage = "显示本地水费缓存，可点击查询更新";
     }
 
@@ -71,12 +79,12 @@ public sealed partial class WaterViewModel : ViewModelBase
     {
         var now = DateTimeOffset.Now;
         var semesterStart = Services.Timetable.ParseDate(AppSettings.Current.TermStartDate);
-        var latestBills = WaterService.FilterBySemester(
-            bills, semesterStart, semesterEnd: null).ToList();
-        var cachedHistory = WaterService.FilterHistoryBySemester(HistoryBills, semesterStart);
+        var (latestBills, incomingHistory) = WaterService.SplitCurrentAndHistory(
+            bills, semesterStart, semesterEnd: null);
+        var cachedHistory = WaterService.FilterHistoryBySemester(
+            HistoryBills.Concat(latestBills).ToList(), semesterStart);
         var historyBills = includeHistory
-            ? WaterService.MergeBills(WaterService.FilterHistoryBySemester(bills, semesterStart)
-                .Concat(cachedHistory)).ToList()
+            ? WaterService.MergeBills(incomingHistory.Concat(cachedHistory)).ToList()
             : cachedHistory.ToList();
         await _store.SaveAsync(new WaterCacheFile
         {
@@ -97,15 +105,21 @@ public sealed partial class WaterViewModel : ViewModelBase
         OnPropertyChanged(nameof(RoomText));
         OnPropertyChanged(nameof(TotalFee));
         OnPropertyChanged(nameof(TotalUsage));
+        OnPropertyChanged(nameof(PerPersonTotalFee));
+        OnPropertyChanged(nameof(PerPersonTotalUsage));
+        OnPropertyChanged(nameof(PerPersonSummaryText));
         BillsChanged?.Invoke();
     }
 
     public void ApplyHistoryBills(IReadOnlyList<WaterBill> bills, DateTimeOffset? updated)
     {
-        HistoryBills = new ObservableCollection<WaterBill>(WaterService.MergeBills(bills));
+        var merged = WaterService.MergeBills(bills);
+        HistoryBills = new ObservableCollection<WaterBill>(merged);
+        MonthlyHistoryGroups = new ObservableCollection<WaterMonthlySummary>(WaterService.GroupByMonth(merged));
         LastUpdated = updated;
         OnPropertyChanged(nameof(HasHistoryBills));
         OnPropertyChanged(nameof(ShowHistoryBills));
+        OnPropertyChanged(nameof(ShowHistoryEmptyHint));
         OnPropertyChanged(nameof(HistoryCountText));
         BillsChanged?.Invoke();
     }
@@ -128,27 +142,30 @@ public sealed partial class WaterViewModel : ViewModelBase
         return found ? total : null;
     }
 
+    /// <summary>
+    /// 按水费账单归属月份（读表结束日所在年月）直接汇总当月用水量，避免跨月抄表按天均摊导致失真。
+    /// </summary>
     internal double? GetMonthlyUsage(int year, int month, DateTime today)
     {
-        var daysInMonth = DateTime.DaysInMonth(year, month);
-        var lastDay = year == today.Year && month == today.Month
-            ? Math.Min(daysInMonth, today.Day)
-            : daysInMonth;
-
+        var allBills = WaterService.MergeBills(LatestBills.Concat(HistoryBills));
         double total = 0;
         var found = false;
-        for (var day = 1; day <= lastDay; day++)
+        foreach (var bill in allBills)
         {
-            if (GetDailyUsage(new DateTime(year, month, day)) is { } daily)
-            {
-                total += daily;
-                found = true;
-            }
+            if (WaterService.ResolveBillMonth(bill) is not { } m || m.Year != year || m.Month != month)
+                continue;
+            if (!double.IsFinite(bill.Usage)) continue;
+            total += bill.Usage;
+            found = true;
         }
-        return found ? total : null;
+        return found ? Math.Round(total, 2) : null;
     }
 
-    partial void OnShowHistoryChanged(bool value) => OnPropertyChanged(nameof(ShowHistoryBills));
+    partial void OnShowHistoryChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowHistoryBills));
+        OnPropertyChanged(nameof(ShowHistoryEmptyHint));
+    }
 
     partial void OnLastUpdatedChanged(DateTimeOffset? value) => OnPropertyChanged(nameof(LastUpdatedText));
 }

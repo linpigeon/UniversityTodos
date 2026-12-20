@@ -98,6 +98,26 @@ internal static class SourceSyncCoordinator
         }
         catch (YktAuthExpiredException ex)
         {
+            // 真实网络路径下遇到单次 401/401000 先做一次轻量延迟复核，避免网关瞬时抖动把有效会话误判为失效。
+            if (api is not null && overrideSync is null)
+            {
+                try
+                {
+                    await Task.Delay(1200, ct).ConfigureAwait(false);
+                    _ = await api.GetCoursesAsync(ct).ConfigureAwait(false);
+                    var retryResult = await new SyncService(api).SyncAsync(previousCache, progress, ct).ConfigureAwait(false);
+                    return (retryResult, null);
+                }
+                catch (YktAuthExpiredException confirmed)
+                {
+                    ex = confirmed;
+                }
+                catch (YktApiException)
+                {
+                    // 复核遇到非鉴权网络错误时，仍保留首次鉴权异常由上层处理。
+                }
+            }
+
             // 雨课堂 401 时不中断另外两源的并发同步，并保留雨课堂既有缓存以免页面闪烁空白。
             return (BuildCachedYktFallback(previousCache), ex);
         }

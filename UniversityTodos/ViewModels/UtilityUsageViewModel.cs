@@ -52,10 +52,17 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
     private string _waterMonthlySummary = "暂无数据";
 
     public string CurrentElectricitySummary => IsDailyMode ? ElectricityDailySummary : ElectricityMonthlySummary;
-    public string CurrentWaterSummary => IsDailyMode ? WaterDailySummary : WaterMonthlySummary;
+    public string CurrentWaterSummary => WaterMonthlySummary;
     public string PeriodSubtitle => IsDailyMode
-        ? "近 7 天日均估算（电量按查询读数差均摊，水量按账期覆盖天数均摊）"
-        : "近 6 个月累计估算（按每月覆盖日用量汇总，可开启往期水费补充历史月份）";
+        ? (_electricity.HasDirectDailyHistory
+            ? "用电量支持按天 / 按月切换（完美水电每日抄表）；用水量按月抄表，固定按月统计"
+            : "用电量支持按天 / 按月切换；用水量按月抄表，固定按月统计")
+        : (_electricity.HasDirectDailyHistory
+            ? "近 6 个月月度汇总（电费直连完美水电历史日报，水费按抄表月份归组）"
+            : "近 6 个月月度汇总（水费按抄表月份归组，可开启往期水费补充历史月份）");
+    public string ChartFootnote => _electricity.HasDirectDailyHistory
+        ? "— 表示暂无数据；电费历史已直接拉取完美水电每日抄表记录，水费固定仅按月排列统计。"
+        : "— 表示暂无数据；电费刷新后将自动尝试拉取完美水电历史日报，水费固定仅按月排列统计。";
 
     partial void OnPeriodModeIndexChanged(int value)
     {
@@ -134,6 +141,8 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(CurrentElectricitySummary));
         OnPropertyChanged(nameof(CurrentWaterSummary));
+        OnPropertyChanged(nameof(PeriodSubtitle));
+        OnPropertyChanged(nameof(ChartFootnote));
     }
 
     internal static double ComputeBarHeight(double? value, double max)
@@ -194,6 +203,6 @@ public sealed class UtilityWeeklyUsagePoint
         ? $"{FullLabel} · 用电 {value:0.##} 度"
         : $"{FullLabel} · 暂无可计算的电量差值";
     public string WaterTip => Water is { } value
-        ? $"{FullLabel} · 用水 {value:0.##} m³（{(IsMonthly ? "月累计估算" : "账期日均估算")}）"
-        : $"{FullLabel} · 暂无水费账单覆盖";
+        ? $"{FullLabel} · 用水 {value:0.##} m³（{(IsMonthly ? "月抄表账单合计" : "账期日均估算")}）"
+        : $"{FullLabel} · 暂无水费账单记录";
 }
