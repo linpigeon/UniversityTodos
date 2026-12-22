@@ -1,8 +1,11 @@
 using System;
 using System.ComponentModel;
+using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Platform.Storage;
 using UniversityTodos.Services;
 using UniversityTodos.ViewModels;
 
@@ -73,9 +76,16 @@ public partial class JwImportView : UserControl
         _ = RestoreAndNavigateAsync(vm, dialog);
     }
 
+    private string ResolveTargetUrl(MainViewModel vm) =>
+        !string.IsNullOrWhiteSpace(vm.JwActiveTargetUrl)
+            ? vm.JwActiveTargetUrl.Trim()
+            : vm.JwEffectiveLoginUrl;
+
     private async Task RestoreAndNavigateAsync(MainViewModel vm, NativeWebDialog dialog)
     {
-        await JwSessionService.RestoreAsync(dialog, vm.JwEffectiveLoginUrl).ConfigureAwait(true);
+        var targetUrl = ResolveTargetUrl(vm);
+        if (!string.IsNullOrWhiteSpace(targetUrl))
+            await JwSessionService.RestoreAsync(dialog, targetUrl).ConfigureAwait(true);
         if (ReferenceEquals(_dialog, dialog)) NavigateToLoginPage(vm);
     }
 
@@ -85,8 +95,8 @@ public partial class JwImportView : UserControl
         if (Vm is { } vm)
         {
             vm.PropertyChanged += OnVmPropertyChanged;
-            // 视图可能是在 JwImportOpen 已经为 true 之后才挂上可视树（覆盖层与视图同生命周期）。
-            if (vm.JwImportOpen) OpenDialog();
+            // 仅在真正激活教务 WebView 会话时弹窗；处于高校索引选择页时不提前弹窗。
+            if (vm.JwImportOpen && vm.JwWebSessionActive) OpenDialog();
         }
     }
 
@@ -99,9 +109,10 @@ public partial class JwImportView : UserControl
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(MainViewModel.JwImportOpen)) return;
+        if (e.PropertyName is not (nameof(MainViewModel.JwImportOpen) or nameof(MainViewModel.JwWebSessionActive)))
+            return;
 
-        if (Vm is { JwImportOpen: true }) OpenDialog();
+        if (Vm is { JwImportOpen: true, JwWebSessionActive: true }) OpenDialog();
         else CloseDialog();
     }
 
@@ -124,7 +135,13 @@ public partial class JwImportView : UserControl
         {
             dialog = new NativeWebDialog
             {
-                Title = vm.JwImportForGrades ? "教务系统 · 成绩与执行计划" : vm.JwImportForExam ? "教务系统 · 考试信息查询" : "教务系统 · 登录并进入课表查询页",
+                Title = vm.JwImportForGrades
+                    ? "教务系统 · 成绩与执行计划"
+                    : vm.JwImportForExam
+                        ? "教务系统 · 考试信息查询"
+                        : vm.HasActiveSchoolAdapter
+                            ? $"课表导入 · {vm.ActiveSchoolAdapterHeader}"
+                            : "教务系统 · 登录并进入课表查询页",
                 CanUserResize = true,
                 ShowFocused = true,
             };
@@ -199,14 +216,17 @@ public partial class JwImportView : UserControl
 
         dialog.Closing += (_, _) =>
         {
-            // 用户直接关掉弹窗：同步收起导入面板，否则会留下一个没有窗口的空面板。
+            // 用户直接关掉弹窗：若在课表高校索引模式下则退回高校索引，考试/成绩则收起导入面板。
             JwCaptureService.Log("弹窗被用户关闭");
             StopBallLoop();
             _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, null);
             _dialog = null;
             MainViewModel.JwDialogAccessor = null;
             MainViewModel.JwPageGate = null;
-            Vm?.CloseJwImport();
+            if (Vm is { IsJwImportForTimetable: true } cur)
+                cur.BackToSchoolIndex();
+            else
+                Vm?.CloseJwImport();
         };
 
         try
@@ -254,11 +274,11 @@ public partial class JwImportView : UserControl
     {
         if (_initialNavigationStarted) return;
 
-        var url = vm.JwEffectiveLoginUrl;
+        var url = ResolveTargetUrl(vm);
         if (url.Length == 0)
         {
             // 走到这里说明连已保存的网址都没有，窗口只会是一片空白——必须给出原因。
-            vm.SetTimetableStatus("尚未配置学校教务系统登录页网址，请先到 设置 → 账号 填写。");
+            vm.SetTimetableStatus("尚未选择高校或填写教务网址，请先在高校索引中选择学校或手动输入教务登录页网址。");
             JwCaptureService.Log("Navigate 跳过：没有可用的教务网址");
             return;
         }
@@ -266,8 +286,9 @@ public partial class JwImportView : UserControl
         Uri target;
         try
         {
-            target = new Uri(vm.JwImportForGrades ? GradeService.BuildGradePageUrl(url)
-                : vm.JwImportForExam ? ExamService.BuildExamPageUrl(url) : url);
+            var isZf = UniversalAcademicParser.IsLikelyZhengfangUrl(url);
+            target = new Uri(vm.JwImportForGrades && isZf ? GradeService.BuildGradePageUrl(url)
+                : vm.JwImportForExam && isZf ? ExamService.BuildExamPageUrl(url) : url);
         }
         catch (UriFormatException ex)
         {
@@ -305,7 +326,7 @@ public partial class JwImportView : UserControl
     {
         StopBallLoop();
         var dialog = _dialog;
-        var loginUrl = Vm?.JwEffectiveLoginUrl;
+        var loginUrl = Vm is { } vmForSave ? ResolveTargetUrl(vmForSave) : null;
         if (dialog is not null && _adapterCreated && !string.IsNullOrWhiteSpace(loginUrl) && Vm is { } vm)
             _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, null);
         _dialogShown = false;
@@ -326,11 +347,10 @@ public partial class JwImportView : UserControl
     private void StartBallLoop()
     {
         if (_running || _dialog is null) return;
-        if (Vm is not { JwImportOpen: true } vm) return;
-        if (vm.JwImportForExam || vm.JwImportForGrades) return;
-        if (!vm.HasJwProfile)
+        if (Vm is not { JwImportOpen: true, JwWebSessionActive: true } vm) return;
+        if (string.IsNullOrWhiteSpace(ResolveTargetUrl(vm)))
         {
-            vm.SetTimetableStatus("请先在 设置 → 账号 填写学校教务系统登录页网址。");
+            vm.SetTimetableStatus("请先在高校索引中选择学校，或在上方手动填写教务登录页网址。");
             return;
         }
 
@@ -362,6 +382,12 @@ public partial class JwImportView : UserControl
 
         try
         {
+            var ballLabel = vm.JwImportForGrades
+                ? "一键读取成绩单"
+                : vm.JwImportForExam
+                    ? "一键读取考试信息"
+                    : JwCaptureService.DefaultLabel;
+
             await JwCaptureService.RunBallLoopAsync(
                 dialog,
                 _pageGate,
@@ -369,6 +395,25 @@ public partial class JwImportView : UserControl
                 {
                     var d = _dialog;
                     if (d is null) return "教务窗口已关闭";
+
+                    if (vm.JwImportForGrades)
+                    {
+                        await vm.FetchJwGradesNowAsync().ConfigureAwait(true);
+                        return string.IsNullOrWhiteSpace(vm.TimetableStatus) ? "成绩读取已执行" : vm.TimetableStatus;
+                    }
+                    if (vm.JwImportForExam)
+                    {
+                        await vm.FetchJwExamsNowAsync().ConfigureAwait(true);
+                        return string.IsNullOrWhiteSpace(vm.TimetableStatus) ? "考试读取已执行" : vm.TimetableStatus;
+                    }
+
+                    // 若选用了高校适配脚本，悬浮球优先执行拾光桥接适配脚本；否则走通用六大教务自动识别。
+                    if (vm.HasActiveSchoolAdapter && !string.IsNullOrWhiteSpace(vm.ActiveSchoolAdapterScript))
+                    {
+                        var sgResult = await vm.RunActiveSchoolAdapterNowAsync().ConfigureAwait(true);
+                        JwCaptureService.Log($"shiguang fetch: success={sgResult.Success} {sgResult.Message}");
+                        return sgResult.Message;
+                    }
 
                     var result = await JwCaptureService.FetchAndImportAsync(
                         d,
@@ -383,7 +428,8 @@ public partial class JwImportView : UserControl
                     JwCaptureService.Log($"fetch: success={result.Success} {result.Message}");
                     return result.Message;
                 },
-                ct).ConfigureAwait(true);
+                ct,
+                initialLabel: ballLabel).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {
@@ -453,9 +499,309 @@ public partial class JwImportView : UserControl
 
     private static async Task SaveJwSessionAndKeepAliveAsync(NativeWebDialog dialog, MainViewModel vm, Uri? currentUri)
     {
-        if (await JwSessionService.SaveAsync(dialog, vm.JwEffectiveLoginUrl, currentUri).ConfigureAwait(true))
+        var url = !string.IsNullOrWhiteSpace(vm.JwActiveTargetUrl) ? vm.JwActiveTargetUrl : vm.JwEffectiveLoginUrl;
+        if (!string.IsNullOrWhiteSpace(url)
+            && await JwSessionService.SaveAsync(dialog, url, currentUri).ConfigureAwait(true))
             vm.OnJwSessionSaved();
     }
 
-    private void OnCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) => Vm?.CloseJwImport();
+    // ---------------- 高校索引与手动网址兜底事件 ----------------
+
+    private async void OnRefreshSchoolIndexClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try { await vm.RefreshSchoolIndexAsync(); }
+        catch (Exception ex) { vm.SetTimetableStatus($"刷新高校索引异常：{ex.Message}"); }
+    }
+
+    private void OnCategoryChipClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || sender is not Control { Tag: string cat }) return;
+        vm.SchoolIndexCategoryFilter = cat;
+    }
+
+    private void OnClearSelectedSchoolClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.SelectedSchool = null;
+    }
+
+    private async void OnLaunchSchoolAdapterClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || sender is not Control { DataContext: SchoolAdapterEntry adapter }) return;
+        try { await vm.LaunchSchoolAdapterAsync(adapter); }
+        catch (Exception ex) { vm.SetTimetableStatus($"打开高校适配失败：{ex.Message}"); }
+    }
+
+    private async void OnStartManualUrlClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try { await vm.StartManualUrlJwImportAsync(); }
+        catch (Exception ex) { vm.SetTimetableStatus($"打开手动网址失败：{ex.Message}"); }
+    }
+
+    private async void OnManualUrlKeyDown(object? sender, Avalonia.Input.KeyEventArgs e)
+    {
+        if (e.Key != Avalonia.Input.Key.Enter || Vm is not { } vm) return;
+        e.Handled = true;
+        try { await vm.StartManualUrlJwImportAsync(); }
+        catch (Exception ex) { vm.SetTimetableStatus($"打开手动网址失败：{ex.Message}"); }
+    }
+
+    private async void OnRunActiveAdapterClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try { await vm.RunActiveSchoolAdapterNowAsync(); }
+        catch (Exception ex) { vm.SetTimetableStatus($"执行高校适配脚本失败：{ex.Message}"); }
+    }
+
+    private void OnBackToSchoolIndexClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        Vm?.BackToSchoolIndex();
+
+    private void OnToggleAdapterScriptClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.JwAdapterScriptExpanded = !vm.JwAdapterScriptExpanded;
+    }
+
+    private async void OnRunAdapterScriptClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try { await vm.RunJwAdapterScriptAsync(); }
+        catch (Exception ex) { vm.SetTimetableStatus($"执行脚本异常：{ex.Message}"); }
+    }
+
+    private async void OnLoadAdapterScriptFileClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择 JS 课表适配脚本",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("JavaScript 适配脚本")
+                    {
+                        Patterns = ["*.js", "*.txt"],
+                        MimeTypes = ["application/javascript", "text/javascript", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            vm.JwAdapterScriptInput = await reader.ReadToEndAsync();
+            vm.JwAdapterScriptExpanded = true;
+            vm.SetTimetableStatus($"已载入适配脚本 {file.Name}，确认教务窗口已在课表页后点「在当前教务页运行脚本」。");
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"读取脚本失败：{ex.Message}");
+        }
+    }
+
+    private async void OnImportWakeUpClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入 WakeUp 课表文件",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("WakeUp 课表文件")
+                    {
+                        Patterns = ["*.wakeup_schedule", "*.json", "*.txt"],
+                        MimeTypes = ["application/json", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var text = await reader.ReadToEndAsync();
+            await vm.ImportWakeUpScheduleAsync(text);
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导入 WakeUp 课表失败：{ex.Message}");
+        }
+    }
+
+    private async void OnImportIcsClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入标准日历 (.ics)",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("iCalendar 日历")
+                    {
+                        Patterns = ["*.ics"],
+                        MimeTypes = ["text/calendar", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var text = await reader.ReadToEndAsync();
+            await vm.ImportIcsScheduleAsync(text);
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导入 ICS 日历失败：{ex.Message}");
+        }
+    }
+
+    private async void OnOpenAdaptFeedbackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var categoryIndex = vm.JwImportForGrades ? 2 : vm.JwImportForExam ? 1 : 0;
+        var defaultSchool = vm.SelectedSchool?.Name;
+        if (string.IsNullOrWhiteSpace(defaultSchool) && vm.HasActiveSchoolAdapter)
+            defaultSchool = vm.ActiveSchoolAdapterHeader;
+        var fallbackUrl = ResolveTargetUrl(vm);
+
+        vm.AdaptFeedback.Open(defaultSchool, categoryIndex, fallbackUrl, vm.TimetableStatus);
+
+        if (_dialog is not null && _pageGate.HasCompletedNavigation)
+        {
+            await CaptureDialogIntoFeedbackAsync(vm).ConfigureAwait(true);
+        }
+        else if (!vm.AdaptFeedback.HasCapturedHtml)
+        {
+            vm.AdaptFeedback.TryLoadLastCaptureSnapshot();
+        }
+    }
+
+    private void OnCloseAdaptFeedbackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => Vm?.AdaptFeedback.Close();
+
+    private void OnToggleFeedbackPreviewClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is { } vm)
+            vm.AdaptFeedback.PreviewExpanded = !vm.AdaptFeedback.PreviewExpanded;
+    }
+
+    private async void OnCaptureForFeedbackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (_dialog is null || !_pageGate.HasCompletedNavigation)
+        {
+            if (!vm.AdaptFeedback.TryLoadLastCaptureSnapshot())
+                vm.AdaptFeedback.StatusMessage = "教务窗口尚未打开或页面未加载完成：请先在教务窗口打开课表/考试/成绩页，或点「从本地导入 .html」。";
+            return;
+        }
+        await CaptureDialogIntoFeedbackAsync(vm).ConfigureAwait(true);
+    }
+
+    private async Task CaptureDialogIntoFeedbackAsync(MainViewModel vm)
+    {
+        if (_dialog is null) return;
+        try
+        {
+            vm.AdaptFeedback.StatusMessage = "正在抓取当前教务页面与同源框架 HTML…";
+            var (url, html) = await JwCaptureService.CaptureDeepPageAsync(_dialog, _pageGate).ConfigureAwait(true);
+            if (string.IsNullOrWhiteSpace(html))
+                html = await JwCaptureService.CapturePageAsync(_dialog, _pageGate).ConfigureAwait(true) ?? string.Empty;
+            vm.AdaptFeedback.ApplyCapturedPage(html, url);
+        }
+        catch (Exception ex)
+        {
+            vm.AdaptFeedback.StatusMessage = $"抓取当前教务页失败：{ex.Message}";
+        }
+    }
+
+    private async void OnLoadLocalHtmlForFeedbackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "选择保存的教务网页 HTML 文件",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("HTML 网页文件")
+                    {
+                        Patterns = ["*.html", "*.htm", "*.txt"],
+                        MimeTypes = ["text/html", "text/plain", "*/*"],
+                    },
+                ],
+            }).ConfigureAwait(true);
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync().ConfigureAwait(true);
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var html = await reader.ReadToEndAsync().ConfigureAwait(true);
+            vm.AdaptFeedback.ApplyCapturedPage(html, vm.AdaptFeedback.PageUrl);
+        }
+        catch (Exception ex)
+        {
+            vm.AdaptFeedback.StatusMessage = $"导入 HTML 失败：{ex.Message}";
+        }
+    }
+
+    private async void OnSubmitAdaptFeedbackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var resp = await vm.AdaptFeedback.SubmitAsync().ConfigureAwait(true);
+            if (resp.Ok)
+                vm.ShowToast($"适配申请已提交（工单 {resp.TicketNo}）");
+        }
+        catch (Exception ex)
+        {
+            vm.AdaptFeedback.StatusMessage = $"提交失败：{ex.Message}";
+        }
+    }
+
+    private async void OnExportAdaptFeedbackJsonClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (TopLevel.GetTopLevel(this) is not { } top || !top.StorageProvider.CanSave)
+        {
+            vm.AdaptFeedback.StatusMessage = "当前平台不支持保存文件对话框。";
+            return;
+        }
+        try
+        {
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出脱敏教务适配样本",
+                SuggestedFileName = vm.AdaptFeedback.SuggestedExportFileName,
+                DefaultExtension = "json",
+                FileTypeChoices = [new FilePickerFileType("JSON 样本文件") { Patterns = ["*.json"] }],
+            }).ConfigureAwait(true);
+            if (file is null) return;
+            var json = AdaptFeedbackService.SerializeForLocalExport(vm.AdaptFeedback.BuildRequest());
+            await using var stream = await file.OpenWriteAsync().ConfigureAwait(true);
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            await writer.WriteAsync(json).ConfigureAwait(true);
+            vm.AdaptFeedback.StatusMessage = $"已导出脱敏样本：{file.Name}";
+            vm.ShowToast("已导出脱敏适配样本");
+        }
+        catch (Exception ex)
+        {
+            vm.AdaptFeedback.StatusMessage = $"导出失败：{ex.Message}";
+        }
+    }
+
+    private void OnCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        Vm?.AdaptFeedback.Close();
+        Vm?.CloseJwImport();
+    }
 }

@@ -1,19 +1,22 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:svc="using:UniversityTodos.Services"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="700"
+             mc:Ignorable="d" d:DesignWidth="1000" d:DesignHeight="720"
              x:Class="UniversityTodos.Views.JwImportView"
              x:DataType="vm:MainViewModel"
-             Background="{Binding SurfaceBrush}">
+             Background="{DynamicResource TodoDialogBackground}">
 
   <!--
-    教务课表与考试信息共用的控制面板。真正的教务网页在独立 NativeWebDialog 中。
-    课表保留悬浮球与手动抓取；考试模式进入查询页后自动读取，手动按钮用于重试。
+    高校索引式课表导入 + 自行输入教务网址兜底 + 考试/成绩教务控制面板。
+    真正的教务网页在独立 NativeWebDialog 中打开；选定高校或输入网址后才弹窗。
   -->
+  <Panel>
   <Grid RowDefinitions="Auto,Auto,*,Auto">
-    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="26,20,26,0">
+    <!-- 顶部栏 -->
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="20,16,20,0">
       <StackPanel Grid.Column="0" Spacing="3">
         <TextBlock Text="{Binding JwImportTitle}" FontSize="20" FontWeight="SemiBold"
                    Foreground="{DynamicResource TodoTextPrimary}" />
@@ -21,43 +24,391 @@
                    FontSize="12" TextWrapping="Wrap"
                    Foreground="{DynamicResource TodoTextSecondary}" />
       </StackPanel>
-      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+      <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="8" LineSpacing="6"
+                 VerticalAlignment="Center" HorizontalAlignment="Right">
+        <Button Classes="outline" Content="切换高校" Padding="10,5" FontSize="12"
+                IsVisible="{Binding JwWebSessionActive}"
+                Click="OnBackToSchoolIndexClick" />
         <Button Classes="outline" Content="重新打开教务窗口" Padding="10,5" FontSize="12"
+                IsVisible="{Binding !ShowSchoolIndexPicker}"
                 Click="OnReopenWindowClick" />
         <Button Classes="primary" Content="{Binding JwReturnButtonText}" Padding="10,5" FontSize="12"
                 Click="OnCloseClick" />
-      </StackPanel>
+      </WrapPanel>
     </Grid>
 
-    <!-- 状态：抓取结果与错误原因（悬浮球文案只够一句话，这里给完整说明） -->
-    <Border Grid.Row="1" Margin="26,12,26,0" Padding="12,10" CornerRadius="4"
+    <!-- 状态反馈条 -->
+    <Border Grid.Row="1" Margin="20,10,20,0" Padding="12,9" CornerRadius="6"
             Background="{DynamicResource TodoAccentSoft}"
             IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
       <TextBlock Text="{Binding TimetableStatus}" FontSize="12" TextWrapping="Wrap"
                  Foreground="{DynamicResource TodoTextPrimary}" />
     </Border>
 
-    <!-- 中间：操作指引 -->
-    <StackPanel Grid.Row="2" VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14"
-                MaxWidth="520">
-      <TextBlock Classes="icon" Text="&#xF0AC;" FontSize="34"
-                 HorizontalAlignment="Center"
-                 Foreground="{DynamicResource TodoTextTertiary}" />
-      <TextBlock FontSize="13" TextWrapping="Wrap" TextAlignment="Center" LineHeight="21"
-                 Foreground="{DynamicResource TodoTextSecondary}"
-                 Text="{Binding JwImportGuide}" />
-      <Button Classes="primary" Content="{Binding JwFetchButtonText}" Padding="16,9" FontSize="13"
-              HorizontalAlignment="Center"
-              Click="OnManualFetchClick"
-              IsEnabled="{Binding !ExamInfo.IsLoading}" />
-      <TextBlock FontSize="11" TextWrapping="Wrap" TextAlignment="Center"
-                 Foreground="{DynamicResource TodoTextTertiary}"
-                 Text="手动登录教务系统后读取当前数据，不保存或自动提交教务账密，不修改远端数据。" />
-    </StackPanel>
+    <!-- 视图 A：全国高校索引 + 自行输入教务网址兜底（默认进入） -->
+    <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding ShowSchoolIndexPicker}">
+      <StackPanel Grid.Row="0" Margin="20,12,20,8" Spacing="10">
+        <!-- 自行输入教务系统网址兜底 -->
+        <Border Classes="detail-card" Padding="12">
+          <StackPanel Spacing="8">
+            <TextBlock Text="自行输入教务系统网址（兜底 · 自动识别正方 / 强智 / 树维 / URP / 青果 / 金智）"
+                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <TextBox Grid.Column="0"
+                       Text="{Binding JwManualUrlInput, Mode=TwoWay}"
+                       PlaceholderText="输入本校教务登录页网址，如 https://jw.xxx.edu.cn/"
+                       KeyDown="OnManualUrlKeyDown" />
+              <Button Grid.Column="1" Classes="primary" Content="打开教务" Padding="12,6" FontSize="12"
+                      Click="OnStartManualUrlClick" />
+            </Grid>
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+              <Button Classes="outline" Content="导入 WakeUp (.wakeup_schedule)" Padding="9,4" FontSize="11.5"
+                      Click="OnImportWakeUpClick" />
+              <Button Classes="outline" Content="导入日历 (.ics)" Padding="9,4" FontSize="11.5"
+                      Click="OnImportIcsClick" />
+              <Button Classes="outline" Content="申请本校适配…" Padding="9,4" FontSize="11.5"
+                      Click="OnOpenAdaptFeedbackClick"
+                      ToolTip.Tip="找不到学校或解析异常时，脱敏提交页面 HTML 申请官方适配" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- 高校索引搜索与分类筛选 -->
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBox Grid.Column="0"
+                   Text="{Binding SchoolIndexSearchQuery, Mode=TwoWay}"
+                   PlaceholderText="搜索高校名称、缩写或首字母（如：北京邮电 / BUPT / 重庆 / 正方）" />
+          <Button Grid.Column="1" Classes="outline" Content="更新索引与规则" Padding="10,6" FontSize="12"
+                  IsEnabled="{Binding !IsRefreshingSchoolIndex}"
+                  Click="OnRefreshSchoolIndexClick"
+                  ToolTip.Tip="在线刷新高校索引与热更新适配资源（课表 / 考试 / 成绩，免重装软件生效）" />
+        </Grid>
+
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <WrapPanel Grid.Column="0" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" VerticalAlignment="Center">
+            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatAllActive, Mode=OneWay}"
+                          Tag="all" Click="OnCategoryChipClick">
+              <TextBlock Text="全部" FontSize="11.5" />
+            </ToggleButton>
+            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatGeneralActive, Mode=OneWay}"
+                          Tag="general" Click="OnCategoryChipClick">
+              <TextBlock Text="通用教务与工具" FontSize="11.5" />
+            </ToggleButton>
+            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatUndergradActive, Mode=OneWay}"
+                          Tag="undergrad" Click="OnCategoryChipClick">
+              <TextBlock Text="本科/专科" FontSize="11.5" />
+            </ToggleButton>
+            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatPostgradActive, Mode=OneWay}"
+                          Tag="postgrad" Click="OnCategoryChipClick">
+              <TextBlock Text="研究生" FontSize="11.5" />
+            </ToggleButton>
+          </WrapPanel>
+          <TextBlock Grid.Column="1" Text="{Binding SchoolIndexSummary}" FontSize="11"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TodoTextTertiary}" />
+        </Grid>
+
+        <!-- 已选高校的适配器详情卡片 -->
+        <Border Classes="detail-card" Padding="12"
+                BorderBrush="{DynamicResource TodoAccent}"
+                IsVisible="{Binding HasSelectedSchool}">
+          <StackPanel Spacing="8">
+            <Grid ColumnDefinitions="*,Auto">
+              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <TextBlock Text="{Binding SelectedSchool.Name}" FontSize="14" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <Border Classes="badge" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding SelectedSchool.Id}" FontSize="10.5" />
+                </Border>
+              </StackPanel>
+              <Button Grid.Column="1" Classes="tool" Content="收起" Padding="8,3" FontSize="11"
+                      Click="OnClearSelectedSchoolClick" />
+            </Grid>
+
+            <ScrollViewer MaxHeight="200" HorizontalScrollBarVisibility="Disabled">
+              <ItemsControl ItemsSource="{Binding SelectedSchoolAdapters}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="svc:SchoolAdapterEntry">
+                    <Border Padding="10,8" Margin="0,3" CornerRadius="6"
+                            Background="{DynamicResource TodoSurfaceHover}">
+                      <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <StackPanel Grid.Column="0" Spacing="3">
+                          <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+                            <TextBlock Text="{Binding AdapterName}" FontSize="13" FontWeight="SemiBold"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource TodoTextPrimary}" />
+                            <Border Classes="badge" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding CategoryLabel}" FontSize="10" />
+                            </Border>
+                            <Border Classes="badge progress" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding SourceBadge}" FontSize="10" />
+                            </Border>
+                          </WrapPanel>
+                          <TextBlock Text="{Binding Description}" FontSize="11.5" TextWrapping="Wrap"
+                                     IsVisible="{Binding Description, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                     Foreground="{DynamicResource TodoTextSecondary}" />
+                          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="2">
+                            <TextBlock Text="{Binding MaintainerDisplay}" FontSize="10.5"
+                                       IsVisible="{Binding MaintainerDisplay, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                       Foreground="{DynamicResource TodoTextTertiary}" />
+                            <TextBlock Text="{Binding ImportUrl}" FontSize="10.5"
+                                       IsVisible="{Binding HasImportUrl}"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="360"
+                                       Foreground="{DynamicResource TodoTextTertiary}" />
+                          </WrapPanel>
+                        </StackPanel>
+                        <Button Grid.Column="1" Classes="primary" Content="打开并导入" Padding="10,6" FontSize="12"
+                                VerticalAlignment="Center"
+                                Click="OnLaunchSchoolAdapterClick" />
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+
+      <!-- 高校索引列表（虚拟化滚动，支持 300+ 高校流畅检索） -->
+      <ListBox Grid.Row="1" Margin="20,0,20,10"
+               ItemsSource="{Binding FilteredSchools}"
+               SelectedItem="{Binding SelectedSchool, Mode=TwoWay}"
+               Background="Transparent" BorderThickness="0">
+        <ListBox.ItemTemplate>
+          <DataTemplate x:DataType="svc:SchoolIndexEntry">
+            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10" Margin="2,3">
+              <Border Grid.Column="0" Width="28" Height="28" CornerRadius="14"
+                      Background="{DynamicResource TodoAccentSoft}" VerticalAlignment="Center">
+                <TextBlock Text="{Binding InitialBadge}" FontSize="12" FontWeight="SemiBold"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoAccent}" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium"
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <TextBlock Text="{Binding Id}" FontSize="11"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+              <Border Grid.Column="2" Classes="badge" VerticalAlignment="Center">
+                <TextBlock Text="{Binding AdapterCountText}" FontSize="10.5" />
+              </Border>
+            </Grid>
+          </DataTemplate>
+        </ListBox.ItemTemplate>
+      </ListBox>
+    </Grid>
+
+    <!-- 视图 B：已打开教务窗口的控制面板（高校适配脚本 / 手动网址通用抓取 / 考试 / 成绩） -->
+    <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled"
+                  IsVisible="{Binding !ShowSchoolIndexPicker}">
+      <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Spacing="14"
+                  Margin="24,18" MaxWidth="580">
+        <TextBlock Classes="icon" Text="&#xF0AC;" FontSize="34"
+                   HorizontalAlignment="Center"
+                   Foreground="{DynamicResource TodoTextTertiary}" />
+
+        <!-- 当前激活的高校适配器说明卡 -->
+        <Border Classes="detail-card" Padding="12"
+                BorderBrush="{DynamicResource TodoAccent}"
+                IsVisible="{Binding HasActiveSchoolAdapter}">
+          <StackPanel Spacing="4">
+            <TextBlock Text="{Binding ActiveSchoolAdapterHeader}" FontSize="14" FontWeight="SemiBold"
+                       TextWrapping="Wrap" Foreground="{DynamicResource TodoTextPrimary}" />
+            <TextBlock Text="{Binding ActiveSchoolAdapterDescription}" FontSize="12" TextWrapping="Wrap"
+                       IsVisible="{Binding ActiveSchoolAdapterDescription, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                       Foreground="{DynamicResource TodoTextSecondary}" />
+            <TextBlock Text="{Binding ActiveSchoolAdapterMaintainer}" FontSize="11"
+                       Foreground="{DynamicResource TodoTextTertiary}" />
+          </StackPanel>
+        </Border>
+
+        <TextBlock FontSize="13" TextWrapping="Wrap" TextAlignment="Center" LineHeight="21"
+                   Foreground="{DynamicResource TodoTextSecondary}"
+                   Text="{Binding JwImportGuide}" />
+
+        <!-- 主操作按钮 -->
+        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" ItemSpacing="10" LineSpacing="8">
+          <Button Classes="primary" Content="执行高校适配脚本导入" Padding="16,9" FontSize="13"
+                  IsVisible="{Binding HasActiveSchoolAdapter}"
+                  IsEnabled="{Binding !IsRunningShiguangAdapter}"
+                  Click="OnRunActiveAdapterClick" />
+          <Button Classes="outline" Content="通用六大教务解析兜底" Padding="14,9" FontSize="12.5"
+                  IsVisible="{Binding HasActiveSchoolAdapter}"
+                  Click="OnManualFetchClick" />
+          <Button Classes="primary" Content="{Binding JwFetchButtonText}" Padding="16,9" FontSize="13"
+                  IsVisible="{Binding !HasActiveSchoolAdapter}"
+                  Click="OnManualFetchClick"
+                  IsEnabled="{Binding !ExamInfo.IsLoading}" />
+          <Button Classes="outline" Content="无法解析？申请本校适配" Padding="14,9" FontSize="12.5"
+                  Click="OnOpenAdaptFeedbackClick"
+                  ToolTip.Tip="抓取当前教务页 HTML 并自动本地脱敏后提交适配申请" />
+        </WrapPanel>
+
+        <!-- 全国高校通用补充导入：WakeUp / ICS / 自定义 JS 适配脚本 -->
+        <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" ItemSpacing="8" LineSpacing="8"
+                   IsVisible="{Binding IsJwImportForTimetable}">
+          <Button Classes="outline" Content="导入 WakeUp (.wakeup_schedule)" Padding="10,6" FontSize="12"
+                  Click="OnImportWakeUpClick" />
+          <Button Classes="outline" Content="导入日历 (.ics)" Padding="10,6" FontSize="12"
+                  Click="OnImportIcsClick" />
+          <Button Classes="outline" Content="自定义 JS 适配脚本 ▾" Padding="10,6" FontSize="12"
+                  Click="OnToggleAdapterScriptClick" />
+        </WrapPanel>
+
+        <Border Classes="detail-card" Padding="12"
+                IsVisible="{Binding JwAdapterScriptExpanded}">
+          <StackPanel Spacing="8">
+            <TextBlock Text="自定义 JS 适配脚本（兼容小爱 AISchedule / 拾光标准 JSON 输出）"
+                       FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <TextBlock FontSize="11" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextTertiary}"
+                       Text="粘贴在当前教务页面运行的 JS 代码（return 课程数组或含 courses 字段的对象，如 [{name,teacher,position,day,sections,weeks}]），或在下方加载本地 .js 文件。" />
+            <TextBox Text="{Binding JwAdapterScriptInput, Mode=TwoWay}"
+                     AcceptsReturn="True" TextWrapping="Wrap" Height="108" FontSize="11.5"
+                     PlaceholderText="return [{ name: '高等数学', teacher: '张老师', position: '一教201', day: 1, sections: [1,2], weeks: [1,2,3,4] }];" />
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+              <Button Classes="primary" Content="在当前教务页运行脚本" Padding="10,5" FontSize="12"
+                      Click="OnRunAdapterScriptClick" />
+              <Button Classes="outline" Content="从 .js 文件加载…" Padding="10,5" FontSize="12"
+                      Click="OnLoadAdapterScriptFileClick" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+
+        <TextBlock FontSize="11" TextWrapping="Wrap" TextAlignment="Center"
+                   Foreground="{DynamicResource TodoTextTertiary}"
+                   Text="手动登录教务系统后读取当前数据，不保存或自动提交教务账密，不修改远端数据。" />
+      </StackPanel>
+    </ScrollViewer>
 
     <!-- 底部：窗口状态 -->
-    <TextBlock Grid.Row="3" Margin="26,0,26,16" FontSize="11"
+    <TextBlock Grid.Row="3" Margin="20,0,20,12" FontSize="11"
                Foreground="{DynamicResource TodoTextTertiary}"
+               IsVisible="{Binding !ShowSchoolIndexPicker}"
                Text="{Binding JwWindowStateText}" />
   </Grid>
+
+  <!-- 高校适配申请覆盖层（不透明背景，支持窄屏与桌面端滚动） -->
+  <Border Background="{DynamicResource TodoDialogBackground}"
+          IsVisible="{Binding AdaptFeedback.IsOpen}">
+    <Grid RowDefinitions="Auto,*">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="20,16,20,8">
+        <StackPanel Grid.Column="0" Spacing="2">
+          <TextBlock Text="申请本校教务适配" FontSize="19" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <TextBlock Text="本地自动脱敏学号、姓名、身份证、手机号与会话凭据，仅上传页面结构用于适配"
+                     FontSize="11.5" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TodoTextTertiary}" />
+        </StackPanel>
+        <Button Grid.Column="1" Classes="outline" Content="返回" Padding="10,5" FontSize="12"
+                VerticalAlignment="Top"
+                Click="OnCloseAdaptFeedbackClick" />
+      </Grid>
+
+      <ScrollViewer Grid.Row="1" Margin="20,4,20,20" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="12" MaxWidth="680" HorizontalAlignment="Stretch">
+
+          <!-- 状态提示 -->
+          <Border Classes="detail-card" Padding="11,9"
+                  BorderBrush="{DynamicResource TodoAccent}"
+                  IsVisible="{Binding AdaptFeedback.HasStatusMessage}">
+            <TextBlock Text="{Binding AdaptFeedback.StatusMessage}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+          </Border>
+
+          <!-- 基本信息 -->
+          <Border Classes="settings-card">
+            <StackPanel Spacing="10">
+              <StackPanel Spacing="4">
+                <TextBlock Text="学校名称（必填）" FontSize="12" FontWeight="Medium"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Text="{Binding AdaptFeedback.SchoolName, Mode=TwoWay}"
+                         PlaceholderText="例如：深圳大学 / 广东工业大学" />
+              </StackPanel>
+
+              <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="数据类型" FontSize="12" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <ComboBox Width="150" SelectedIndex="{Binding AdaptFeedback.CategoryIndex, Mode=TwoWay}">
+                    <ComboBoxItem Content="课程表" />
+                    <ComboBoxItem Content="考试信息" />
+                    <ComboBoxItem Content="成绩与学分" />
+                    <ComboBoxItem Content="其他教务页" />
+                  </ComboBox>
+                </StackPanel>
+
+                <StackPanel Spacing="4" MinWidth="180">
+                  <TextBlock Text="联系方式（可选，适配完成后通知）" FontSize="12" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Text="{Binding AdaptFeedback.Contact, Mode=TwoWay}"
+                           PlaceholderText="QQ / 邮箱（可留空）" />
+                </StackPanel>
+              </WrapPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="问题说明（可选）" FontSize="12" FontWeight="Medium"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Text="{Binding AdaptFeedback.UserNote, Mode=TwoWay}"
+                         PlaceholderText="例如：点击抓取后提示未识别出课表 / 单双周解析错位"
+                         AcceptsReturn="True" TextWrapping="Wrap" Height="64" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+
+          <!-- 样本抓取与脱敏状态 -->
+          <Border Classes="settings-card">
+            <StackPanel Spacing="10">
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                <Button Classes="primary" Content="抓取当前教务页 HTML" Padding="11,6" FontSize="12"
+                        Click="OnCaptureForFeedbackClick" />
+                <Button Classes="outline" Content="从本地导入 .html…" Padding="10,6" FontSize="12"
+                        Click="OnLoadLocalHtmlForFeedbackClick" />
+                <Button Classes="outline" Content="预览脱敏代码" Padding="10,6" FontSize="12"
+                        IsEnabled="{Binding AdaptFeedback.HasCapturedHtml}"
+                        Click="OnToggleFeedbackPreviewClick" />
+              </WrapPanel>
+
+              <CheckBox Content="隐藏表格里的具体数字分数（成绩页建议开启，仅保留结构）"
+                        IsChecked="{Binding AdaptFeedback.MaskNumericScores, Mode=TwoWay}"
+                        FontSize="12" />
+
+              <Border Classes="detail-card" Padding="10,8">
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding AdaptFeedback.HtmlSizeText}" FontSize="12" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding AdaptFeedback.RedactionSummary}" FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBlock Text="{Binding AdaptFeedback.PageUrl}" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding AdaptFeedback.PageUrl, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+              </Border>
+
+              <TextBox IsVisible="{Binding AdaptFeedback.PreviewExpanded}"
+                       Text="{Binding AdaptFeedback.PreviewText, Mode=OneWay}"
+                       IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                       Height="180" FontSize="11" />
+            </StackPanel>
+          </Border>
+
+          <!-- 提交与兜底导出 -->
+          <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+            <Button Classes="primary" Content="一键提交到适配服务器" Padding="14,8" FontSize="13"
+                    IsEnabled="{Binding AdaptFeedback.CanSubmit}"
+                    Click="OnSubmitAdaptFeedbackClick" />
+            <Button Classes="outline" Content="导出脱敏样本 (.json)…" Padding="12,8" FontSize="12.5"
+                    IsEnabled="{Binding AdaptFeedback.HasCapturedHtml}"
+                    Click="OnExportAdaptFeedbackJsonClick" />
+            <Button Classes="outline" Content="返回" Padding="12,8" FontSize="12.5"
+                    Click="OnCloseAdaptFeedbackClick" />
+          </WrapPanel>
+        </StackPanel>
+      </ScrollViewer>
+    </Grid>
+  </Border>
+  </Panel>
 </UserControl>

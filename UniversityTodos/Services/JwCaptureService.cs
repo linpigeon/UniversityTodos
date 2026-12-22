@@ -179,23 +179,8 @@ public static class JwCaptureService
     /// <summary>悬浮球默认文案。</summary>
     public const string DefaultLabel = "一键获取课表";
 
-    private static readonly bool DebugEnabled =
-        Environment.GetEnvironmentVariable("UNIVERSITYTODOS_JW_DEBUG") == "1";
-
     /// <summary>把运行日志写到数据目录（只在 UNIVERSITYTODOS_JW_DEBUG=1 时启用）。</summary>
-    public static void Log(string message)
-    {
-        if (!DebugEnabled) return;
-        try
-        {
-            var path = Path.Combine(AppPaths.DataDirectory, "jw-import.log");
-            File.AppendAllText(path, $"[{DateTime.Now:HH:mm:ss.fff}] {message}{Environment.NewLine}");
-        }
-        catch (Exception)
-        {
-            // 日志失败不能影响功能。
-        }
-    }
+    public static void Log(string message) => JwLog.Log(message);
 
     /// <summary>
     /// 创建悬浮球（不存在时）并绑定点击监听的 JS 片段。
@@ -264,6 +249,31 @@ public static class JwCaptureService
     /// <summary>读取当前页 HTML（只读，不做任何修改）。</summary>
     internal static string BuildCaptureScript() =>
         "(() => { try { return document.documentElement.outerHTML; } catch (e) { return ''; } })()";
+
+    /// <summary>读取当前页 URL（用于自动识别教务系统类型）。</summary>
+    internal static string BuildUrlCaptureScript() =>
+        "(() => { try { return String(location.href || ''); } catch (e) { return ''; } })()";
+
+    /// <summary>深度读取当前页及全部可访问同源 iframe/frame 的 HTML（强智/青果/旧正方常把成绩和考试表嵌在 iframe 中）。</summary>
+    internal static string BuildDeepHtmlCaptureScript() =>
+        "(() => { try { " +
+        "var parts = [document.documentElement ? document.documentElement.outerHTML : '']; " +
+        "function walk(win) { " +
+        "  try { var fs = win.frames; for (var i = 0; i < fs.length; i++) { " +
+        "    try { var d = fs[i].document; if (d && d.documentElement) { parts.push(d.documentElement.outerHTML); walk(fs[i]); } } catch (_) {} " +
+        "  } } catch (_) {} " +
+        "} walk(window); " +
+        "return parts.join('\\n<!--__UTODO_FRAME__-->\\n'); " +
+        "} catch (e) { return ''; } })()";
+
+    /// <summary>把用户自定义 JS 适配脚本（兼容小爱/拾光 JSON 返回格式）包装成同步返回 JSON 字符串的脚本。</summary>
+    internal static string BuildAdapterExecutionScript(string userScript) =>
+        "(() => { try { var __r = (function(){\n" + userScript + "\n})();" +
+        "if (typeof __r === 'undefined' && typeof window.__utodoAdapterResult !== 'undefined') __r = window.__utodoAdapterResult;" +
+        "if (typeof __r === 'string') return __r;" +
+        "if (__r == null) return '';" +
+        "return JSON.stringify(__r);" +
+        "} catch (e) { return '__UTODO_ERR__:' + (e && e.message ? e.message : String(e)); } })()";
 
     private static string JsonStr(string value) =>
         System.Text.Json.JsonSerializer.Serialize(value, AppJsonContext.Default.String);
@@ -448,6 +458,16 @@ public static class JwCaptureService
         return string.IsNullOrEmpty(raw) ? null : raw;
     }
 
+    /// <summary>读取当前页 URL 及包含同源 iframe 的完整 HTML（供通用考试与成绩表头语义解析使用）。</summary>
+    public static async Task<(string Url, string Html)> CaptureDeepPageAsync(
+        NativeWebDialog dialog, PageReadyGate gate, CancellationToken ct = default)
+    {
+        var target = new WebViewTarget(dialog, gate);
+        var url = await target.CaptureUrlAsync(ct).ConfigureAwait(true);
+        var html = await target.EvalAsync(BuildDeepHtmlCaptureScript(), ct).ConfigureAwait(true) ?? string.Empty;
+        return (url, html);
+    }
+
     /// <summary>
     /// 常驻的悬浮球轮询循环：注入悬浮球 → 等点击 → 执行一次抓取 → 更新文案 → 继续等。
     /// <para>
@@ -463,35 +483,49 @@ public static class JwCaptureService
         RunBallLoopAsync(new WebViewTarget(webView, gate), onClicked, ct);
 
     /// <summary>
-    /// 常驻的悬浮球轮询循环（独立弹窗版，见 <see cref="RunBallLoopAsync(NativeWebView,PageReadyGate,Func{Task{string}},CancellationToken)"/>）。
+    /// 常驻的悬浮球轮询循环（独立弹窗版，支持自定义初始文案如「一键读取考试信息」「一键读取成绩单」）。
     /// </summary>
-    public static Task RunBallLoopAsync(NativeWebDialog dialog, PageReadyGate? gate, Func<Task<string>> onClicked, CancellationToken ct) =>
-        RunBallLoopAsync(new WebViewTarget(dialog, gate), onClicked, ct);
+    public static Task RunBallLoopAsync(
+        NativeWebDialog dialog,
+        PageReadyGate? gate,
+        Func<Task<string>> onClicked,
+        CancellationToken ct,
+        string? initialLabel = null) =>
+        RunBallLoopAsync(new WebViewTarget(dialog, gate), onClicked, ct, initialLabel);
 
-    private static async Task RunBallLoopAsync(WebViewTarget target, Func<Task<string>> onClicked, CancellationToken ct)
+    private static async Task RunBallLoopAsync(
+        WebViewTarget target,
+        Func<Task<string>> onClicked,
+        CancellationToken ct,
+        string? initialLabel = null)
     {
         Log("ball: 循环开始");
-        var label = DefaultLabel;
+        var label = string.IsNullOrWhiteSpace(initialLabel) ? DefaultLabel : initialLabel.Trim();
+        var labelInjected = false;
         var pausedLogged = false;
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                // 页面还没加载完成时 **一个脚本都不要发**：
-                // 此时 InvokeScript 必定以 InvalidOperationException 失败（实测见 PageReadyGate 注释），
-                // 每秒撞一次只会刷满调试器的异常输出。等页面就绪再注入。
                 if (!target.IsPageReady)
                 {
                     if (!pausedLogged)
                     {
                         pausedLogged = true;
+                        labelInjected = false;
                         Log("ball: 页面尚未就绪，暂停注入");
                     }
                     await Task.Delay(PollInterval, ct).ConfigureAwait(true);
                     continue;
                 }
                 pausedLogged = false;
+
+                if (!labelInjected && label != DefaultLabel)
+                {
+                    await target.EvalAsync(BuildInjectScript(label), ct).ConfigureAwait(true);
+                    labelInjected = true;
+                }
 
                 var clicked = await target.WasClickedAsync(ct).ConfigureAwait(true);
                 if (clicked)
@@ -577,6 +611,12 @@ public static class JwCaptureService
             var raw = await EvalAsync(BuildCaptureScript(), ct).ConfigureAwait(true);
             return string.IsNullOrEmpty(raw) ? null : raw;
         }
+
+        public async Task<string> CaptureUrlAsync(CancellationToken ct)
+        {
+            var raw = await EvalAsync(BuildUrlCaptureScript(), ct).ConfigureAwait(true);
+            return (raw ?? string.Empty).Trim();
+        }
     }
 
     /// <summary>
@@ -635,6 +675,57 @@ public static class JwCaptureService
         await FetchAndImportCoreAsync(new WebViewTarget(dialog, pageGate), getSchedule, saveAsync, term, ct)
             .ConfigureAwait(true);
 
+    /// <summary>在已登录的教务弹窗内运行自定义 JS 适配脚本（兼容小爱 AISchedule / 拾光标准 JSON 输出）并导入课表。</summary>
+    public static Task<JwFetchResult> RunAdapterScriptAsync(
+        NativeWebDialog dialog,
+        PageReadyGate pageGate,
+        string scriptSource,
+        Func<ScheduleFile> getSchedule,
+        Func<ScheduleFile, ScheduleMergeResult, Task> saveAsync,
+        int term,
+        CancellationToken ct = default) =>
+        RunAdapterScriptCoreAsync(new WebViewTarget(dialog, pageGate), scriptSource, getSchedule, saveAsync, term, ct);
+
+    private static async Task<JwFetchResult> RunAdapterScriptCoreAsync(
+        WebViewTarget target,
+        string scriptSource,
+        Func<ScheduleFile> getSchedule,
+        Func<ScheduleFile, ScheduleMergeResult, Task> saveAsync,
+        int term,
+        CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(scriptSource))
+            return new JwFetchResult(false, "请先粘贴或选择 JS 适配脚本。", 0, 0, 0);
+
+        var raw = await target.EvalAsync(BuildAdapterExecutionScript(scriptSource), ct).ConfigureAwait(true);
+        if (string.IsNullOrWhiteSpace(raw))
+            return new JwFetchResult(false, "脚本未返回任何课表 JSON（请确认脚本 return 课程数组或含 courses 字段的对象）。", 0, 0, 0);
+        if (raw.StartsWith("__UTODO_ERR__:", StringComparison.Ordinal))
+            return new JwFetchResult(false, $"脚本执行报错：{raw["__UTODO_ERR__:".Length..]}", 0, 0, 0);
+
+        var current = getSchedule();
+        var parsed = UniversalJwParser.ParseAdapterScriptJson(raw, term, current.Periods);
+        if (parsed.Items.Count == 0)
+        {
+            var why = parsed.Warnings.Count > 0 ? string.Join("；", parsed.Warnings) : "未解析出课程";
+            return new JwFetchResult(false, $"适配脚本结果无效（{why}）。", 0, 0, 0);
+        }
+
+        if (parsed.InferredPeriods.Count > 0 && current.Items.Count == 0)
+            current.Periods = Timetable.ClonePeriods(parsed.InferredPeriods);
+        if (parsed.InferredTotalWeeks is > 0 and <= Timetable.MaxWeek)
+            current.TotalWeeks = parsed.InferredTotalWeeks.Value;
+
+        var (merged, result) = ScheduleMerge.SyncImportedTerm(current.Items, parsed.Items, term);
+        current.Items = merged;
+        await saveAsync(current, result).ConfigureAwait(true);
+
+        var warningNote = parsed.Warnings.Count > 0 ? $"，{parsed.Warnings.Count} 条未能识别" : string.Empty;
+        return new JwFetchResult(true,
+            $"已通过自定义脚本导入：{result}{warningNote}。",
+            result.Added, result.Updated, result.Skipped);
+    }
+
     private static async Task<JwFetchResult> FetchAndImportCoreAsync(
         WebViewTarget target,
         Func<ScheduleFile> getSchedule,
@@ -642,22 +733,23 @@ public static class JwCaptureService
         int term,
         CancellationToken ct)
     {
+        var pageUrl = await target.CaptureUrlAsync(ct).ConfigureAwait(true);
         var html = await target.CapturePageAsync(ct).ConfigureAwait(true);
         if (string.IsNullOrEmpty(html))
         {
             return new JwFetchResult(false, "读取当前页失败，请确认页面已加载完成后重试", 0, 0, 0);
         }
-        Log($"capture: {html.Length} 字符");
+        Log($"capture: {html.Length} 字符 url={pageUrl}");
         SaveSnapshot(html);
 
         var current = getSchedule();
-        var parsed = ZhengfangParser.ParseSnapshot(html, term, current.Periods);
-        Log($"parse: {parsed.Items.Count} 条，警告 {parsed.Warnings.Count} 条");
+        var parsed = UniversalJwParser.ParseAuto(pageUrl, html, term, current.Periods);
+        Log($"parse: [{parsed.SystemLabel}] {parsed.Items.Count} 条，警告 {parsed.Warnings.Count} 条");
 
         if (parsed.Items.Count == 0)
         {
             var why = parsed.Warnings.Count > 0 ? string.Join("；", parsed.Warnings) : "页面中没有课表数据";
-            return new JwFetchResult(false, $"未获取到课程（{why}）。请先进入课表查询页再点悬浮球。", 0, 0, 0);
+            return new JwFetchResult(false, $"未获取到课程（{why}）。请先进入课表查询页再点悬浮球，或尝试 WakeUp / ICS / JS 适配脚本导入。", 0, 0, 0);
         }
 
         var (merged, result) = ScheduleMerge.SyncImportedTerm(current.Items, parsed.Items, term);
@@ -666,7 +758,7 @@ public static class JwCaptureService
 
         var warningNote = parsed.Warnings.Count > 0 ? $"，{parsed.Warnings.Count} 条未能识别" : string.Empty;
         return new JwFetchResult(true,
-            $"已导入：{result}{warningNote}。可再次点击以合并最新课表。",
+            $"已识别{parsed.SystemLabel}并导入：{result}{warningNote}。可再次点击以合并最新课表。",
             result.Added, result.Updated, result.Skipped);
     }
 }

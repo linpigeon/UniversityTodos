@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using UniversityTodos.Services;
@@ -25,51 +24,47 @@ public sealed partial class MainViewModel
         new(
             "\uF19D",
             "欢迎使用大学事项综合待办",
-            "把校园里的作业、课程、考试与个人待办收拢在一个轻巧的界面里。",
+            "把作业、课表、考试、成绩与课堂课件收进一个轻巧界面，全国高校通用。",
             [
-                new("\uF0AE", "多平台作业自动聚合", "统一拉取长江雨课堂、学习通、批改网的待交作业与课程公告，也支持随时自建待办。"),
-                new("\uF0F3", "精准截止与课前提醒", "支持临近截止提醒、每日逾期汇总、上课前提醒，并可通过云推送多端触达。"),
-                new("\uF023", "本地加密与可控备份", "全部平台 Cookie 与账密仅在本机加密存储，支持一键导出/恢复完整数据备份。"),
+                new("\uF0AE", "多平台作业与公告聚合", "统一同步雨课堂、学习通、批改网待办，也支持随时自建事项与课前/截止提醒。"),
+                new("\uF51B", "全国高校课表、考试与成绩", "内置 474 所高校索引与六大教务解析，适配规则支持独立热更新，免重装软件。"),
+                new("\uF023", "本机加密与可控同步", "全部平台会话与账密仅在本机加密存储，支持完整备份与可选自建云同步。"),
             ]),
         new(
+            "\uF19C",
+            "快速配置你的校园环境",
+            "选好雨课堂站点与需要的功能模块即可立刻生效，随时可在「设置 → 通用」调整。",
+            []),
+        new(
             "\uF2BD",
-            "第一步：绑定你的学习平台账号",
-            "前往「设置 → 账号」登录常用平台，之后软件会自动后台同步并保活会话。",
+            "登录学习平台与获取历史课件",
+            "在「设置 → 账号」登录一次，后续自动后台同步并支持应用内免登打开。",
             [
-                new("\uF029", "雨课堂 · 扫码 / Cookie 登录", "支持微信扫码与手动导入 Cookie，自动拉取全部课程作业与公告。"),
-                new("\uF02D", "学习通 & 批改网 · 账密静默直登", "保存凭据后会自动续期，同步网课任务点、作业与作文截止时间。"),
-                new("\uF0C2", "云账号 · 个人资料与多端衔接", "登录云账号可自定义头像，并自动下发本机同步令牌。"),
+                new("\uF029", "雨课堂 · 自动识别高校与学期", "扫码或跨端共享会话即可同步作业公告；支持电脑与手机共用登录态不互踢。"),
+                new("\uF02D", "雨课堂历史课堂 PPT 一键导出", "侧栏「课堂课件」可预览历次上课 PPT 与独立课件，并单份或批量合成 PPTX / PDF。"),
+                new("\uF304", "学习通 & 批改网静默续期", "支持加密账密直登，自动汇总学习通网课任务点、作业、考试与批改网作文。"),
             ],
             "立即去绑定账号"),
         new(
             "\uF073",
-            "课表、考试成绩与宿舍水电",
-            "不止是待办清单，常用教务与校园生活信息也能一站查看。",
+            "导入课表、考试成绩与申请适配",
+            "支持全国高校索引导入与手动补录，遇到未收录或无法解析的页面可一键反馈。",
             [
-                new("\uF19C", "教务课表一键导入", "在「课表」页导入教务系统课表，并在设置里填好「学期第一周周一」即可开启课前提醒。"),
-                new("\uF518", "考试安排与成绩查询", "侧边栏独立「考试与成绩」入口，支持按学期筛选与考试倒计时卡片。"),
-                new("\uF0E7", "宿舍水电费与低电量预警", "在「水电费」页绑定宿舍账号，电量低于阈值会在「我的一天」主动提醒。"),
+                new("\uF19C", "474 所高校索引 + 网址兜底", "搜索本校直接进入教务页抓取课表/考试/成绩，也可自填教务网址或导入 WakeUp / ICS。"),
+                new("\uF059", "无法解析？一键脱敏申请适配", "本地自动隐藏学号、姓名、身份证、成绩与会话凭据，预览确认后直传适配后台。"),
+                new("\uF019", "适配资源独立热更新", "在「设置 → 关于」或教务导入页点更新资源，新高校与解析规则秒级生效。"),
             ],
-            "去看看课表页"),
-        new(
-            "\uF002",
-            "效率技巧：全站秒搜与平台多开",
-            "几个顺手的小技巧，让你在查课、写作业与切页面时更省心。",
-            [
-                new("\uF002", "Ctrl+K 任意页面全站搜", "在课表、设置、考试等任何页面输入关键词都会立刻切出全站匹配结果，按 Esc 自动返回原页。"),
-                new("\uF24D", "常用平台免登多开窗口", "点击侧栏底部的「打开雨课堂」及展开后的学习通 / 批改网 / 教务系统 / 信息门户，均可独立多开窗口且共享登录态。"),
-                new("\uF009", "可自定义「我的一天」Bento 卡片", "按需增删、排序顶部实时概览卡片，也能新建考试或项目专属倒计时卡片。"),
-            ]),
+            "去导入高校课表"),
         new(
             "\uF0C2",
-            "云同步、桌面小组件与随时重看",
-            "配好跨端同步与提醒后，Windows、Android 与鸿蒙设备都能保持一致。",
+            "效率技巧、多端云同步与随时重看",
+            "几个顺手功能，让查课、做作业和跨设备切换更省心。",
             [
-                new("\uF0EE", "三端双向云同步", "在「设置 → 关于」开启自建事项云同步，实时同步自建待办、勾选状态、作息表与卡片布局。"),
-                new("\uF2D2", "透明悬浮桌面小组件", "桌面端可在「设置 → 通用」开启常驻桌面的轻量待办小组件，随时勾选与查看下节课。"),
-                new("\uF059", "随时重新打开向导", "之后随时可以点击顶部栏的帮助图标，或在「设置 → 关于」里再次打开本新手向导。"),
+                new("\uF002", "Ctrl+K 全站秒搜 & 平台免登多开", "任意页面可秒搜待办与课程；侧栏底部可独立多开雨课堂、学习通、批改网与教务窗口。"),
+                new("\uF0EE", "可选三端云同步与桌面小组件", "连接自建服务端即可在 Windows / Android / 鸿蒙同步待办与作息；桌面端支持悬浮小组件。"),
+                new("\uF009", "可自定义「我的一天」与随时重看", "自由编排顶部概览与倒计时卡片；随时可在顶栏帮助图标或「设置 → 关于」重看向导。"),
             ],
-            "前往云同步设置"),
+            "前往云同步与更新"),
     ];
 
     /// <summary>新手向导浮层是否打开。</summary>
@@ -84,6 +79,7 @@ public sealed partial class MainViewModel
         OnboardingSteps[Math.Clamp(OnboardingStepIndex, 0, OnboardingSteps.Length - 1)];
 
     public string OnboardingStepCounter => $"步骤 {OnboardingStepIndex + 1} / {OnboardingTotalSteps}";
+    public double OnboardingProgressPercent => (OnboardingStepIndex + 1) * 100.0 / OnboardingTotalSteps;
     public string OnboardingIconGlyph => CurrentOnboardingStep.Glyph;
     public string OnboardingTitle => CurrentOnboardingStep.Title;
     public string OnboardingSubtitle => CurrentOnboardingStep.Subtitle;
@@ -99,6 +95,13 @@ public sealed partial class MainViewModel
     public bool OnboardingStep2Active => OnboardingStepIndex == 2;
     public bool OnboardingStep3Active => OnboardingStepIndex == 3;
     public bool OnboardingStep4Active => OnboardingStepIndex == 4;
+    public double OnboardingBar0Opacity => OnboardingStepIndex >= 0 ? 1.0 : 0.22;
+    public double OnboardingBar1Opacity => OnboardingStepIndex >= 1 ? 1.0 : 0.22;
+    public double OnboardingBar2Opacity => OnboardingStepIndex >= 2 ? 1.0 : 0.22;
+    public double OnboardingBar3Opacity => OnboardingStepIndex >= 3 ? 1.0 : 0.22;
+    public double OnboardingBar4Opacity => OnboardingStepIndex >= 4 ? 1.0 : 0.22;
+    public bool IsOnboardingCampusSetupStep => OnboardingStepIndex == 1;
+    public bool ShowOnboardingHighlights => !IsOnboardingCampusSetupStep;
 
     partial void OnOnboardingStepIndexChanged(int value)
     {
@@ -114,6 +117,7 @@ public sealed partial class MainViewModel
     private void NotifyOnboardingStepProperties()
     {
         OnPropertyChanged(nameof(OnboardingStepCounter));
+        OnPropertyChanged(nameof(OnboardingProgressPercent));
         OnPropertyChanged(nameof(OnboardingIconGlyph));
         OnPropertyChanged(nameof(OnboardingTitle));
         OnPropertyChanged(nameof(OnboardingSubtitle));
@@ -128,6 +132,13 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(OnboardingStep2Active));
         OnPropertyChanged(nameof(OnboardingStep3Active));
         OnPropertyChanged(nameof(OnboardingStep4Active));
+        OnPropertyChanged(nameof(OnboardingBar0Opacity));
+        OnPropertyChanged(nameof(OnboardingBar1Opacity));
+        OnPropertyChanged(nameof(OnboardingBar2Opacity));
+        OnPropertyChanged(nameof(OnboardingBar3Opacity));
+        OnPropertyChanged(nameof(OnboardingBar4Opacity));
+        OnPropertyChanged(nameof(IsOnboardingCampusSetupStep));
+        OnPropertyChanged(nameof(ShowOnboardingHighlights));
     }
 
     /// <summary>首次启动时自动弹出新手向导（自检与强制登录模式跳过）。</summary>
@@ -187,20 +198,11 @@ public sealed partial class MainViewModel
         CloseOnboarding();
         switch (step)
         {
-            case 1:
+            case 2:
                 OpenAccountSettings();
                 break;
-            case 2:
-                var timetableNav = NavItems.FirstOrDefault(n => n.Key == "timetable");
-                if (timetableNav is not null)
-                {
-                    SelectedNav = timetableNav;
-                    OnNavChanged();
-                }
-                else
-                {
-                    OpenTimetable();
-                }
+            case 3:
+                OpenJwImport();
                 break;
             case 4:
                 OpenSettings();

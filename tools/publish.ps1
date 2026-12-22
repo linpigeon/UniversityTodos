@@ -23,6 +23,10 @@ param(
     [string]$Version = '',
     [switch]$NoPdb,
     [switch]$Open,
+    # 跳过 ReadyToRun 预编译（本地快速验证单文件裁剪包，~25s；正式发版不要传以保留 R2R 冷启动加速）。
+    [switch]$NoR2R,
+    # 跳过重新编译项目引用（用于与 Android Release 并行打包时避免共享项目 obj 文件锁冲突；调用前需先预编 UniversityTodos）。
+    [switch]$NoBuildRefs,
     # 联网还原。
     # 为什么需要它：仓库根的 NuGet.Config 把包源 `<clear />` 成只有本地 packages/，
     # 常规 build 够用，但 **自包含发布需要 runtime pack**
@@ -56,6 +60,13 @@ if ($running) {
 }
 
 if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
+if ($Mode -eq 'trim') {
+    # 清理旧的 linked 与 R2R 中间目录，避免切换 -NoR2R / R2R 时 ILLink 被 Link.semaphore 跳过而把 209 个未裁剪程序集喂给 Crossgen2。
+    foreach ($sub in @('linked', 'R2R')) {
+        $staleDir = Join-Path $root "UniversityTodos.Desktop\obj\$Configuration\net10.0\$Runtime\$sub"
+        if (Test-Path $staleDir) { Remove-Item $staleDir -Recurse -Force }
+    }
+}
 
 $args = @(
     'publish', 'UniversityTodos.Desktop\UniversityTodos.Desktop.csproj',
@@ -66,7 +77,9 @@ $args = @(
 )
 
 # 联网还原：把 nuget.org 作为**额外源**（不动 NuGet.Config）。见 -OnlineRestore 的说明。
-if ($OnlineRestore) {
+if ($NoBuildRefs) {
+    $args += @('--no-restore')
+} elseif ($OnlineRestore) {
     Write-Host '== 联网还原（额外源 nuget.org）==' -ForegroundColor Cyan
     $args += @('--source', 'https://api.nuget.org/v3/index.json', '--source', (Join-Path $root 'packages'))
 }
@@ -114,6 +127,8 @@ switch ($Mode) {
             # 配套开关在 csproj 的 JsonSerializerIsReflectionEnabledByDefault）。
             # 注：NativeAOT 需要 ILCompiler 包与 MSVC 工具链，本离线环境做不了。
             '-p:PublishTrimmed=true',
+            # 压缩单文件内嵌程序集以显著减小磁盘体积。
+            '-p:EnableCompressionInSingleFile=true',
             # **裁剪会默认关掉内置 COM 互操作，必须显式打开**。
             # 系统通知（toast）全程走手写 vtable 互操作（RoGetActivationFactory +
             # Marshal.GetDelegateForFunctionPointer），依赖内置 COM 支持；
@@ -124,6 +139,10 @@ switch ($Mode) {
             # 参见 https://aka.ms/dotnet-illink/com
             '-p:BuiltInComInteropSupport=true'
         )
+        if (-not $NoR2R) {
+            # 预编译为 x64 原生镜像（ReadyToRun），明显加快 Windows 冷启动首帧速度。
+            $args += @('-p:PublishReadyToRun=true')
+        }
     }
 }
 

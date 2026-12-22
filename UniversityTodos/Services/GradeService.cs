@@ -19,14 +19,22 @@ public static class GradeService
     private const int PageSize = 100;
     private const int MaxPages = 100;
 
-    public static string BuildGradePageUrl(string loginUrl) =>
-        $"{new Uri(loginUrl).GetLeftPart(UriPartial.Authority)}{GradePagePath}?gnmkdm=N305005&layout=default";
+    public static string BuildGradePageUrl(string loginUrl)
+    {
+        var baseUri = new Uri(loginUrl);
+        var prefix = UniversalAcademicParser.ExtractZhengfangContextPrefix(loginUrl);
+        return $"{baseUri.GetLeftPart(UriPartial.Authority)}{prefix}{GradePagePath}?gnmkdm=N305005&layout=default";
+    }
 
-    public static string BuildPlanPageUrl(string loginUrl) =>
-        $"{new Uri(loginUrl).GetLeftPart(UriPartial.Authority)}{PlanPagePath}?gnmkdm=N153540&layout=default";
+    public static string BuildPlanPageUrl(string loginUrl)
+    {
+        var baseUri = new Uri(loginUrl);
+        var prefix = UniversalAcademicParser.ExtractZhengfangContextPrefix(loginUrl);
+        return $"{baseUri.GetLeftPart(UriPartial.Authority)}{prefix}{PlanPagePath}?gnmkdm=N153540&layout=default";
+    }
 
-    public static bool IsGradePage(Uri? uri) => uri?.AbsolutePath.Equals(GradePagePath, StringComparison.OrdinalIgnoreCase) == true;
-    public static bool IsPlanPage(Uri? uri) => uri?.AbsolutePath.Equals(PlanPagePath, StringComparison.OrdinalIgnoreCase) == true;
+    public static bool IsGradePage(Uri? uri) => uri?.AbsolutePath.EndsWith(GradePagePath, StringComparison.OrdinalIgnoreCase) == true;
+    public static bool IsPlanPage(Uri? uri) => uri?.AbsolutePath.EndsWith(PlanPagePath, StringComparison.OrdinalIgnoreCase) == true;
 
     public static async Task<GradeFetchResult> FetchAsync(
         NativeWebDialog dialog,
@@ -35,32 +43,101 @@ public static class GradeService
         int academicYear,
         int semester,
         IProgress<string>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        TimeSpan? timeout = null)
     {
+        var effectiveTimeout = timeout ?? TimeSpan.FromMinutes(2);
+
+        // 0. 优先匹配热更新资源包中的该校专属成绩提取脚本（免发版热适配）
+        var currentUrl = await JwCaptureService.TryEvalAsync(dialog, JwCaptureService.BuildUrlCaptureScript(), ct).ConfigureAwait(true) ?? string.Empty;
+        if (AcademicRulesService.FindAcademicScriptForUrl(string.IsNullOrWhiteSpace(currentUrl) ? loginUrl : currentUrl) is { GradeScript.Length: > 0 } hotRule)
+        {
+            progress?.Report($"正在运行「{hotRule.SchoolName}」热更新成绩适配脚本…");
+            var wrapped = "(function(){ try { var r = (function(){\n" + hotRule.GradeScript + "\n})(); return typeof r === 'string' ? r : JSON.stringify(r ?? []); } catch (e) { return ''; } })()";
+            var rawJson = await JwCaptureService.TryEvalAsync(dialog, wrapped, ct).ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(rawJson))
+            {
+                var parsedHot = UniversalAcademicParser.ParseGradesAuto(currentUrl, rawJson, academicYear, semester);
+                if (parsedHot.Items.Count > 0)
+                {
+                    var termFiltered = parsedHot.Items.Where(g => g.AcademicYear == academicYear && g.Semester == semester).ToList();
+                    var displayList = termFiltered.Count > 0 ? termFiltered : parsedHot.Items;
+                    JwCaptureService.Log($"grade: 热更新脚本 [{hotRule.Id}] 共 {parsedHot.Items.Count} 条");
+                    return new GradeFetchResult(true,
+                        $"已通过热更新适配（{hotRule.SchoolName}）获取 {parsedHot.Items.Count} 条成绩，累计 {parsedHot.Stats.EarnedCredits:0.##} 学分",
+                        displayList, parsedHot.Stats);
+                }
+            }
+        }
+
+        // 非正方教务（强智/树维/URP/金智/青果等）：直接抓取当前页面（含同源 iframe）按表头语义解析
+        var isZhengfang = UniversalAcademicParser.IsLikelyZhengfangUrl(currentUrl)
+                          || UniversalAcademicParser.IsLikelyZhengfangUrl(loginUrl);
+        if (!isZhengfang)
+        {
+            progress?.Report("正在识别当前页面成绩单表格…");
+            var (deepUrl, deepHtml) = await JwCaptureService.CaptureDeepPageAsync(dialog, pageGate, ct).ConfigureAwait(true);
+            var generic = UniversalAcademicParser.ParseGradesAuto(deepUrl, deepHtml, academicYear, semester);
+            if (generic.Items.Count > 0)
+            {
+                var termFiltered = generic.Items
+                    .Where(g => g.AcademicYear == academicYear && g.Semester == semester)
+                    .ToList();
+                var displayList = termFiltered.Count > 0 ? termFiltered : generic.Items;
+                JwCaptureService.Log($"grade: 通用解析 [{generic.SourceLabel}] 共 {generic.Items.Count} 条，当期 {displayList.Count} 条");
+                return new GradeFetchResult(true,
+                    $"已识别{generic.SourceLabel}，共 {generic.Items.Count} 条成绩，累计 {generic.Stats.EarnedCredits:0.##} 学分",
+                    displayList, generic.Stats);
+            }
+
+            return new GradeFetchResult(false,
+                "未在当前页识别到成绩单表格。请先在教务窗口登录并进入「成绩查询 / 全部成绩」页面后，再点悬浮球或下方按钮。",
+                [], new AcademicStats());
+        }
+
+        var prefix = UniversalAcademicParser.ExtractZhengfangContextPrefix(
+            string.IsNullOrWhiteSpace(currentUrl) ? loginUrl : currentUrl);
         try
         {
             progress?.Report("正在读取本学期成绩…");
             var grades = await FetchGradesAsync(
-                dialog, pageGate, loginUrl, academicYear, semester, ct).ConfigureAwait(true);
+                dialog, pageGate, loginUrl, prefix, academicYear, semester, effectiveTimeout, ct).ConfigureAwait(true);
             progress?.Report("正在统计全部学年学分与绩点…");
             var allGrades = await FetchGradesAsync(
-                dialog, pageGate, loginUrl, null, null, ct).ConfigureAwait(true);
-            progress?.Report("正在读取专业执行计划…");
-            var studentPlan = allGrades.FirstOrDefault(item => item.MajorId.Length > 0);
-            var plan = await FetchPlanAsync(dialog, pageGate, loginUrl, studentPlan, ct).ConfigureAwait(true);
+                dialog, pageGate, loginUrl, prefix, null, null, effectiveTimeout, ct).ConfigureAwait(true);
             var stats = ComputeStats(allGrades);
-            stats.MinimumGraduationCredits = plan.MinimumCredits;
-            stats.PlannedCourseCount = plan.CourseCount;
+
+            // 专业执行计划在不同正方高校间接口差异较大，降级为可选：失败不阻断成绩与绩点展示
+            try
+            {
+                progress?.Report("正在尝试读取专业执行计划…");
+                var studentPlan = allGrades.FirstOrDefault(item => item.MajorId.Length > 0);
+                var plan = await FetchPlanAsync(dialog, pageGate, loginUrl, prefix, studentPlan, TimeSpan.FromSeconds(15), ct).ConfigureAwait(true);
+                stats.MinimumGraduationCredits = plan.MinimumCredits;
+                stats.PlannedCourseCount = plan.CourseCount;
+            }
+            catch (Exception planEx) when (planEx is not OperationCanceledException)
+            {
+                JwCaptureService.Log($"plan: 跳过执行计划（{planEx.Message}）");
+            }
+
             return new GradeFetchResult(true,
                 $"已获取 {grades.Count} 条本学期成绩，累计 {stats.EarnedCredits:0.##} 学分",
                 grades, stats);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException)
         {
-            return new GradeFetchResult(false, "成绩或执行计划返回格式无法识别，请确认教务登录状态", [], new AcademicStats());
-        }
-        catch (InvalidOperationException ex)
-        {
+            // 正方接口因学校定制菜单码/路径失败时，降级尝试当前页 HTML 表格语义识别
+            var (deepUrl, deepHtml) = await JwCaptureService.CaptureDeepPageAsync(dialog, pageGate, ct).ConfigureAwait(true);
+            var fallback = UniversalAcademicParser.ParseGradesAuto(deepUrl, deepHtml, academicYear, semester);
+            if (fallback.Items.Count > 0)
+            {
+                var termFiltered = fallback.Items.Where(g => g.AcademicYear == academicYear && g.Semester == semester).ToList();
+                var displayList = termFiltered.Count > 0 ? termFiltered : fallback.Items;
+                return new GradeFetchResult(true,
+                    $"已通过{fallback.SourceLabel}获取 {fallback.Items.Count} 条成绩，累计 {fallback.Stats.EarnedCredits:0.##} 学分",
+                    displayList, fallback.Stats);
+            }
             return new GradeFetchResult(false, ex.Message, [], new AcademicStats());
         }
     }
@@ -69,11 +146,13 @@ public static class GradeService
         NativeWebDialog dialog,
         PageReadyGate pageGate,
         string loginUrl,
+        string prefix,
         int? academicYear,
         int? semester,
+        TimeSpan timeout,
         CancellationToken ct)
     {
-        if (!await NavigateToAsync(dialog, pageGate, BuildGradePageUrl(loginUrl), GradePagePath, ct)
+        if (!await NavigateToAsync(dialog, pageGate, BuildGradePageUrl(loginUrl), GradePagePath, timeout, ct)
             .ConfigureAwait(true))
             throw new InvalidOperationException("请先登录教务系统并进入学生成绩查询页");
 
@@ -91,7 +170,7 @@ public static class GradeService
                 ["pkey"] = string.Empty,
             };
             var json = await FetchTextAsync(
-                dialog, pageGate, GradeQueryPath, parameters, page, ct).ConfigureAwait(true);
+                dialog, pageGate, prefix + GradeQueryPath, parameters, page, ct).ConfigureAwait(true);
             var parsed = ParseGradePage(json, academicYear ?? 0, semester ?? 0);
             allItems.AddRange(parsed.Items);
             totalPages = parsed.TotalPages;
@@ -100,12 +179,12 @@ public static class GradeService
     }
 
     private static async Task<(double MinimumCredits, int CourseCount)> FetchPlanAsync(
-        NativeWebDialog dialog, PageReadyGate pageGate, string loginUrl, GradeInfo? studentPlan,
-        CancellationToken ct)
+        NativeWebDialog dialog, PageReadyGate pageGate, string loginUrl, string prefix, GradeInfo? studentPlan,
+        TimeSpan timeout, CancellationToken ct)
     {
-        if (!await NavigateToAsync(dialog, pageGate, BuildPlanPageUrl(loginUrl), PlanPagePath, ct)
+        if (!await NavigateToAsync(dialog, pageGate, BuildPlanPageUrl(loginUrl), PlanPagePath, timeout, ct)
             .ConfigureAwait(true))
-            throw new InvalidOperationException("请先登录教务系统并进入教学执行计划页");
+            throw new InvalidOperationException("未进入教学执行计划页");
         const string readFiltersScript = """
             (()=>{
               function read(name){
@@ -130,7 +209,7 @@ public static class GradeService
             if (parameters["njdm_id"].Length == 0) parameters["njdm_id"] = studentPlan.AdmissionYear;
             if (parameters["zyh_id"].Length == 0) parameters["zyh_id"] = studentPlan.MajorId;
         }
-        var json = await FetchTextAsync(dialog, pageGate, PlanQueryPath, parameters, 1, ct).ConfigureAwait(true);
+        var json = await FetchTextAsync(dialog, pageGate, prefix + PlanQueryPath, parameters, 1, ct).ConfigureAwait(true);
         return ParsePlanPage(json, parameters);
     }
 
@@ -169,9 +248,10 @@ public static class GradeService
         PageReadyGate pageGate,
         string url,
         string expectedPath,
+        TimeSpan timeout,
         CancellationToken ct)
     {
-        var deadline = DateTimeOffset.Now + TimeSpan.FromMinutes(2);
+        var deadline = DateTimeOffset.Now + timeout;
         var navigating = false;
         while (DateTimeOffset.Now < deadline)
         {
@@ -179,7 +259,7 @@ public static class GradeService
             if (pageGate.HasCompletedNavigation)
             {
                 var path = await JwCaptureService.TryEvalAsync(dialog, "location.pathname", ct).ConfigureAwait(true);
-                if (string.Equals(path, expectedPath, StringComparison.OrdinalIgnoreCase)) return true;
+                if (path is not null && path.EndsWith(expectedPath, StringComparison.OrdinalIgnoreCase)) return true;
                 if (!navigating)
                 {
                     dialog.Navigate(new Uri(url));

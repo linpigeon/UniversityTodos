@@ -44,18 +44,19 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         try
         {
             var cm = global::Android.Webkit.CookieManager.Instance;
-            var raw = cm?.GetCookie("https://changjiang.yuketang.cn");
+            var baseOrigin = YktUrls.CurrentBase;
+            var raw = cm?.GetCookie(baseOrigin);
             if (cm is null || string.IsNullOrEmpty(raw)) return;
 
-            // CookieManager.SetCookie 一次只接受**一条** Set-Cookie：
-            // 把整条 Cookie 头（"a=1; b=2"）直接传进去时，只有第一条生效，
-            // 其余会被当成未知属性忽略。雨课堂的 csrftoken 常排在 sessionid 前面，
-            // 整串传过去往往只铺了 csrftoken，答题页仍然要求登录。
+            var targetExamOrigin = baseOrigin.Equals(YktUrls.ChangjiangBase, StringComparison.OrdinalIgnoreCase)
+                ? "https://changjiang-exam.yuketang.cn"
+                : baseOrigin;
+
             foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
             {
                 var pair = part.Trim();
                 if (pair.Length == 0 || !pair.Contains('=')) continue;
-                cm.SetCookie("https://changjiang-exam.yuketang.cn", pair);
+                cm.SetCookie(targetExamOrigin, pair);
             }
             cm.Flush();
         }
@@ -65,6 +66,14 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         }
     }
 
+    private static string[] GetYktCookieOrigins(YktSession session)
+    {
+        var primary = YktUrls.NormalizeBaseUrl(session.BaseUrl);
+        return primary.Equals(YktUrls.ChangjiangBase, StringComparison.OrdinalIgnoreCase)
+            ? [primary, "https://changjiang-exam.yuketang.cn"]
+            : [primary];
+    }
+
     public void SyncYktWebViewSession(YktSession session)
     {
         try
@@ -72,13 +81,15 @@ internal sealed class AndroidPlatformServices : IPlatformServices
             var cm = global::Android.Webkit.CookieManager.Instance;
             if (cm is null || string.IsNullOrWhiteSpace(session.SessionId)) return;
 
-            foreach (var host in new[] { "https://changjiang.yuketang.cn", "https://changjiang-exam.yuketang.cn" })
+            foreach (var host in GetYktCookieOrigins(session))
             {
                 cm.SetCookie(host, $"sessionid={session.SessionId}; path=/; Secure; HttpOnly");
                 if (!string.IsNullOrWhiteSpace(session.CsrfToken))
                     cm.SetCookie(host, $"csrftoken={session.CsrfToken}; path=/; Secure");
                 if (!string.IsNullOrWhiteSpace(session.LoginType))
                     cm.SetCookie(host, $"login_type={session.LoginType}; path=/; Secure");
+                if (session.UniversityId > 0)
+                    cm.SetCookie(host, $"university_id={session.UniversityId}; path=/; Secure");
                 cm.SetCookie(host, "django_language=zh-cn; path=/; Secure");
             }
             cm.Flush();
@@ -96,14 +107,15 @@ internal sealed class AndroidPlatformServices : IPlatformServices
             var cm = global::Android.Webkit.CookieManager.Instance;
             if (cm is null || string.IsNullOrWhiteSpace(session.SessionId)) return;
 
-            var origins = new[] { "https://changjiang.yuketang.cn", "https://changjiang-exam.yuketang.cn" };
-            foreach (var origin in origins)
+            foreach (var origin in GetYktCookieOrigins(session))
             {
                 cm.SetCookie(origin, $"sessionid={session.SessionId}; Path=/; Secure; HttpOnly");
                 if (!string.IsNullOrWhiteSpace(session.CsrfToken))
                     cm.SetCookie(origin, $"csrftoken={session.CsrfToken}; Path=/; Secure");
                 if (!string.IsNullOrWhiteSpace(session.LoginType))
                     cm.SetCookie(origin, $"login_type={session.LoginType}; Path=/; Secure");
+                if (session.UniversityId > 0)
+                    cm.SetCookie(origin, $"university_id={session.UniversityId}; Path=/; Secure");
                 cm.SetCookie(origin, "django_language=zh-cn; Path=/; Secure");
             }
             cm.Flush();

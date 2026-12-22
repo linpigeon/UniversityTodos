@@ -10,28 +10,37 @@
 
   <Border Background="#6A000000">
     <Border Classes="onboarding-card"
-            MaxWidth="500"
-            Margin="20"
+            MaxWidth="520"
+            Margin="16"
             HorizontalAlignment="Center"
             VerticalAlignment="Center">
-      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="14">
+      <Grid RowDefinitions="Auto,Auto,*,Auto,Auto" RowSpacing="12">
 
-        <!-- 顶行：步骤计数胶囊 + 跳过 -->
-        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto">
-          <Border Grid.Column="0" CornerRadius="999" Padding="10,4"
-                  Background="{DynamicResource TodoAccentSoft}"
-                  VerticalAlignment="Center">
-            <TextBlock Text="{Binding OnboardingStepCounter}"
-                       FontSize="11.5" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoAccent}" />
-          </Border>
-          <Button Grid.Column="2" Classes="tool" Padding="10,4"
-                  Command="{Binding CloseOnboardingCommand}"
-                  ToolTip.Tip="跳过引导（可在顶部栏或设置 → 关于中随时重看）">
-            <TextBlock Text="跳过" FontSize="12.5"
-                       Foreground="{DynamicResource TodoTextSecondary}" />
-          </Button>
-        </Grid>
+        <!-- 顶行：步骤计数 + 进度条 + 跳过 -->
+        <StackPanel Grid.Row="0" Spacing="8">
+          <Grid ColumnDefinitions="Auto,*,Auto">
+            <Border Grid.Column="0" CornerRadius="999" Padding="10,4"
+                    Background="{DynamicResource TodoAccentSoft}"
+                    VerticalAlignment="Center">
+              <TextBlock Text="{Binding OnboardingStepCounter}"
+                         FontSize="11.5" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TodoAccent}" />
+            </Border>
+            <Button Grid.Column="2" Classes="tool" Padding="10,4"
+                    Command="{Binding CloseOnboardingCommand}"
+                    ToolTip.Tip="跳过引导（可在顶栏或设置 → 关于重看）">
+              <TextBlock Text="跳过" FontSize="12.5"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
+            </Button>
+          </Grid>
+          <UniformGrid Columns="5" Height="4">
+            <Border CornerRadius="2" Margin="0,0,4,0" Background="{DynamicResource TodoAccent}" Opacity="{Binding OnboardingBar0Opacity}" />
+            <Border CornerRadius="2" Margin="2,0,2,0" Background="{DynamicResource TodoAccent}" Opacity="{Binding OnboardingBar1Opacity}" />
+            <Border CornerRadius="2" Margin="2,0,2,0" Background="{DynamicResource TodoAccent}" Opacity="{Binding OnboardingBar2Opacity}" />
+            <Border CornerRadius="2" Margin="2,0,2,0" Background="{DynamicResource TodoAccent}" Opacity="{Binding OnboardingBar3Opacity}" />
+            <Border CornerRadius="2" Margin="4,0,0,0" Background="{DynamicResource TodoAccent}" Opacity="{Binding OnboardingBar4Opacity}" />
+          </UniformGrid>
+        </StackPanel>
 
         <!-- 主标题与图标 -->
         <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="14">
@@ -55,41 +64,120 @@
           </StackPanel>
         </Grid>
 
-        <!-- 核心亮点卡片列表 -->
-        <ScrollViewer Grid.Row="2" MaxHeight="310"
+        <!-- 核心亮点卡片列表 / 第 2 步交互式校园环境快速配置 -->
+        <ScrollViewer Grid.Row="2" MaxHeight="320"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
-          <ItemsControl ItemsSource="{Binding OnboardingHighlights}">
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:OnboardingHighlight">
-                <Border CornerRadius="9" Padding="12,10" Margin="0,0,0,8"
-                        Background="{DynamicResource TodoCardBackground}"
-                        BorderBrush="{DynamicResource TodoCardBorder}"
-                        BorderThickness="1">
-                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
-                    <Border Grid.Column="0" Classes="onboarding-tip-icon"
-                            Width="30" Height="30" CornerRadius="8"
-                            Background="{DynamicResource TodoAccentSoft}"
-                            VerticalAlignment="Top" Margin="0,1,0,0">
-                      <TextBlock Classes="icon" Text="{Binding Glyph}"
-                                 FontSize="13"
-                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
-                    </Border>
-                    <StackPanel Grid.Column="1" Spacing="2">
-                      <TextBlock Text="{Binding Title}"
-                                 FontSize="13" FontWeight="SemiBold"
-                                 TextWrapping="Wrap"
-                                 Foreground="{DynamicResource TodoTextPrimary}" />
-                      <TextBlock Text="{Binding Description}"
-                                 FontSize="11.5" LineHeight="17"
-                                 TextWrapping="Wrap"
-                                 Foreground="{DynamicResource TodoTextSecondary}" />
-                    </StackPanel>
+          <StackPanel Spacing="10">
+            <ItemsControl ItemsSource="{Binding OnboardingHighlights}"
+                          IsVisible="{Binding ShowOnboardingHighlights}">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:OnboardingHighlight">
+                  <Border CornerRadius="9" Padding="12,10" Margin="0,0,0,8"
+                          Background="{DynamicResource TodoCardBackground}"
+                          BorderBrush="{DynamicResource TodoCardBorder}"
+                          BorderThickness="1">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="11">
+                      <Border Grid.Column="0" Classes="onboarding-tip-icon"
+                              Width="30" Height="30" CornerRadius="8"
+                              Background="{DynamicResource TodoAccentSoft}"
+                              VerticalAlignment="Top" Margin="0,1,0,0">
+                        <TextBlock Classes="icon" Text="{Binding Glyph}"
+                                   FontSize="13"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" />
+                      </Border>
+                      <StackPanel Grid.Column="1" Spacing="2">
+                        <TextBlock Text="{Binding Title}"
+                                   FontSize="13" FontWeight="SemiBold"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TodoTextPrimary}" />
+                        <TextBlock Text="{Binding Description}"
+                                   FontSize="11.5" LineHeight="17"
+                                   TextWrapping="Wrap"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                      </StackPanel>
+                    </Grid>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 第 2 步：交互式校园环境快速配置 -->
+            <StackPanel Spacing="10" IsVisible="{Binding IsOnboardingCampusSetupStep}">
+              <Border CornerRadius="9" Padding="12,10"
+                      Background="{DynamicResource TodoCardBackground}"
+                      BorderBrush="{DynamicResource TodoCardBorder}"
+                      BorderThickness="1">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="1. 选择学校模式" FontSize="12.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsCampusGeneral}"
+                            Content="其他高校（通用）" Padding="11,5" FontSize="12"
+                            Command="{Binding SelectCampusGeneralCommand}" />
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsCampusZcst}"
+                            Content="珠海科技学院预设" Padding="11,5" FontSize="12"
+                            Command="{Binding SelectCampusZcstCommand}" />
+                  </WrapPanel>
+                </StackPanel>
+              </Border>
+
+              <Border CornerRadius="9" Padding="12,10"
+                      Background="{DynamicResource TodoCardBackground}"
+                      BorderBrush="{DynamicResource TodoCardBorder}"
+                      BorderThickness="1">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="2. 选择你的雨课堂站点" FontSize="12.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktChangjiang}"
+                            Content="长江" Padding="10,4" FontSize="12"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="changjiang" />
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktHetang}"
+                            Content="荷塘" Padding="10,4" FontSize="12"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="pro" />
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktHuanghe}"
+                            Content="黄河" Padding="10,4" FontSize="12"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="huanghe" />
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktStandard}"
+                            Content="标准版" Padding="10,4" FontSize="12"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="www" />
+                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktCustomEdition}"
+                            Content="自定义校域" Padding="10,4" FontSize="12"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="custom" />
+                  </WrapPanel>
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6" IsVisible="{Binding IsYktCustomEdition}">
+                    <TextBox Grid.Column="0" Text="{Binding YktCustomBaseUrlInput, Mode=TwoWay}"
+                             PlaceholderText="https://xxx.yuketang.cn" />
+                    <Button Grid.Column="1" Classes="primary" Content="保存" Padding="10,4" FontSize="12"
+                            Command="{Binding SaveYktCustomBaseUrlCommand}" />
                   </Grid>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+                  <TextBlock Text="{Binding YktConfigStatus}" FontSize="11" TextWrapping="Wrap"
+                             IsVisible="{Binding HasYktConfigStatus}"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+              </Border>
+
+              <Border CornerRadius="9" Padding="12,10"
+                      Background="{DynamicResource TodoCardBackground}"
+                      BorderBrush="{DynamicResource TodoCardBorder}"
+                      BorderThickness="1">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="3. 按需开启功能模块" FontSize="12.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="12" LineSpacing="4">
+                    <CheckBox Content="学习通" IsChecked="{Binding EnableChaoxing, Mode=TwoWay}" FontSize="12" />
+                    <CheckBox Content="批改网" IsChecked="{Binding EnablePigai, Mode=TwoWay}" FontSize="12" />
+                    <CheckBox Content="教务课表与考试成绩" IsChecked="{Binding EnableJwAcademic, Mode=TwoWay}" FontSize="12" />
+                    <CheckBox Content="宿舍电费" IsChecked="{Binding EnableUtilityModule, Mode=TwoWay}" FontSize="12" />
+                  </WrapPanel>
+                  <TextBlock Text="以上配置即时保存生效，后续随时可在「设置 → 通用」微调。"
+                             FontSize="11" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </StackPanel>
         </ScrollViewer>
 
         <!-- 可选：当前步骤一键直达操作 -->

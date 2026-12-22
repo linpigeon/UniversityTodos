@@ -155,6 +155,48 @@ function openDatabase(dbPath) {
 
     CREATE INDEX IF NOT EXISTS idx_notification_inbox_user_seq
       ON notification_inbox (user_id, seq);
+
+    CREATE TABLE IF NOT EXISTS adapt_feedback (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_no TEXT NOT NULL UNIQUE,
+      school_name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'schedule',
+      page_url TEXT NOT NULL DEFAULT '',
+      parser_note TEXT NOT NULL DEFAULT '',
+      user_note TEXT NOT NULL DEFAULT '',
+      contact TEXT NOT NULL DEFAULT '',
+      app_version TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL DEFAULT '',
+      html_gzip BLOB NOT NULL,
+      html_size_bytes INTEGER NOT NULL DEFAULT 0,
+      frame_count INTEGER NOT NULL DEFAULT 1,
+      redaction_summary TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'pending',
+      admin_note TEXT NOT NULL DEFAULT '',
+      client_ip TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_adapt_feedback_status_created
+      ON adapt_feedback (status, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS academic_rules_packs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      rules_version TEXT NOT NULL UNIQUE,
+      schema_version INTEGER NOT NULL DEFAULT 1,
+      changelog TEXT NOT NULL DEFAULT '',
+      pack_json TEXT NOT NULL,
+      sha256 TEXT NOT NULL,
+      extra_schools_count INTEGER NOT NULL DEFAULT 0,
+      alias_rules_count INTEGER NOT NULL DEFAULT 0,
+      scripts_count INTEGER NOT NULL DEFAULT 0,
+      published_by TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_academic_rules_packs_created
+      ON academic_rules_packs (created_at DESC, id DESC);
   `);
 
   // 无损升级既有表结构

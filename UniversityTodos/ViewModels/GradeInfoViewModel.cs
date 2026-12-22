@@ -35,7 +35,7 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
     public GradeInfoViewModel(GradeCacheStore? store = null)
     {
         _store = store ?? new GradeCacheStore();
-        var term = AppSettings.Current.Term;
+        var term = AppSettings.ResolveDisplayTerm(AppSettings.Current.Term);
         _academicYear = term / 100;
         _semesterIndex = Math.Clamp(term % 100 - 1, 0, 2);
     }

@@ -281,26 +281,7 @@ public static class PigaiLoginService
     /// <remarks>internal 供离线自检（<c>--jsoncheck</c>）验证判定规则，不是另写一份逻辑。</remarks>
     internal static PigaiSessionFile? BuildSessionFromVerifiedLogin(
         string? cookieHeader, NativeWebView? webView = null)
-    {
-        if (string.IsNullOrWhiteSpace(cookieHeader))
-        {
-            Log("session: pigai 域内没有任何 cookie");
-            return null;
-        }
-
-        Log($"session: 采用探测确认过的登录态，cookie 项={DescribeCookies(cookieHeader)}" +
-            (webView is null ? string.Empty : $"，页面={webView.Source}"));
-
-        return new PigaiSessionFile
-        {
-            CookieHeader = cookieHeader,
-            // 仅用于界面显示；_JKU 在就用它，否则退回页面 URL / 占位。
-            Account = ExtractAccount(cookieHeader)
-                      ?? webView?.Source?.Host
-                      ?? "批改网",
-            SavedAt = DateTimeOffset.Now,
-        };
-    }
+        => PigaiSessionHelper.BuildSessionFromVerifiedLogin(cookieHeader, webView?.Source);
 
     /// <summary>从 cookie 里取 _JKU 作为账号显示名（可能没有，不算错误）。</summary>
     private static string? ExtractAccount(string cookieHeader)
@@ -364,23 +345,13 @@ public static class PigaiLoginService
     /// 只记录 Cookie 的**名字**与总长度，不记录值。
     /// </para>
     /// </summary>
-    public static bool DebugLoggingEnabled { get; set; } =
-        Environment.GetEnvironmentVariable("UNIVERSITYTODOS_PIGAI_DEBUG") == "1";
-
-    internal static void Log(string message)
+    public static bool DebugLoggingEnabled
     {
-        if (!DebugLoggingEnabled) return;
-        try
-        {
-            System.IO.File.AppendAllText(
-                System.IO.Path.Combine(AppPaths.DataDirectory, "pigai-login.log"),
-                $"{DateTimeOffset.Now:HH:mm:ss.fff} {message}{Environment.NewLine}");
-        }
-        catch (Exception)
-        {
-            // 日志失败不能影响登录。
-        }
+        get => PigaiSessionHelper.DebugLoggingEnabled;
+        set => PigaiSessionHelper.DebugLoggingEnabled = value;
     }
+
+    internal static void Log(string message) => PigaiSessionHelper.Log(message);
 
     /// <summary>
     /// 从 WebView 读出 pigai.org 域的整条 Cookie。

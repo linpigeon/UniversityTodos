@@ -204,29 +204,34 @@
                       BorderBrush="{DynamicResource TodoBorder}"
                       BorderThickness="1,0,0,0"
                       ClipToBounds="True">
-                <views:TodoDetailView />
+                <ContentControl x:Name="DetailContentHost" />
               </Border>
             </Grid>
 
-            <!-- 设置页 -->
-            <views:SettingsView IsVisible="{Binding SettingsOpen}"
-                                Classes.pagefadein="{Binding SettingsOpen}" />
+            <!-- 非首屏子页面统一采用首次进入懒加载，启动时不提前解析 1700+ 行设置页/课表/水电与 4 个 WebView 登录页 -->
+            <ContentControl x:Name="SettingsContentHost"
+                            IsVisible="{Binding SettingsOpen}"
+                            Classes.pagefadein="{Binding SettingsOpen}" />
 
-            <!-- 课表页 -->
-            <views:TimetableView IsVisible="{Binding TimetableOpen}"
-                                 Classes.pagefadein="{Binding TimetableOpen}" />
+            <ContentControl x:Name="TimetableContentHost"
+                            IsVisible="{Binding TimetableOpen}"
+                            Classes.pagefadein="{Binding TimetableOpen}" />
 
-            <!-- 水电费页 -->
-            <views:ElectricityView IsVisible="{Binding ElectricityOpen}"
-                                   Classes.pagefadein="{Binding ElectricityOpen}" />
+            <ContentControl x:Name="ElectricityContentHost"
+                            IsVisible="{Binding ElectricityOpen}"
+                            Classes.pagefadein="{Binding ElectricityOpen}" />
 
-            <!-- 考试与成绩页 -->
-            <views:ExamInfoView IsVisible="{Binding ExamInfoOpen}"
-                                Classes.pagefadein="{Binding ExamInfoOpen}" />
+            <ContentControl x:Name="ExamInfoContentHost"
+                            IsVisible="{Binding ExamInfoOpen}"
+                            Classes.pagefadein="{Binding ExamInfoOpen}" />
 
-            <!-- 教务导入页 -->
-            <views:JwImportView IsVisible="{Binding JwImportOpen}"
-                                Classes.pagefadein="{Binding JwImportOpen}" />
+            <ContentControl x:Name="YktPptContentHost"
+                            IsVisible="{Binding YktPptOpen}"
+                            Classes.pagefadein="{Binding YktPptOpen}" />
+
+            <ContentControl x:Name="JwImportContentHost"
+                            IsVisible="{Binding JwImportOpen}"
+                            Classes.pagefadein="{Binding JwImportOpen}" />
 
             <!-- 登录覆盖层 -->
             <Border Background="Transparent"
@@ -249,12 +254,7 @@
                                  Foreground="{DynamicResource TodoTextSecondary}" />
                     </StackPanel>
                   </Button>
-                  <Panel Grid.Row="1">
-                    <views:LoginView IsVisible="{Binding YktLoginOpen}" />
-                    <views:ChaoxingLoginView IsVisible="{Binding ChaoxingLoginOpen}" />
-                    <views:PigaiLoginView IsVisible="{Binding PigaiLoginOpen}" />
-                    <views:WaterLoginView IsVisible="{Binding WaterLoginOpen}" />
-                  </Panel>
+                  <ContentControl x:Name="LoginContentHost" Grid.Row="1" />
                 </Grid>
               </Grid>
             </Border>

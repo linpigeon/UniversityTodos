@@ -63,6 +63,13 @@ public partial class SidebarView : UserControl
         vm.DrawerOpen = false;
     }
 
+    private void OnOpenYktPptMenuClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        vm.OpenYktPpt();
+        vm.DrawerOpen = false;
+    }
+
     private void OnOpenChaoxingHomeTapped(object? sender, TappedEventArgs e) => OpenQuickLink(vm => vm.OpenChaoxingHome());
     private void OnOpenChaoxingHomeMenuClick(object? sender, RoutedEventArgs e) => OpenQuickLink(vm => vm.OpenChaoxingHome());
 

@@ -507,12 +507,15 @@ internal static class AndroidLayoutCheck
         vm.SettingsOpen = false;
         vm.TimetableOpen = false;
         vm.ExamInfoOpen = false;
+        vm.YktPptOpen = false;
         vm.ExamSectionIndex = 0;
         vm.ElectricityOpen = false;
         vm.DrawerOpen = false;
         vm.LoginPageOpen = null;
         vm.ExamWebUrl = null;
         vm.JwImportOpen = false;
+        vm.AdaptFeedback.Close();
+        vm.OnboardingOpen = false;
         vm.SelectedNav = vm.NavItems[0];
         vm.SelectedItem = null;
         vm.List.ClearCourseSelection();
@@ -667,6 +670,10 @@ internal static class AndroidLayoutCheck
                 vm => vm.OpenExamInfo()),
             new("grade-info", "学分与成绩（统计卡片 + 学期成绩列表）",
                 vm => { vm.ExamSectionIndex = 1; vm.OpenExamInfo(); }),
+            new("ykt-ppt", "雨课堂历史课件（窄屏纵向自适应布局）",
+                vm => vm.OpenYktPpt()),
+            new("onboarding-setup", "新手向导 · 第 2 步交互式校园配置",
+                vm => { vm.OpenOnboarding(); vm.OnboardingGoToStep(1); }),
             new("electricity", "宿舍电费（低电量提醒 + 宿舍列表）",
                 vm => vm.OpenElectricity()),
             new("water", "宿舍水费（最近账期 + 冷热水合计，滚动到页底）",
@@ -942,7 +949,8 @@ internal static class AndroidLayoutCheck
         vm.List.Replace(items);
 
         vm.UserName = "张三";
-        vm.UserSubtitle = "珠海科技学院 · 20231234567";
+        vm.UserSubtitle = "示例大学 · 20231234567";
+        vm.SetAuditCampusFlags(enableUtility: true, enableZcstCampus: true);
         vm.SelectedNav = vm.NavItems.FirstOrDefault(n => n.Key == "homework") ?? vm.NavItems[0];
     }
 
@@ -1011,7 +1019,7 @@ internal static class AndroidLayoutCheck
         WeekParity = parity,
         Location = location,
         Teacher = teacher,
-        Term = Services.AppSettings.Current.Term,
+        Term = Services.AppSettings.ResolveDisplayTerm(Services.AppSettings.Current.Term),
     };
 
     // ---------------- 报告 ----------------

@@ -58,23 +58,24 @@ public static class InAppWebSessionBridge
         host.Equals(suffix, StringComparison.OrdinalIgnoreCase)
         || host.EndsWith("." + suffix, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>把雨课堂当前会话构造成要写入 WebView 的 Cookie 集合。</summary>
+    /// <summary>把雨课堂当前会话构造成要写入 WebView 的 Cookie 集合（按会话目标域名注入，支持长江/荷塘/黄河及自定义校域）。</summary>
     internal static IReadOnlyList<Cookie> BuildYktCookies(YktSession session, DateTime? utcNow = null)
     {
         var now = utcNow ?? DateTime.UtcNow;
         var expires = session.ExpiresAt is { } exp && exp.UtcDateTime > now
             ? exp.UtcDateTime
             : now.Add(DefaultCookieLifetime);
+        var yktHost = YktUrls.GetHost(session.BaseUrl);
 
         var list = new List<Cookie>
         {
-            new("sessionid", session.SessionId, "/", "changjiang.yuketang.cn")
+            new("sessionid", session.SessionId, "/", yktHost)
             {
                 Secure = true,
                 HttpOnly = true,
                 Expires = expires,
             },
-            new("django_language", "zh-cn", "/", "changjiang.yuketang.cn")
+            new("django_language", "zh-cn", "/", yktHost)
             {
                 Secure = true,
                 Expires = expires,
@@ -82,7 +83,7 @@ public static class InAppWebSessionBridge
         };
         if (!string.IsNullOrWhiteSpace(session.CsrfToken))
         {
-            list.Add(new Cookie("csrftoken", session.CsrfToken, "/", "changjiang.yuketang.cn")
+            list.Add(new Cookie("csrftoken", session.CsrfToken, "/", yktHost)
             {
                 Secure = true,
                 Expires = expires,
@@ -90,7 +91,15 @@ public static class InAppWebSessionBridge
         }
         if (!string.IsNullOrWhiteSpace(session.LoginType))
         {
-            list.Add(new Cookie("login_type", session.LoginType, "/", "changjiang.yuketang.cn")
+            list.Add(new Cookie("login_type", session.LoginType, "/", yktHost)
+            {
+                Secure = true,
+                Expires = expires,
+            });
+        }
+        if (session.UniversityId > 0)
+        {
+            list.Add(new Cookie("university_id", session.UniversityId.ToString(System.Globalization.CultureInfo.InvariantCulture), "/", yktHost)
             {
                 Secure = true,
                 Expires = expires,

@@ -98,13 +98,19 @@ public sealed class PortalKeepAliveService : IDisposable
     /// <summary>启动或重置 10 分钟保活循环。</summary>
     public void Start(bool probeImmediately = false)
     {
+        CancellationTokenSource? previous;
         CancellationTokenSource cts;
         lock (_gate)
         {
             if (_disposed) return;
-            _loopCts?.Cancel();
-            _loopCts?.Dispose();
+            previous = _loopCts;
             cts = _loopCts = new CancellationTokenSource();
+        }
+
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } catch (ObjectDisposedException) { }
+            try { previous.Dispose(); } catch (ObjectDisposedException) { }
         }
 
         _ = RunLoopAsync(probeImmediately, cts);
@@ -113,13 +119,16 @@ public sealed class PortalKeepAliveService : IDisposable
     /// <summary>停止保活循环。</summary>
     public void Stop()
     {
+        CancellationTokenSource? previous;
         lock (_gate)
         {
-            if (_loopCts is null) return;
-            try { _loopCts.Cancel(); } catch (ObjectDisposedException) { }
-            try { _loopCts.Dispose(); } catch (ObjectDisposedException) { }
+            previous = _loopCts;
             _loopCts = null;
         }
+
+        if (previous is null) return;
+        try { previous.Cancel(); } catch (ObjectDisposedException) { }
+        try { previous.Dispose(); } catch (ObjectDisposedException) { }
     }
 
     private async Task RunLoopAsync(bool probeImmediately, CancellationTokenSource cts)
@@ -147,7 +156,7 @@ public sealed class PortalKeepAliveService : IDisposable
         }
         catch (Exception ex)
         {
-            JwCaptureService.Log($"portal-keepalive: 循环异常 {ex.GetType().Name}: {ex.Message}");
+            JwLog.Log($"portal-keepalive: 循环异常 {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -201,7 +210,7 @@ public sealed class PortalKeepAliveService : IDisposable
         }
         catch (Exception ex)
         {
-            JwCaptureService.Log($"portal-keepalive: 读取统一认证会话失败 {ex.GetType().Name}: {ex.Message}");
+            JwLog.Log($"portal-keepalive: 读取统一认证会话失败 {ex.GetType().Name}: {ex.Message}");
             return new PortalKeepAliveProbeResult(PortalKeepAliveOutcome.NoSession, "信息门户：未保存登录状态");
         }
 
@@ -258,7 +267,7 @@ public sealed class PortalKeepAliveService : IDisposable
                     var nextUri = loc.IsAbsoluteUri ? loc : new Uri(currentUri, loc);
                     if (!IsTrustedCampusRedirectHost(nextUri.Host))
                     {
-                        JwCaptureService.Log($"portal-keepalive: 拦截非校内域重定向 {nextUri.Host}");
+                        JwLog.Log($"portal-keepalive: 拦截非校内域重定向 {nextUri.Host}");
                         return new PortalKeepAliveProbeResult(
                             PortalKeepAliveOutcome.Expired,
                             "信息门户：统一身份认证已过期，请重新登录");
@@ -269,7 +278,7 @@ public sealed class PortalKeepAliveService : IDisposable
                         // 如果没有 sos.zcst.edu.cn 凭据，说明无法无感换票，直接判定过期，不发多余请求。
                         if (!HasCookieForHost(workingCookies, "sos.zcst.edu.cn"))
                         {
-                            JwCaptureService.Log("portal-keepalive: 门户 302 到统一认证，但本地无 sos.zcst.edu.cn Cookie");
+                            JwLog.Log("portal-keepalive: 门户 302 到统一认证，但本地无 sos.zcst.edu.cn Cookie");
                             return new PortalKeepAliveProbeResult(
                                 PortalKeepAliveOutcome.Expired,
                                 "信息门户：登录状态已过期，请重新登录");
@@ -286,7 +295,7 @@ public sealed class PortalKeepAliveService : IDisposable
                     // 停在 sos.zcst.edu.cn/login 返回 200 = 需要人工重新登录（含可能的滑块/扫码）。
                     if (currentUri.Host.Equals("sos.zcst.edu.cn", StringComparison.OrdinalIgnoreCase))
                     {
-                        JwCaptureService.Log("portal-keepalive: 统一身份认证返回登录页（HTTP 200），会话已过期");
+                        JwLog.Log("portal-keepalive: 统一身份认证返回登录页（HTTP 200），会话已过期");
                         return new PortalKeepAliveProbeResult(
                             PortalKeepAliveOutcome.Expired,
                             "信息门户：统一身份认证已过期，请重新登录");
@@ -295,7 +304,7 @@ public sealed class PortalKeepAliveService : IDisposable
                     var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                     if (LooksLikeSsoLoginPage(body))
                     {
-                        JwCaptureService.Log("portal-keepalive: 返回内容命中统一认证登录页特征，判定已过期");
+                        JwLog.Log("portal-keepalive: 返回内容命中统一认证登录页特征，判定已过期");
                         return new PortalKeepAliveProbeResult(
                             PortalKeepAliveOutcome.Expired,
                             "信息门户：统一身份认证已过期，请重新登录");
@@ -311,7 +320,7 @@ public sealed class PortalKeepAliveService : IDisposable
                         }
                         catch (Exception ex)
                         {
-                            JwCaptureService.Log($"portal-keepalive: 回写 Cookie 失败 {ex.Message}");
+                            JwLog.Log($"portal-keepalive: 回写 Cookie 失败 {ex.Message}");
                         }
                     }
 
@@ -319,7 +328,7 @@ public sealed class PortalKeepAliveService : IDisposable
                     var msg = visitedSso
                         ? $"信息门户：已通过统一认证无感续期（{nowText}）"
                         : $"信息门户：会话保活中（上次续期 {nowText}）";
-                    JwCaptureService.Log($"portal-keepalive: 成功 visitedSso={visitedSso} cookiesUpdated={cookiesChanged}");
+                    JwLog.Log($"portal-keepalive: 成功 visitedSso={visitedSso} cookiesUpdated={cookiesChanged}");
                     return new PortalKeepAliveProbeResult(
                         PortalKeepAliveOutcome.Alive,
                         msg,
@@ -334,13 +343,13 @@ public sealed class PortalKeepAliveService : IDisposable
                         "信息门户：登录状态已过期，请重新登录");
                 }
 
-                JwCaptureService.Log($"portal-keepalive: 非预期状态码 HTTP {statusCode} url={currentUri}");
+                JwLog.Log($"portal-keepalive: 非预期状态码 HTTP {statusCode} url={currentUri}");
                 return new PortalKeepAliveProbeResult(
                     PortalKeepAliveOutcome.TransientError,
                     $"信息门户：保活暂不可用（HTTP {statusCode}）");
             }
 
-            JwCaptureService.Log("portal-keepalive: 重定向超过上限，判定会话失效");
+            JwLog.Log("portal-keepalive: 重定向超过上限，判定会话失效");
             return new PortalKeepAliveProbeResult(
                 PortalKeepAliveOutcome.Expired,
                 "信息门户：登录状态已过期，请重新登录");
@@ -351,7 +360,7 @@ public sealed class PortalKeepAliveService : IDisposable
         }
         catch (Exception ex)
         {
-            JwCaptureService.Log($"portal-keepalive: 网络异常 {ex.GetType().Name}: {ex.Message}");
+            JwLog.Log($"portal-keepalive: 网络异常 {ex.GetType().Name}: {ex.Message}");
             return new PortalKeepAliveProbeResult(
                 PortalKeepAliveOutcome.TransientError,
                 "信息门户：网络波动，稍后重试保活");

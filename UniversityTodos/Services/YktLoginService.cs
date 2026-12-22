@@ -36,7 +36,8 @@ public sealed record LoginStatus(LoginPhase Phase, string Message);
 /// </summary>
 public sealed class YktLoginService
 {
-    private const string LoginUrl = "https://changjiang.yuketang.cn/web?ykt_ai_login";
+    /// <summary>当前生效的雨课堂登录页地址（随 <see cref="AppSettings.YktBaseUrl"/> 切换）。</summary>
+    public static string LoginPageUrl => YktUrls.LoginUrl();
 
     /// <summary>
     /// 平台钩子：Avalonia 的 CookieManager 抽象在 Android 上不可用（返回 null），
@@ -72,9 +73,6 @@ public sealed class YktLoginService
         ".then(r=>{window.__hrLoginStatus=String(r.status);})" +
         ".catch(()=>{window.__hrLoginStatus='0';});}" +
         "return window.__hrLoginStatus;})()";
-
-    /// <summary>登录页地址，供自检与测试使用。</summary>
-    public static string LoginPageUrl => LoginUrl;
 
     private readonly YktSessionOptions _options;
 
@@ -119,7 +117,8 @@ public sealed class YktLoginService
         {
             try
             {
-                webView.Navigate(new Uri(LoginUrl));
+                var loginUrl = YktUrls.LoginUrl(_options.BaseUrl);
+        webView.Navigate(new Uri(loginUrl));
             }
             catch (Exception ex)
             {
@@ -147,7 +146,7 @@ public sealed class YktLoginService
 
             if (status == "200")
             {
-                var session = await ReadSessionAsync(webView, _options.UniversityId, _options.Term)
+                var session = await ReadSessionAsync(webView, _options.UniversityId, _options.Term, _options.BaseUrl)
                     .ConfigureAwait(true);
                 if (session is null)
                 {
@@ -325,7 +324,7 @@ public sealed class YktLoginService
             }
 
             // 重新导航：丢掉旧页面内容并重新走鉴权。
-            try { webView.Navigate(new Uri(LoginUrl)); } catch (Exception) { /* 导航失败不影响清理结果 */ }
+            try { webView.Navigate(new Uri(LoginPageUrl)); } catch (Exception) { /* 导航失败不影响清理结果 */ }
 
             return new CookieClearResult(targets.Count, remaining.Count, deleted, lastError);
         }
@@ -352,10 +351,11 @@ public sealed class YktLoginService
     public static async Task<YktSession?> ReadSessionAsync(
         NativeWebView webView,
         int universityId = 0,
-        int term = 0)
+        int term = 0,
+        string? baseUrl = null)
     {
-        if (universityId == 0) universityId = AppSettings.Current.UniversityId;
         if (term == 0) term = AppSettings.Current.Term;
+        var resolvedBase = YktUrls.NormalizeBaseUrl(baseUrl ?? YktUrls.CurrentBase);
 
         // Android：Avalonia 的 CookieManager 抽象不可用，走平台注入的原生读取。
         if (SessionReaderOverride is not null)
@@ -368,32 +368,33 @@ public sealed class YktLoginService
         var cookies = await manager.GetCookiesAsync().ConfigureAwait(true);
         if (cookies is null) return null;
 
-        return SelectSessionFromCookies(cookies.Cast<Cookie>(), universityId, term);
+        return SelectSessionFromCookies(cookies.Cast<Cookie>(), universityId, term, resolvedBase);
     }
 
     /// <summary>
-    /// 从一组 Cookie 中精准挑选适用于 <c>changjiang.yuketang.cn</c> 的雨课堂会话。
+    /// 从一组 Cookie 中精准挑选适用于目标雨课堂站点（如长江 / 荷塘 / 黄河 / 自定义校域）的会话。
     /// <para>
-    /// 优先级：精确主机 <c>changjiang.yuketang.cn</c> &gt; 根域 <c>.yuketang.cn</c>；
-    /// 拒绝 <c>pro.yuketang.cn</c> / <c>www.yuketang.cn</c> 等其它子域，避免被旧子域 Cookie 覆盖。
+    /// 优先级：精确目标主机（如 <c>pro.yuketang.cn</c>） &gt; 根域 <c>.yuketang.cn</c>；
+    /// 拒绝其它无关子域，避免多版本雨课堂 Cookie 互相覆盖。
     /// 同优先级存在多条时，优先取过期时间更晚的一条。
     /// </para>
     /// </summary>
     internal static YktSession? SelectSessionFromCookies(
-        IEnumerable<Cookie> cookies, int universityId = 0, int term = 0)
+        IEnumerable<Cookie> cookies, int universityId = 0, int term = 0, string? baseUrl = null)
     {
-        if (universityId == 0) universityId = AppSettings.Current.UniversityId;
         if (term == 0) term = AppSettings.Current.Term;
+        var resolvedBase = YktUrls.NormalizeBaseUrl(baseUrl ?? YktUrls.CurrentBase);
+        var targetHost = YktUrls.GetHost(resolvedBase);
 
-        static int DomainPriority(string? domain)
+        int DomainPriority(string? domain)
         {
             var d = (domain ?? string.Empty).Trim().TrimStart('.');
-            if (d.Equals("changjiang.yuketang.cn", StringComparison.OrdinalIgnoreCase)) return 2;
+            if (d.Equals(targetHost, StringComparison.OrdinalIgnoreCase)) return 2;
             if (d.Equals("yuketang.cn", StringComparison.OrdinalIgnoreCase)) return 1;
             return 0;
         }
 
-        static Cookie? PickBest(IEnumerable<Cookie> list, string name) =>
+        Cookie? PickBest(IEnumerable<Cookie> list, string name) =>
             list.Where(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)
                             && !string.IsNullOrWhiteSpace(c.Value)
                             && DomainPriority(c.Domain) > 0)
@@ -407,7 +408,24 @@ public sealed class YktLoginService
 
         var csrf = PickBest(all, "csrftoken");
         var loginType = PickBest(all, "login_type");
+        var uvCookie = PickBest(all, "university_id") ?? PickBest(all, "uv_id");
         var expires = YktSession.TryNormalizeCookieExpiry(sid.Expires);
+
+        var resolvedUniversityId = universityId;
+        if (resolvedUniversityId <= 0)
+        {
+            if (uvCookie is not null
+                && int.TryParse(uvCookie.Value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var parsedUv)
+                && parsedUv > 0)
+            {
+                resolvedUniversityId = parsedUv;
+            }
+            else
+            {
+                resolvedUniversityId = AppSettings.Current.UniversityId;
+            }
+        }
 
         return new YktSession
         {
@@ -415,18 +433,20 @@ public sealed class YktLoginService
             CsrfToken = csrf?.Value,
             LoginType = loginType?.Value,
             ExpiresAt = expires,
-            UniversityId = universityId,
+            BaseUrl = resolvedBase,
+            UniversityId = resolvedUniversityId,
             Term = term,
         };
     }
 }
 
 /// <summary>
-/// 登录/学期相关设置。默认值取自 <see cref="AppSettings.Current"/>（settings.json），
-/// 调用方仍可显式覆盖（例如沿用已有会话里的学校/学期）。
+/// 登录/学期相关设置。<see cref="UniversityId"/> 默认 0，登录时优先读取 Cookie 中
+/// 账号所属的 <c>university_id</c>，缺失时再回落 <see cref="AppSettings.Current"/>。
 /// </summary>
 public sealed class YktSessionOptions
 {
-    public int UniversityId { get; init; } = AppSettings.Current.UniversityId;
+    public string BaseUrl { get; init; } = YktUrls.CurrentBase;
+    public int UniversityId { get; init; }
     public int Term { get; init; } = AppSettings.Current.Term;
 }

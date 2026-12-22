@@ -23,6 +23,32 @@
     <Style Selector="views|TodoListView[DrawerMode=False] TextBlock.sectionHeader">
       <Setter Property="FontSize" Value="23" />
     </Style>
+    <!-- ListBox 仅用于为 VirtualizingStackPanel 提供原生视口虚拟化；容器本身保持全透明无边距，视觉完全交由 Border.row 控制 -->
+    <Style Selector="ListBox.virtual-feed">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+    </Style>
+    <Style Selector="ListBox.virtual-feed > ListBoxItem">
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.virtual-feed > ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.virtual-feed > ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.virtual-feed > ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.virtual-feed > ListBoxItem:selected:focus /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
   </UserControl.Styles>
 
   <Border Background="Transparent">
@@ -449,17 +475,22 @@
         <StackPanel Name="MobileMergedContent" />
       </ScrollViewer>
 
-      <!-- ============ 待办圆角卡片列表 ============ -->
-      <ScrollViewer Name="TodoListScrollViewer" Grid.Row="2"
-                    HorizontalScrollBarVisibility="Disabled">
-        <ItemsControl Name="TodoItemsControl" ItemsSource="{Binding List.VisibleItems}"
-                      IsVisible="{Binding List.HasItems}" Margin="0,2,0,16">
-          <ItemsControl.ItemsPanel>
+      <!-- ============ 待办圆角卡片列表（桌面端直连 ListBox 内置 ScrollViewer 实现真虚拟化） ============ -->
+      <Grid Name="TodoListHost" Grid.Row="2">
+        <ListBox Name="TodoItemsControl"
+                 Classes="virtual-feed"
+                 ItemsSource="{Binding List.VisibleItems}"
+                 IsVisible="{Binding List.HasItems}"
+                 AutoScrollToSelectedItem="False"
+                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                 Margin="0,2,0,16">
+          <ListBox.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel />
             </ItemsPanelTemplate>
-          </ItemsControl.ItemsPanel>
-          <ItemsControl.ItemTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:TodoItemViewModel">
               <StackPanel>
                 <Border IsVisible="{Binding IsGroupStart}" Margin="22,10,22,4">
@@ -500,7 +531,7 @@
                                    IsVisible="{Binding HasSimplifiedSubject}" />
                         <TextBlock Classes="faint" Text="·" VerticalAlignment="Center"
                                    IsVisible="{Binding HasSimplifiedSubject}" />
-                        <TextBlock Classes="meta" Text="{Binding DueText}" VerticalAlignment="Center" />
+                        <TextBlock Classes="meta" Text="{Binding DisplayTimeText}" VerticalAlignment="Center" />
                         <TextBlock Classes="faint" Text="·" VerticalAlignment="Center"
                                    IsVisible="{Binding ShowRemaining}" />
                         <TextBlock Classes="meta" Text="{Binding RemainingText}" VerticalAlignment="Center"
@@ -538,22 +569,32 @@
                       </Border>
                       <Border Classes="badge ok" IsVisible="{Binding IsEffectivelyCompleted}"
                               HorizontalAlignment="Right">
-                        <TextBlock Text="已完成" />
+                        <TextBlock Text="{Binding CompletedBadgeText}" />
                       </Border>
                     </StackPanel>
                   </Grid>
                 </Border>
               </StackPanel>
             </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
 
-      <!-- 学习通网课列表 -->
-      <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled"
-                    IsVisible="{Binding List.ShowCourseList}">
-        <ItemsControl ItemsSource="{Binding List.Courses}" Margin="0,2,0,16">
-          <ItemsControl.ItemTemplate>
+      <!-- 学习通网课列表（直连 ListBox 内置 ScrollViewer 虚拟化） -->
+      <ListBox Grid.Row="2"
+               Classes="virtual-feed"
+               ItemsSource="{Binding List.Courses}"
+               IsVisible="{Binding List.ShowCourseList}"
+               AutoScrollToSelectedItem="False"
+               ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+               ScrollViewer.VerticalScrollBarVisibility="Auto"
+               Margin="0,2,0,16">
+        <ListBox.ItemsPanel>
+          <ItemsPanelTemplate>
+            <VirtualizingStackPanel />
+          </ItemsPanelTemplate>
+        </ListBox.ItemsPanel>
+        <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:ChaoxingCourseViewModel">
               <Border Classes="row"
                       Classes.selected="{Binding IsSelected}"
@@ -583,9 +624,8 @@
                 </Grid>
               </Border>
             </DataTemplate>
-          </ItemsControl.ItemTemplate>
-        </ItemsControl>
-      </ScrollViewer>
+        </ListBox.ItemTemplate>
+      </ListBox>
 
       <!-- 空状态 -->
       <StackPanel Grid.Row="2" Classes="empty-state"

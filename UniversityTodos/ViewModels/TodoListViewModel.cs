@@ -21,9 +21,17 @@ public sealed partial class NavItem(
     public string Glyph { get; } = glyph;
     public string Description { get; } = description;
 
-    /// <summary>分组小标题（仅每组第一项非空，用于在侧边栏呈现 Fluent 2 分组间距）。</summary>
-    public string GroupHeader { get; } = groupHeader;
+    /// <summary>分组小标题（仅每组第一项可见成员非空，用于在侧边栏呈现 Fluent 2 分组间距）。</summary>
+    [ObservableProperty]
+    private string _groupHeader = groupHeader;
+
     public bool HasGroupHeader => !string.IsNullOrEmpty(GroupHeader);
+
+    partial void OnGroupHeaderChanged(string value) => OnPropertyChanged(nameof(HasGroupHeader));
+
+    /// <summary>是否在侧边栏显示（随功能模块开关动态切换）。</summary>
+    [ObservableProperty]
+    private bool _isVisible = true;
 
     /// <summary>是否是当前选中的导航项（由 MainViewModel 维护）。</summary>
     [ObservableProperty]

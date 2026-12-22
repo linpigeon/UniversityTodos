@@ -171,12 +171,12 @@
                 </Grid>
               </StackPanel>
 
-              <!-- 截止时间 -->
+              <!-- 截止时间 / 公告发布时间 -->
               <Border Height="1" Background="{DynamicResource TodoBorder}" />
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
-                <TextBlock Grid.Column="0" Classes="faint" Text="截止时间" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="0" Classes="faint" Text="{Binding TimeFieldLabel}" VerticalAlignment="Center" />
                 <StackPanel Grid.Column="1" HorizontalAlignment="Right" Spacing="1">
-                  <TextBlock Text="{Binding DueText}" FontSize="12.5" FontWeight="SemiBold"
+                  <TextBlock Text="{Binding DisplayTimeText}" FontSize="12.5" FontWeight="SemiBold"
                              HorizontalAlignment="Right" TextTrimming="CharacterEllipsis"
                              Foreground="{DynamicResource TodoTextPrimary}" />
                   <TextBlock Classes="overdue" Text="{Binding RemainingText}" FontSize="11.5"
@@ -213,7 +213,7 @@
               <StackPanel IsVisible="{Binding !IsManual}">
                 <Border Height="1" Background="{DynamicResource TodoBorder}" />
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
-                  <TextBlock Grid.Column="0" Classes="faint" Text="雨课堂完成状态" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="0" Classes="faint" Text="{Binding PlatformStatusLabel}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="12.5"
                              FontWeight="Medium" HorizontalAlignment="Right"
                              Foreground="{DynamicResource TodoTextPrimary}" />
@@ -240,10 +240,10 @@
             </StackPanel>
           </Border>
 
-          <!-- 备注卡片 -->
+          <!-- 备注 / 公告内容卡片 -->
           <Border Classes="detail-card" IsVisible="{Binding HasNote}">
             <StackPanel Spacing="5">
-              <TextBlock Classes="faint" Text="备注与要点" FontWeight="SemiBold" />
+              <TextBlock Classes="faint" Text="{Binding NoteHeaderText}" FontWeight="SemiBold" />
               <TextBlock Text="{Binding NoteText}" FontSize="12.5" TextWrapping="Wrap"
                          LineHeight="20"
                          Foreground="{DynamicResource TodoTextPrimary}" />

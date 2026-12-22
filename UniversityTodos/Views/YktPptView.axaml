@@ -1,0 +1,451 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UniversityTodos.ViewModels"
+             x:Class="UniversityTodos.Views.YktPptView"
+             x:DataType="vm:MainViewModel">
+  <Border Background="{DynamicResource TodoDialogBackground}">
+    <Grid RowDefinitions="Auto,*">
+
+      <!-- 页面头 -->
+      <Grid x:Name="HeaderGrid" Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="24,18,24,10">
+        <StackPanel Grid.Column="0" Spacing="3">
+          <TextBlock Text="雨课堂历史课件" FontSize="22" FontWeight="SemiBold"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <TextBlock Text="浏览历次上课回放 PPT 与独立课件，支持高清预览、单份或批量合成 PPTX / PDF 与存图"
+                     FontSize="12" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TodoTextTertiary}" />
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button Classes="outline" Content="返回" Padding="11,6" FontSize="12"
+                  Click="OnCloseClick" />
+        </StackPanel>
+      </Grid>
+
+      <!-- 未登录雨课堂引导 -->
+      <ScrollViewer Grid.Row="1" Margin="24,6,24,22"
+                    IsVisible="{Binding !YktPpt.HasYktAccount}"
+                    HorizontalScrollBarVisibility="Disabled">
+        <Border Classes="settings-card" MaxWidth="560" HorizontalAlignment="Left">
+          <StackPanel Spacing="12">
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+              <Border Grid.Column="0" Classes="sc-icon">
+                <TextBlock Classes="icon" Text="&#xF02D;" />
+              </Border>
+              <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                <TextBlock Text="请先登录雨课堂账号" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <TextBlock Text="历史课堂 PPT 与课件复用你已登录的雨课堂会话，无需额外配置或重新扫码。登录成功后会自动适配当前学校的雨课堂域名与课程列表。"
+                           FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+              </StackPanel>
+            </Grid>
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+              <Button Classes="primary" Content="前往账号设置登录雨课堂" Padding="14,7" FontSize="12.5"
+                      Click="OnGoLoginClick" />
+              <Button Classes="outline" Content="重新检测登录状态" Padding="12,7" FontSize="12.5"
+                      Click="OnRefreshCoursesClick" />
+            </WrapPanel>
+          </StackPanel>
+        </Border>
+      </ScrollViewer>
+
+      <!-- 已登录主体区：顶部控制卡 + 自适应主从区 -->
+      <Grid x:Name="MainBodyGrid" Grid.Row="1" RowDefinitions="Auto,*"
+            Margin="24,4,24,20" RowSpacing="12"
+            IsVisible="{Binding YktPpt.HasYktAccount}">
+
+        <!-- 课程选择、筛选与状态卡 -->
+        <Border Grid.Row="0" Classes="settings-card">
+          <StackPanel Spacing="10">
+            <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+              <ComboBox x:Name="CourseComboBox"
+                        MinWidth="200" MaxWidth="360"
+                        PlaceholderText="选择雨课堂课程…"
+                        ItemsSource="{Binding YktPpt.Courses}"
+                        SelectedItem="{Binding YktPpt.SelectedCourse, Mode=TwoWay}"
+                        IsEnabled="{Binding !YktPpt.IsLoadingCourses}">
+                <ComboBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:YktPptCourseOption">
+                    <TextBlock Text="{Binding DisplayName}" TextTrimming="CharacterEllipsis" />
+                  </DataTemplate>
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+
+              <CheckBox Content="含已归档课程"
+                        IsChecked="{Binding YktPpt.IncludeArchivedCourses, Mode=TwoWay}"
+                        IsEnabled="{Binding !YktPpt.IsLoadingCourses}"
+                        Click="OnIncludeArchivedClick"
+                        VerticalAlignment="Center"
+                        FontSize="12" />
+
+              <Button Classes="outline" Content="刷新课程" Padding="11,6" FontSize="12"
+                      Click="OnRefreshCoursesClick"
+                      IsEnabled="{Binding !YktPpt.IsLoadingCourses}" />
+
+              <Border Classes="badge progress" VerticalAlignment="Center"
+                      IsVisible="{Binding YktPpt.HasCourses}">
+                <TextBlock Text="{Binding YktPpt.CourseCountBadge}" />
+              </Border>
+            </WrapPanel>
+
+            <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+              <TextBox x:Name="LessonSearchBox"
+                       MinWidth="170" MaxWidth="260"
+                       Text="{Binding YktPpt.LessonSearchText, Mode=TwoWay}"
+                       PlaceholderText="搜索课堂标题或日期…"
+                       FontSize="12" />
+
+              <ComboBox Width="116"
+                        SelectedIndex="{Binding YktPpt.LessonFilterIndex, Mode=TwoWay}">
+                <ComboBoxItem Content="全部类型" />
+                <ComboBoxItem Content="仅历史课堂" />
+                <ComboBoxItem Content="仅独立课件" />
+              </ComboBox>
+
+              <Border Classes="badge" VerticalAlignment="Center"
+                      IsVisible="{Binding YktPpt.HasLessons}">
+                <TextBlock Text="{Binding YktPpt.LessonCountBadge}" />
+              </Border>
+            </WrapPanel>
+
+            <!-- 状态反馈与加载条 -->
+            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+              <TextBlock Grid.Column="0" Classes="icon" Text="&#xF05A;" FontSize="12"
+                         VerticalAlignment="Center"
+                         Foreground="{DynamicResource TodoAccent}" />
+              <TextBlock Grid.Column="1" Text="{Binding YktPpt.StatusMessage}"
+                         FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
+            </Grid>
+
+            <ProgressBar IsIndeterminate="True" Height="3"
+                         IsVisible="{Binding YktPpt.IsBusy}" />
+
+            <!-- 导出进度（单份导出与多课批量合成共用） -->
+            <Border Classes="detail-card" Padding="10,8"
+                    IsVisible="{Binding YktPpt.IsExporting}">
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <TextBlock Grid.Column="0" Text="{Binding YktPpt.ExportProgressText}"
+                             FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <Button Grid.Column="1" Classes="outline" Content="取消"
+                          Padding="10,4" FontSize="11.5"
+                          Click="OnCancelExportClick" />
+                </Grid>
+                <ProgressBar Minimum="0" Maximum="100" Height="5"
+                             Value="{Binding YktPpt.ExportProgressPercent}" />
+              </StackPanel>
+            </Border>
+
+            <!-- 多课勾选批量导出操作条 -->
+            <Border Classes="detail-card" Padding="10,9"
+                    IsVisible="{Binding YktPpt.HasCheckedLessons}">
+              <StackPanel Spacing="8">
+                <TextBlock Text="{Binding YktPpt.BatchSummaryText}"
+                           FontSize="12" FontWeight="Medium" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Padding="12,6" FontSize="12"
+                          IsEnabled="{Binding YktPpt.CanBatchExport}"
+                          Click="OnBatchMergePptxClick">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <TextBlock Classes="icon" Text="&#xF019;" FontSize="11.5" VerticalAlignment="Center" />
+                      <TextBlock Text="合并为 PPTX…" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button Classes="outline" Padding="11,6" FontSize="12"
+                          IsEnabled="{Binding YktPpt.CanBatchExport}"
+                          Click="OnBatchMergePdfClick">
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                      <TextBlock Classes="icon" Text="&#xF15C;" FontSize="11.5" VerticalAlignment="Center" />
+                      <TextBlock Text="合并为 PDF…" VerticalAlignment="Center" />
+                    </StackPanel>
+                  </Button>
+
+                  <Button x:Name="BatchSeparatePptxButton" Classes="outline" Padding="11,6" FontSize="12"
+                          IsEnabled="{Binding YktPpt.CanBatchExport}"
+                          Click="OnBatchSeparatePptxClick"
+                          Content="逐课导出 PPTX…" />
+
+                  <Button x:Name="BatchSeparatePdfButton" Classes="outline" Padding="11,6" FontSize="12"
+                          IsEnabled="{Binding YktPpt.CanBatchExport}"
+                          Click="OnBatchSeparatePdfClick"
+                          Content="逐课导出 PDF…" />
+
+                  <Button Classes="outline" Padding="10,6" FontSize="12"
+                          IsEnabled="{Binding !YktPpt.IsExporting}"
+                          Click="OnClearCheckedClick"
+                          Content="清空勾选" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </Border>
+
+        <!-- 自适应主从区：宽屏为左右双栏，窄屏/移动端由 code-behind 自动切换为纵向流畅布局 -->
+        <ScrollViewer x:Name="AdaptiveOuterScroll" Grid.Row="1"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Disabled">
+          <Grid x:Name="SplitGrid" ColumnDefinitions="310,*" RowDefinitions="*" ColumnSpacing="14" RowSpacing="12">
+
+            <!-- 左/上：历史课堂与课件列表 -->
+            <Border x:Name="LessonListCard" Grid.Column="0" Grid.Row="0" Classes="settings-card" Padding="12">
+              <Grid RowDefinitions="Auto,*">
+                <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="4,0,4,8">
+                  <TextBlock Grid.Column="0" Text="历史课堂与课件" FontSize="13.5" FontWeight="SemiBold"
+                             VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <Button Classes="outline" Padding="8,3" FontSize="11"
+                            Content="{Binding YktPpt.SelectAllVisibleButtonText}"
+                            IsVisible="{Binding YktPpt.HasLessons}"
+                            IsEnabled="{Binding !YktPpt.IsExporting}"
+                            Click="OnToggleSelectAllClick" />
+                  </StackPanel>
+                </Grid>
+
+                <ScrollViewer x:Name="LessonListScroll" Grid.Row="1"
+                              HorizontalScrollBarVisibility="Disabled"
+                              VerticalScrollBarVisibility="Auto">
+                  <StackPanel Spacing="6">
+                    <ItemsControl ItemsSource="{Binding YktPpt.Lessons}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:YktPptLessonOption">
+                          <Border Classes="navrow"
+                                  Classes.selected="{Binding IsSelected}"
+                                  Padding="8,8" Margin="0,0,0,4"
+                                  Tapped="OnLessonItemTapped">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                              <CheckBox Grid.Column="0"
+                                        IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                        Click="OnLessonCheckClick"
+                                        VerticalAlignment="Top"
+                                        Margin="0,-2,0,0"
+                                        ToolTip.Tip="勾选以加入批量合并或批量导出" />
+                              <StackPanel Grid.Column="1" Spacing="5">
+                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium"
+                                           TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TodoTextPrimary}" />
+                                <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
+                                  <Border Classes="badge progress" IsVisible="{Binding !IsCoursewareCard}">
+                                    <TextBlock Text="{Binding KindLabel}" />
+                                  </Border>
+                                  <Border Classes="badge warn" IsVisible="{Binding IsCoursewareCard}">
+                                    <TextBlock Text="{Binding KindLabel}" />
+                                  </Border>
+                                  <TextBlock Text="{Binding DateText}" FontSize="11"
+                                             VerticalAlignment="Center"
+                                             Foreground="{DynamicResource TodoTextTertiary}" />
+                                </WrapPanel>
+                              </StackPanel>
+                            </Grid>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- 空课堂提示 -->
+                    <StackPanel Spacing="6" Margin="12,24" HorizontalAlignment="Center"
+                                IsVisible="{Binding YktPpt.ShowEmptyLessons}">
+                      <TextBlock Classes="icon" Text="&#xF15C;" FontSize="24" HorizontalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                      <TextBlock Text="暂无可显示的历史课堂或课件" FontSize="12.5"
+                                 HorizontalAlignment="Center" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
+                  </StackPanel>
+                </ScrollViewer>
+              </Grid>
+            </Border>
+
+            <!-- 右/下：PPT 预览与导出区 -->
+            <Border x:Name="PreviewCard" Grid.Column="1" Grid.Row="0" Classes="settings-card" Padding="14">
+              <ScrollViewer x:Name="PreviewInnerScroll"
+                            HorizontalScrollBarVisibility="Disabled"
+                            VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="12">
+
+                  <!-- 标题与操作按钮 -->
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="{Binding YktPpt.CurrentPresentationTitle}"
+                               FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+
+                    <!-- 来源/完整性说明 -->
+                    <Border Classes="detail-card" Padding="10,7"
+                            IsVisible="{Binding YktPpt.HasPresentationNotice}">
+                      <TextBlock Text="{Binding YktPpt.PresentationNotice}" FontSize="11.5"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                    </Border>
+
+                    <!-- 单堂课多份 PPT 切换 -->
+                    <StackPanel Spacing="5" IsVisible="{Binding YktPpt.HasMultiplePresentations}">
+                      <TextBlock Text="本堂课包含多份 PPT，点击切换：" FontSize="11.5"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                      <ItemsControl ItemsSource="{Binding YktPpt.Presentations}">
+                        <ItemsControl.ItemsPanel>
+                          <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" />
+                          </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate x:DataType="vm:YktPptPresentationOption">
+                            <Button Classes="settab"
+                                    Classes.active="{Binding IsSelected}"
+                                    Click="OnPresentationClick"
+                                    Padding="10,5">
+                              <StackPanel Orientation="Horizontal" Spacing="6">
+                                <TextBlock Text="{Binding Title}" FontSize="12" MaxWidth="180"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="{Binding SlideCountText}" FontSize="11" Opacity="0.78" />
+                              </StackPanel>
+                            </Button>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
+                    </StackPanel>
+
+                    <!-- 导出与打开操作栏 -->
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                      <Button Classes="primary" Padding="13,7" FontSize="12.5"
+                              IsEnabled="{Binding YktPpt.CanExport}"
+                              Click="OnExportPptxClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Classes="icon" Text="&#xF019;" FontSize="12" VerticalAlignment="Center" />
+                          <TextBlock Text="导出 PPTX…" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+
+                      <Button Classes="outline" Padding="12,7" FontSize="12.5"
+                              IsEnabled="{Binding YktPpt.CanExport}"
+                              Click="OnExportPdfClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Classes="icon" Text="&#xF15C;" FontSize="12" VerticalAlignment="Center" />
+                          <TextBlock Text="导出 PDF…" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+
+                      <Button x:Name="ExportImagesButton" Classes="outline" Padding="12,7" FontSize="12.5"
+                              IsEnabled="{Binding YktPpt.CanExport}"
+                              Click="OnExportImagesClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Classes="icon" Text="&#xF03E;" FontSize="12" VerticalAlignment="Center" />
+                          <TextBlock Text="批量存图…" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+
+                      <Button Classes="outline" Padding="12,7" FontSize="12.5"
+                              IsEnabled="{Binding YktPpt.CanOpenInWeb}"
+                              Click="OnOpenInWebClick">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                          <TextBlock Classes="icon" Text="&#xF08E;" FontSize="11.5" VerticalAlignment="Center" />
+                          <TextBlock Text="在雨课堂打开" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </Button>
+                    </WrapPanel>
+                  </StackPanel>
+
+                  <!-- 幻灯片高清预览相框 -->
+                  <Border CornerRadius="10"
+                          Background="#14181F"
+                          BorderBrush="{DynamicResource TodoBorder}"
+                          BorderThickness="1"
+                          MinHeight="220" MaxHeight="440"
+                          ClipToBounds="True"
+                          IsVisible="{Binding YktPpt.HasPresentation}">
+                    <Grid>
+                      <Image Source="{Binding YktPpt.CurrentSlideBitmap}"
+                             Stretch="Uniform"
+                             RenderOptions.BitmapInterpolationMode="HighQuality"
+                             Margin="6" />
+
+                      <Border Background="#99000000"
+                              IsVisible="{Binding YktPpt.IsLoadingSlide}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              CornerRadius="8" Padding="14,8">
+                        <TextBlock Text="正在加载幻灯片…" Foreground="#FFFFFF" FontSize="12" />
+                      </Border>
+
+                      <Border Background="#CC1F2937"
+                              IsVisible="{Binding YktPpt.HasSlideError}"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"
+                              CornerRadius="8" Padding="14,10" Margin="16">
+                        <TextBlock Text="{Binding YktPpt.SlideErrorText}"
+                                   Foreground="#FCA5A5" FontSize="12" TextWrapping="Wrap" />
+                      </Border>
+                    </Grid>
+                  </Border>
+
+                  <!-- 翻页控件 -->
+                  <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8"
+                        IsVisible="{Binding YktPpt.HasPresentation}">
+                    <Button Grid.Column="0" Classes="outline" Padding="11,6" FontSize="12"
+                            IsEnabled="{Binding YktPpt.CanGoPrev}"
+                            Click="OnPrevSlideClick">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Classes="icon" Text="&#xF053;" FontSize="11" VerticalAlignment="Center" />
+                        <TextBlock Text="上一页" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+
+                    <TextBlock Grid.Column="1" Text="{Binding YktPpt.SlideCounterText}"
+                               FontSize="12.5" FontWeight="Medium"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+
+                    <Button Grid.Column="2" Classes="outline" Padding="11,6" FontSize="12"
+                            IsEnabled="{Binding YktPpt.CanGoNext}"
+                            Click="OnNextSlideClick">
+                      <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Text="下一页" VerticalAlignment="Center" />
+                        <TextBlock Classes="icon" Text="&#xF054;" FontSize="11" VerticalAlignment="Center" />
+                      </StackPanel>
+                    </Button>
+                  </Grid>
+
+                  <!-- 页码快捷跳转条 -->
+                  <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                VerticalScrollBarVisibility="Disabled"
+                                IsVisible="{Binding YktPpt.HasPresentation}">
+                    <ItemsControl ItemsSource="{Binding YktPpt.SlideChips}">
+                      <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                          <StackPanel Orientation="Horizontal" Spacing="5" />
+                        </ItemsPanelTemplate>
+                      </ItemsControl.ItemsPanel>
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:YktPptSlideChip">
+                          <Button Classes="settab"
+                                  Classes.active="{Binding IsCurrent}"
+                                  Content="{Binding Label}"
+                                  MinWidth="34" Padding="8,4" FontSize="11.5"
+                                  Click="OnSlideChipClick" />
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </ScrollViewer>
+
+                  <!-- 未选课堂空态 -->
+                  <StackPanel Spacing="8" Margin="16,32" HorizontalAlignment="Center"
+                              IsVisible="{Binding !YktPpt.HasPresentation}">
+                    <TextBlock Classes="icon" Text="&#xF03E;" FontSize="32" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                    <TextBlock Text="点击左侧课堂可预览并导出，勾选多节课堂可一键批量合成 PPTX / PDF"
+                               FontSize="12.5" TextWrapping="Wrap" HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
+                </StackPanel>
+              </ScrollViewer>
+            </Border>
+
+          </Grid>
+        </ScrollViewer>
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

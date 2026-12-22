@@ -56,7 +56,8 @@ public partial class TodoListView : UserControl
         if (DrawerMode)
         {
             _overviewDesktopParent.Children.Remove(TodayOverviewPanel);
-            TodoListScrollViewer.Content = null;
+            TodoListHost.Children.Remove(TodoItemsControl);
+            ScrollViewer.SetVerticalScrollBarVisibility(TodoItemsControl, ScrollBarVisibility.Disabled);
             if (!MobileMergedContent.Children.Contains(TodayOverviewPanel))
                 MobileMergedContent.Children.Add(TodayOverviewPanel);
             if (!MobileMergedContent.Children.Contains(TodoItemsControl))
@@ -66,17 +67,18 @@ public partial class TodoListView : UserControl
         {
             MobileMergedContent.Children.Remove(TodayOverviewPanel);
             MobileMergedContent.Children.Remove(TodoItemsControl);
+            ScrollViewer.SetVerticalScrollBarVisibility(TodoItemsControl, ScrollBarVisibility.Auto);
             if (!ReferenceEquals(TodayOverviewPanel.Parent, _overviewDesktopParent))
             {
                 _overviewDesktopParent.Children.Insert(
                     Math.Min(_overviewDesktopIndex, _overviewDesktopParent.Children.Count), TodayOverviewPanel);
             }
-            if (!ReferenceEquals(TodoListScrollViewer.Content, TodoItemsControl))
-                TodoListScrollViewer.Content = TodoItemsControl;
+            if (!TodoListHost.Children.Contains(TodoItemsControl))
+                TodoListHost.Children.Add(TodoItemsControl);
         }
 
         MobileMergedScrollViewer.IsVisible = DrawerMode;
-        TodoListScrollViewer.IsVisible = !DrawerMode;
+        TodoListHost.IsVisible = !DrawerMode;
         OverviewCardsItems.ItemsPanel = DrawerMode
             ? OverviewMobilePanelTemplate
             : _overviewDesktopPanelTemplate;

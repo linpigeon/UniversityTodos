@@ -30,6 +30,12 @@ public partial class MobileShellView : UserControl
     private NativeWebView? _examWebView;
     private TimetableView? _timetableView;
     private ElectricityView? _electricityView;
+    private SettingsView? _settingsView;
+    private ExamInfoView? _examInfoView;
+    private YktPptView? _yktPptView;
+    private JwImportView? _jwImportView;
+    private TodoDetailView? _detailView;
+    private SidebarView? _sidebarView;
     private bool _examWebReady;
     private bool _trackingDrawerGesture;
     private Avalonia.Point _drawerGestureStart;
@@ -66,6 +72,7 @@ public partial class MobileShellView : UserControl
             }
             else if (e.PropertyName == nameof(MainViewModel.DrawerOpen))
             {
+                UpdateDrawerContent();
                 if (vm.DrawerOpen) SwipeTransition.Play(DrawerPanel, -300);
             }
             else if (e.PropertyName == nameof(MainViewModel.TimetableOpen))
@@ -78,10 +85,32 @@ public partial class MobileShellView : UserControl
                 UpdateElectricityPage();
                 SyncMobileNav();
             }
-            else if (e.PropertyName is nameof(MainViewModel.SelectedNav)
-                     or nameof(MainViewModel.SettingsOpen))
+            else if (e.PropertyName == nameof(MainViewModel.SettingsOpen))
             {
-                // 底部导航的选中态只跟随这几个属性，没有额外的导航状态。
+                UpdateSettingsPage();
+                SyncMobileNav();
+            }
+            else if (e.PropertyName == nameof(MainViewModel.ExamInfoOpen))
+            {
+                UpdateExamInfoPage();
+            }
+            else if (e.PropertyName == nameof(MainViewModel.YktPptOpen))
+            {
+                UpdateYktPptPage();
+            }
+            else if (e.PropertyName == nameof(MainViewModel.JwImportOpen))
+            {
+                UpdateJwImportPage();
+            }
+            else if (e.PropertyName == nameof(MainViewModel.SelectedItem))
+            {
+                UpdateDetailPage();
+            }
+            else if (e.PropertyName is nameof(MainViewModel.SelectedNav)
+                     or nameof(MainViewModel.EnableJwAcademic)
+                     or nameof(MainViewModel.ShowUtilityNav))
+            {
+                // 底部导航的选中态与动态列宽只跟随这几个属性，没有额外的导航状态。
                 SyncMobileNav();
             }
         };
@@ -89,6 +118,12 @@ public partial class MobileShellView : UserControl
         SyncMobileNav();
         UpdateTimetablePage();
         UpdateElectricityPage();
+        UpdateSettingsPage();
+        UpdateExamInfoPage();
+        UpdateYktPptPage();
+        UpdateJwImportPage();
+        UpdateDetailPage();
+        UpdateDrawerContent();
         UpdateLoginPage();
         if (vm.ExamWebUrl is not null) NavigateExamWeb();
     }
@@ -110,6 +145,18 @@ public partial class MobileShellView : UserControl
         _timetableView = null;
         ElectricityContentHost.Content = null;
         _electricityView = null;
+        SettingsContentHost.Content = null;
+        _settingsView = null;
+        ExamInfoContentHost.Content = null;
+        _examInfoView = null;
+        YktPptContentHost.Content = null;
+        _yktPptView = null;
+        JwImportContentHost.Content = null;
+        _jwImportView = null;
+        DetailContentHost.Content = null;
+        _detailView = null;
+        DrawerContentHost.Content = null;
+        _sidebarView = null;
         LoginContentHost.Content = null;
     }
 
@@ -152,11 +199,19 @@ public partial class MobileShellView : UserControl
     {
         if (Vm is not { } vm) return;
 
-        // 顺序与叠放层次一致（后加的在上）：编辑器 → 登录页 → 答题页 → 教务导入 → 设置 → 详情 → 课表/电费 → 抽屉。
+        // 顺序与叠放层次一致（后加的在上）：新手向导 → 编辑器 → 登录页 → 答题页 → 教务导入 → 设置 → 详情 → 课表/电费 → 抽屉。
+        if (vm.OnboardingOpen) { vm.CloseOnboarding(); e.Handled = true; return; }
         if (ManualEditorOverlay.IsVisible) { CloseManualEditor(); e.Handled = true; return; }
         if (vm.LoginPageOpen is not null) { vm.CloseLoginPage(); e.Handled = true; return; }
         if (vm.ExamWebUrl is not null) { vm.CloseExamWeb(); e.Handled = true; return; }
-        if (vm.JwImportOpen) { vm.CloseJwImport(); e.Handled = true; return; }
+        if (vm.JwImportOpen)
+        {
+            if (vm.AdaptFeedback.IsOpen) vm.AdaptFeedback.Close();
+            else vm.CloseJwImport();
+            e.Handled = true;
+            return;
+        }
+        if (vm.YktPptOpen) { vm.CloseYktPpt(); e.Handled = true; return; }
         if (vm.ExamInfoOpen) { vm.CloseExamInfo(); e.Handled = true; return; }
         if (vm.SettingsOpen)
         {
@@ -202,6 +257,54 @@ public partial class MobileShellView : UserControl
         _electricityView ??= new ElectricityView { CompactMode = true };
         if (!ReferenceEquals(ElectricityContentHost.Content, _electricityView))
             ElectricityContentHost.Content = _electricityView;
+    }
+
+    private void UpdateSettingsPage()
+    {
+        if (Vm?.SettingsOpen != true) return;
+        _settingsView ??= new SettingsView { CompactMode = true };
+        if (!ReferenceEquals(SettingsContentHost.Content, _settingsView))
+            SettingsContentHost.Content = _settingsView;
+    }
+
+    private void UpdateExamInfoPage()
+    {
+        if (Vm?.ExamInfoOpen != true) return;
+        _examInfoView ??= new ExamInfoView();
+        if (!ReferenceEquals(ExamInfoContentHost.Content, _examInfoView))
+            ExamInfoContentHost.Content = _examInfoView;
+    }
+
+    private void UpdateYktPptPage()
+    {
+        if (Vm?.YktPptOpen != true) return;
+        _yktPptView ??= new YktPptView { CompactMode = true };
+        if (!ReferenceEquals(YktPptContentHost.Content, _yktPptView))
+            YktPptContentHost.Content = _yktPptView;
+    }
+
+    private void UpdateJwImportPage()
+    {
+        if (Vm?.JwImportOpen != true) return;
+        _jwImportView ??= new JwImportView();
+        if (!ReferenceEquals(JwImportContentHost.Content, _jwImportView))
+            JwImportContentHost.Content = _jwImportView;
+    }
+
+    private void UpdateDetailPage()
+    {
+        if (Vm?.SelectedItem is null) return;
+        _detailView ??= new TodoDetailView { CompactMode = true };
+        if (!ReferenceEquals(DetailContentHost.Content, _detailView))
+            DetailContentHost.Content = _detailView;
+    }
+
+    private void UpdateDrawerContent()
+    {
+        if (Vm?.DrawerOpen != true) return;
+        _sidebarView ??= new SidebarView();
+        if (!ReferenceEquals(DrawerContentHost.Content, _sidebarView))
+            DrawerContentHost.Content = _sidebarView;
     }
 
     private void UpdateLoginPage()
@@ -314,6 +417,14 @@ public partial class MobileShellView : UserControl
     private void SyncMobileNav()
     {
         var vm = Vm;
+        if (MobileNavGrid.ColumnDefinitions.Count == 4)
+        {
+            var star = new GridLength(1, GridUnitType.Star);
+            var zero = new GridLength(0, GridUnitType.Pixel);
+            MobileNavGrid.ColumnDefinitions[1].Width = vm?.EnableJwAcademic != false ? star : zero;
+            MobileNavGrid.ColumnDefinitions[2].Width = vm?.ShowUtilityNav == true ? star : zero;
+        }
+
         var key = vm?.SettingsOpen == true
             ? "settings"
             : vm?.TimetableOpen == true

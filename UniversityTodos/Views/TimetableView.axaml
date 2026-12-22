@@ -1,6 +1,7 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:models="using:UniversityTodos.Models"
              xmlns:svc="using:UniversityTodos.Services"
              xmlns:views="using:UniversityTodos.Views"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
@@ -62,6 +63,10 @@
         <StackPanel Orientation="Horizontal" Spacing="8">
           <TextBlock Text="课程表" FontSize="22" FontWeight="SemiBold"
                      Foreground="{DynamicResource TodoTextPrimary}" />
+          <Border IsVisible="{Binding HasMultipleTimetables}"
+                  Classes="badge" VerticalAlignment="Center">
+            <TextBlock Text="{Binding ActiveTimetableName}" />
+          </Border>
           <Border IsVisible="{Binding Timetable.IsCurrentWeekDisplayed}"
                   Classes="badge progress" VerticalAlignment="Center">
             <TextBlock Text="本周" />
@@ -100,8 +105,25 @@
 
         <Button Classes="outline" Content="考试信息" Padding="10,5" FontSize="12"
                 Click="OnExamsClick" ToolTip.Tip="查看教务系统考试安排" />
-        <Button Classes="primary" Content="导入课表" Padding="10,5" FontSize="12"
-                Click="OnImportClick" ToolTip.Tip="打开教务系统，登录后在课表页点悬浮球抓取" />
+        <Button Classes="outline" Content="更多 ▾" Padding="10,5" FontSize="12"
+                ToolTip.Tip="多课表切换、节假日调休与单次停课管理">
+          <Button.Flyout>
+            <MenuFlyout Opening="OnMoreMenuOpening" />
+          </Button.Flyout>
+        </Button>
+        <Button Classes="primary" Content="导入 / 导出 ▾" Padding="10,5" FontSize="12"
+                ToolTip.Tip="教务网页抓取（支持六大系统）、WakeUp / ICS 导入导出">
+          <Button.Flyout>
+            <MenuFlyout>
+              <MenuItem Header="按高校索引 / 教务网址导入（300+ 高校）" Click="OnImportClick" />
+              <MenuItem Header="导入 WakeUp 课表 (.wakeup_schedule)…" Click="OnImportWakeUpClick" />
+              <MenuItem Header="导入标准日历 (.ics)…" Click="OnImportIcsClick" />
+              <Separator />
+              <MenuItem Header="导出标准日历 (.ics)…" Click="OnExportIcsClick" />
+              <MenuItem Header="导出 WakeUp 课表 (.wakeup_schedule)…" Click="OnExportWakeUpClick" />
+            </MenuFlyout>
+          </Button.Flyout>
+        </Button>
       </WrapPanel>
     </Grid>
 
@@ -119,7 +141,10 @@
         <Button Grid.Column="1" Classes="tool" Click="OnExamsClick" ToolTip.Tip="考试信息">
           <TextBlock Classes="icon" Text="&#xF073;" />
         </Button>
-        <Button Grid.Column="2" Classes="tool" Click="OnImportClick" ToolTip.Tip="导入课表">
+        <Button Grid.Column="2" Classes="tool" ToolTip.Tip="导入导出、切换课表与调休">
+          <Button.Flyout>
+            <MenuFlyout Opening="OnMobileMenuOpening" />
+          </Button.Flyout>
           <TextBlock Classes="icon" Text="&#xF019;" />
         </Button>
       </Grid>
@@ -225,6 +250,10 @@
                     <TextBlock Classes="day-date" Text="{Binding DateText}"
                                IsVisible="{Binding HasDate}"
                                HorizontalAlignment="Center" />
+                    <TextBlock Text="{Binding OverrideBadge}" FontSize="8.5" FontWeight="SemiBold"
+                               IsVisible="{Binding HasOverrideBadge}"
+                               Foreground="{DynamicResource TodoAccent}"
+                               HorizontalAlignment="Center" />
                   </StackPanel>
                 </Border>
               </DataTemplate>
@@ -282,50 +311,67 @@
           </ItemsControl>
         </ScrollViewer>
 
-        <!-- 课块画布 -->
+        <!-- 课块画布 + 今日当前时刻指示红线叠加层 -->
         <ScrollViewer Grid.Column="1" Name="GridScroll"
                       VerticalAlignment="Stretch"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-          <ItemsControl Name="BlockItems" ItemsSource="{Binding Timetable.Blocks}"
-                        Width="{Binding Timetable.DaysWidth}"
-                        Height="{Binding Timetable.GridHeight}"
-                        VerticalAlignment="Top"
-                        Background="Transparent">
-            <ItemsControl.ItemsPanel>
-              <ItemsPanelTemplate>
-                <Canvas />
-              </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-            <ItemsControl.ItemTemplate>
-              <DataTemplate x:DataType="vm:TimetableBlockViewModel">
-                <Border Classes="tt-block" Classes.otherweek="{Binding IsOtherWeek}"
-                        Width="{Binding Width}" Height="{Binding Height}"
-                        Background="{Binding Fill}"
-                        BorderBrush="{Binding Line}"
-                        PointerPressed="OnBlockPressed">
-                  <StackPanel Spacing="1">
-                    <TextBlock Classes="course-name" Text="{Binding Name}" FontWeight="SemiBold"
-                               TextWrapping="Wrap" MaxLines="3"
-                               Foreground="{Binding TextColor}" />
-                    <TextBlock Classes="course-location" Text="{Binding Location}"
-                               IsVisible="{Binding CanShowLocation}"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{Binding TextColor}" Opacity="0.85" />
-                    <TextBlock Text="{Binding TimeText}" FontSize="9"
-                               IsVisible="{Binding ShowBlockTime}"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{Binding TextColor}" Opacity="0.82" />
-                    <TextBlock Classes="course-teacher" Text="{Binding Teacher}"
-                               IsVisible="{Binding ShowTeacher}" TextWrapping="Wrap"
-                               TextTrimming="None" Foreground="{Binding TextColor}" Opacity="0.85" />
-                    <TextBlock Text="{Binding WeekBadge}" FontSize="9"
-                               IsVisible="{Binding IsOtherWeek}"
-                               Foreground="{Binding TextColor}" Opacity="0.85" />
-                  </StackPanel>
-                </Border>
-              </DataTemplate>
-            </ItemsControl.ItemTemplate>
-          </ItemsControl>
+          <Grid Width="{Binding Timetable.DaysWidth}"
+                Height="{Binding Timetable.GridHeight}"
+                VerticalAlignment="Top">
+            <ItemsControl Name="BlockItems" ItemsSource="{Binding Timetable.Blocks}"
+                          Width="{Binding Timetable.DaysWidth}"
+                          Height="{Binding Timetable.GridHeight}"
+                          VerticalAlignment="Top"
+                          Background="Transparent">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TimetableBlockViewModel">
+                  <Border Classes="tt-block" Classes.otherweek="{Binding IsOtherWeek}"
+                          Width="{Binding Width}" Height="{Binding Height}"
+                          Background="{Binding Fill}"
+                          BorderBrush="{Binding Line}"
+                          PointerPressed="OnBlockPressed">
+                    <StackPanel Spacing="1">
+                      <TextBlock Classes="course-name" Text="{Binding Name}" FontWeight="SemiBold"
+                                 TextWrapping="Wrap" MaxLines="3"
+                                 Foreground="{Binding TextColor}" />
+                      <TextBlock Classes="course-location" Text="{Binding Location}"
+                                 IsVisible="{Binding CanShowLocation}"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{Binding TextColor}" Opacity="0.85" />
+                      <TextBlock Text="{Binding TimeText}" FontSize="9"
+                                 IsVisible="{Binding ShowBlockTime}"
+                                 TextTrimming="CharacterEllipsis"
+                                 Foreground="{Binding TextColor}" Opacity="0.82" />
+                      <TextBlock Classes="course-teacher" Text="{Binding Teacher}"
+                                 IsVisible="{Binding ShowTeacher}" TextWrapping="Wrap"
+                                 TextTrimming="None" Foreground="{Binding TextColor}" Opacity="0.85" />
+                      <TextBlock Text="{Binding OverrideBadgeText}" FontSize="9" FontWeight="SemiBold"
+                                 IsVisible="{Binding HasOverrideBadge}"
+                                 Foreground="{Binding TextColor}" />
+                      <TextBlock Text="{Binding WeekBadge}" FontSize="9"
+                                 IsVisible="{Binding IsOtherWeek}"
+                                 Foreground="{Binding TextColor}" Opacity="0.85" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <Canvas Name="TimeLineOverlay" IsHitTestVisible="False">
+              <Grid Name="CurrentTimeLineMarker"
+                    IsVisible="{Binding Timetable.ShowCurrentTimeLine}"
+                    Height="8" ColumnDefinitions="7,*">
+                <Ellipse Grid.Column="0" Width="7" Height="7" Fill="#EF4444" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Height="2" Background="#EF4444" CornerRadius="1"
+                        VerticalAlignment="Center" Margin="-1,0,0,0" />
+              </Grid>
+            </Canvas>
+          </Grid>
         </ScrollViewer>
       </Grid>
     </Grid>
@@ -409,7 +455,36 @@
                   <TextBlock FontSize="12" Foreground="{DynamicResource TodoTextPrimary}"
                              Text="{Binding WeekText}" />
                 </StackPanel>
+                <StackPanel Orientation="Horizontal" Spacing="7" IsVisible="{Binding HasCredit}">
+                  <TextBlock Classes="icon" Text="&#xF19D;" FontSize="11" Width="14"
+                             VerticalAlignment="Center" Foreground="{DynamicResource TodoTextTertiary}" />
+                  <TextBlock FontSize="12" Foreground="{DynamicResource TodoTextPrimary}"
+                             Text="{Binding CreditText}" />
+                </StackPanel>
+                <TextBlock FontSize="11.5" TextWrapping="Wrap" IsVisible="{Binding HasNote}"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           Text="{Binding NoteText}" />
               </StackPanel>
+
+              <!-- 自定义课程配色 -->
+              <WrapPanel Orientation="Horizontal" ItemSpacing="5" LineSpacing="5" VerticalAlignment="Center">
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#3B82F6" Tag="#3B82F6" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为蓝色" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#22C55E" Tag="#22C55E" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为绿色" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#F97316" Tag="#F97316" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为橙色" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#A855F7" Tag="#A855F7" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为紫色" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#EC4899" Tag="#EC4899" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为玫红" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#06B6D4" Tag="#06B6D4" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为青色" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#EAB308" Tag="#EAB308" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为黄色" />
+                <Button Width="18" Height="18" Padding="0" CornerRadius="9" Background="#64748B" Tag="#64748B" Click="OnCourseColorSwatchClick" ToolTip.Tip="设为灰蓝" />
+                <Button Classes="tool" Content="恢复" Padding="6,2" FontSize="10.5" IsVisible="{Binding HasCustomColor}"
+                        Click="OnCourseColorResetClick" ToolTip.Tip="恢复自动配色" />
+              </WrapPanel>
+
+              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" IsVisible="{Binding HasBlockDate}">
+                <Button Classes="outline" Content="本次停课" Padding="8,4" FontSize="11.5"
+                        Click="OnCancelSingleCourseClick"
+                        ToolTip.Tip="仅将本次日期的该节课设为停课，不影响其它周次" />
+              </WrapPanel>
 
               <Border IsVisible="{Binding IsOtherWeek}"
                       Background="{DynamicResource TodoWarningBackground}"
@@ -481,7 +556,36 @@
                     <TextBlock Grid.Column="1" FontSize="13.5" Foreground="{DynamicResource TodoTextPrimary}"
                                Text="{Binding WeekText}" VerticalAlignment="Center" />
                   </Grid>
+                  <Grid ColumnDefinitions="20,*" ColumnSpacing="8" IsVisible="{Binding HasCredit}">
+                    <TextBlock Grid.Column="0" Classes="icon" Text="&#xF19D;" FontSize="13"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoAccent}" />
+                    <TextBlock Grid.Column="1" FontSize="13.5" Foreground="{DynamicResource TodoTextPrimary}"
+                               Text="{Binding CreditText}" VerticalAlignment="Center" />
+                  </Grid>
+                  <TextBlock FontSize="12.5" TextWrapping="Wrap" IsVisible="{Binding HasNote}"
+                             Foreground="{DynamicResource TodoTextSecondary}"
+                             Text="{Binding NoteText}" />
                 </StackPanel>
+
+                <!-- 移动端课程配色快选 + 单次停课 -->
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" VerticalAlignment="Center">
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#3B82F6" Tag="#3B82F6" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#22C55E" Tag="#22C55E" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#F97316" Tag="#F97316" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#A855F7" Tag="#A855F7" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#EC4899" Tag="#EC4899" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#06B6D4" Tag="#06B6D4" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#EAB308" Tag="#EAB308" Click="OnCourseColorSwatchClick" />
+                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#64748B" Tag="#64748B" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tool" Content="默认色" Padding="8,3" FontSize="11.5" IsVisible="{Binding HasCustomColor}"
+                          Click="OnCourseColorResetClick" />
+                </WrapPanel>
+
+                <Button Classes="outline" Content="本次停课（不影响其它周次）"
+                        HorizontalAlignment="Stretch"
+                        IsVisible="{Binding HasBlockDate}"
+                        Click="OnCancelSingleCourseClick" />
 
                 <Border IsVisible="{Binding IsOtherWeek}"
                         Background="{DynamicResource TodoWarningBackground}"
@@ -496,6 +600,84 @@
         </DataTemplate>
       </ContentControl.ContentTemplate>
     </ContentControl>
+
+    <!-- 新建多课表轻弹窗（桌面与 Android 通用） -->
+    <Grid Grid.RowSpan="3" Name="NewTimetableOverlay" IsVisible="False">
+      <Border Background="#55000000" PointerPressed="OnCloseNewTimetableOverlay" />
+      <Border Classes="tt-detail" MaxWidth="340" Margin="16" Padding="18"
+              HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="14"
+              Background="{DynamicResource TodoDialogBackground}">
+        <StackPanel Spacing="12">
+          <TextBlock Text="新建空白课表" FontSize="16" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <TextBlock Text="可用于管理辅修课表、考研自习表或好友课表，随时一键切换。" FontSize="12"
+                     TextWrapping="Wrap" Foreground="{DynamicResource TodoTextSecondary}" />
+          <TextBox Name="NewTimetableNameBox" PlaceholderText="例如：大二下辅修 / 好友课表" />
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Classes="outline" Content="取消" Padding="12,6" Click="OnCloseNewTimetableOverlayClick" />
+            <Button Classes="primary" Content="创建并切换" Padding="12,6" Click="OnConfirmCreateTimetableClick" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <!-- 节假日按日调休与停课管理轻弹窗（桌面与 Android 通用） -->
+    <Grid Grid.RowSpan="3" Name="SwapOverrideOverlay" IsVisible="False">
+      <Border Background="#55000000" PointerPressed="OnCloseSwapOverlay" />
+      <Border Classes="tt-detail" MaxWidth="380" Margin="16" Padding="18"
+              HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="14"
+              Background="{DynamicResource TodoDialogBackground}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="节假日调休与停课管理" FontSize="16" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <TextBlock Text="例如国庆/五一调休：选择某一天，改为放假停课或按指定星期的课表上课。周视图、今日课程、课前提醒与 ICS 导出将同步生效。"
+                     FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TodoTextSecondary}" />
+          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="日期" FontSize="12" VerticalAlignment="Center" />
+            <TextBox Grid.Row="0" Grid.Column="1" Name="SwapDateBox" PlaceholderText="yyyy-MM-dd，如 2026-10-10" />
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="安排" FontSize="12" VerticalAlignment="Center" />
+            <ComboBox Grid.Row="1" Grid.Column="1" Name="SwapTargetCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+              <ComboBoxItem Content="放假停课（全天无课）" />
+              <ComboBoxItem Content="按周一课表上课" />
+              <ComboBoxItem Content="按周二课表上课" />
+              <ComboBoxItem Content="按周三课表上课" />
+              <ComboBoxItem Content="按周四课表上课" />
+              <ComboBoxItem Content="按周五课表上课" />
+              <ComboBoxItem Content="按周六课表上课" />
+              <ComboBoxItem Content="按周日课表上课" />
+            </ComboBox>
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="备注" FontSize="12" VerticalAlignment="Center" />
+            <TextBox Grid.Row="2" Grid.Column="1" Name="SwapNoteBox" PlaceholderText="可选，如：国庆调休" />
+          </Grid>
+
+          <!-- 当前已有调休/停课记录 -->
+          <StackPanel Spacing="4" IsVisible="{Binding HasScheduleOverrides}">
+            <TextBlock Text="已设置的调休 / 停课记录" FontSize="12" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <ScrollViewer MaxHeight="130">
+              <ItemsControl ItemsSource="{Binding ScheduleOverrides}">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:ScheduleOverride">
+                    <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                      <TextBlock Grid.Column="0" Text="{Binding Note}" FontSize="11.5"
+                                 TextWrapping="Wrap" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                      <Button Grid.Column="1" Classes="tool" Content="撤销" Padding="8,3" FontSize="11"
+                              Click="OnRemoveOverrideItemClick" />
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+            </ScrollViewer>
+          </StackPanel>
+
+          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+            <Button Classes="outline" Content="关闭" Padding="12,6" Click="OnCloseSwapOverlayClick" />
+            <Button Classes="primary" Content="应用调休" Padding="12,6" Click="OnConfirmSwapOverrideClick" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
   </Grid>
   </Border>
 </UserControl>

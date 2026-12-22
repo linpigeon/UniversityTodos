@@ -16,7 +16,7 @@
     改版本号时只改这一处；发布脚本会校验它与 tag 是否一致。
   -->
   <PropertyGroup>
-    <Version>1.7.2</Version>
+    <Version>1.8.0</Version>
     <!--
       用户可见的产品名（exe 属性对话框、任务管理器描述等）。
       程序集名/命名空间自 2026-10 全量改名起与产品名一致（UniversityTodos.*）；
@@ -42,5 +42,13 @@
   -->
   <PropertyGroup>
     <RestorePackagesPath>$(MSBuildThisFileDirectory).nuget-packages</RestorePackagesPath>
+    <!-- 启用 Visual Studio / MSBuild 快速增量构建，避免无变更时重跑复制和重编。 -->
+    <AccelerateBuildsInVisualStudio>true</AccelerateBuildsInVisualStudio>
+  </PropertyGroup>
+
+  <!-- Debug 下跳过 Git 仓库扫描与 SourceLink 生成（实测每次增量都遍历整个仓库未跟踪文件），Release 保持完整信息。 -->
+  <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+    <EnableSourceControlManagerQueries>false</EnableSourceControlManagerQueries>
+    <IncludeSourceRevisionId>false</IncludeSourceRevisionId>
   </PropertyGroup>
 </Project>

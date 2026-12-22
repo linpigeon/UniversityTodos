@@ -43,19 +43,50 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// 打开按钮文案：作业直达答题页，公告直达公告详情，其他类型落到课程页。
     /// Android 上优先拉起雨课堂 App。
     /// </summary>
-    public string OpenButtonText => OperatingSystem.IsAndroid()
-        ? Kind switch
+    public string OpenButtonText => Model.Source switch
+    {
+        TodoSource.Chaoxing => Kind switch
         {
-            TodoKind.Homework => "在雨课堂中打开该作业",
-            TodoKind.Announcement => "在雨课堂中打开该公告",
-            _ => "在雨课堂中打开该课程",
-        }
-        : Kind switch
-        {
-            TodoKind.Homework => "在浏览器中打开该作业",
-            TodoKind.Announcement => "在浏览器中打开该公告",
-            _ => "在浏览器中打开该课程",
-        };
+            TodoKind.Homework => Model.Id.StartsWith("hw-cx-exam-", StringComparison.Ordinal)
+                ? "在学习通中打开该考试"
+                : "在学习通中打开作业列表",
+            TodoKind.Announcement => "在学习通中打开该公告",
+            _ => "在学习通中打开该课程",
+        },
+        TodoSource.Pigai => "在批改网中打开该作文",
+        _ => OperatingSystem.IsAndroid()
+            ? Kind switch
+            {
+                TodoKind.Homework => "在雨课堂中打开该作业",
+                TodoKind.Announcement => "在雨课堂中打开该公告",
+                _ => "在雨课堂中打开该课程",
+            }
+            : Kind switch
+            {
+                TodoKind.Homework => "在浏览器中打开该作业",
+                TodoKind.Announcement => "在浏览器中打开该公告",
+                _ => "在浏览器中打开该课程",
+            },
+    };
+
+    /// <summary>详情页平台状态行标签：按来源区分学习通 / 批改网 / 雨课堂。</summary>
+    public string PlatformStatusLabel => Model.Source switch
+    {
+        TodoSource.Chaoxing => "学习通状态",
+        TodoSource.Pigai => "批改网状态",
+        _ => "雨课堂完成状态",
+    };
+
+    /// <summary>详情页正文/备注卡标题：公告显示「公告内容」，其余显示「备注与要点」。</summary>
+    public string NoteHeaderText => Kind == TodoKind.Announcement ? "公告内容" : "备注与要点";
+
+    /// <summary>详情页时间行标签：公告显示「发布时间」，作业/待办显示「截止时间」。</summary>
+    public string TimeFieldLabel => Kind == TodoKind.Announcement ? "发布时间" : "截止时间";
+
+    /// <summary>列表与详情统一时间文本：公告优先显示发布时间，其余显示截止时间。</summary>
+    public string DisplayTimeText => Kind == TodoKind.Announcement && Model.PublishedAt is { } pub
+        ? pub.ToString("MM-dd HH:mm")
+        : DueText;
 
     [ObservableProperty]
     private bool _isSelected;
@@ -227,8 +258,17 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
             ? "平台已判定完成"
             : (IsDone ? "取消已完成标记" : "标记为已完成");
 
-    /// <summary>统一状态展示文案：本地勾选或平台完成均显示「已完成」。</summary>
-    public string EffectiveStatusText => IsEffectivelyCompleted ? "已完成" : StatusText;
+    /// <summary>统一状态展示文案：平台有细粒度状态（如「待批阅」「已完成 · 95 分」）时优先展示，本地勾选则显示「已完成」。</summary>
+    public string EffectiveStatusText =>
+        IsCompletedOnServer && !string.IsNullOrWhiteSpace(Model.PlatformStatusText)
+            ? Model.PlatformStatusText
+            : IsEffectivelyCompleted ? "已完成" : StatusText;
+
+    /// <summary>右侧绿色完成徽标文案：待批阅显示「待批阅」，其余已完成显示「已完成」。</summary>
+    public string CompletedBadgeText =>
+        IsCompletedOnServer && Model.PlatformStatusText is { Length: > 0 } s && s.StartsWith("待批阅", StringComparison.Ordinal)
+            ? "待批阅"
+            : "已完成";
 
     /// <summary>是否显示「已过期」徽标：已完成事项不再显示已过期。</summary>
     public bool ShowOverdueBadge => !IsEffectivelyCompleted && IsOverdue;

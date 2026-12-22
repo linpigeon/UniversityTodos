@@ -2,14 +2,17 @@
 
 const http = require('node:http');
 const crypto = require('node:crypto');
+const zlib = require('node:zlib');
 const { authenticateContext, extractBearerToken, getClientIp, MIN_TOKEN_LENGTH, RateLimiter } = require('./auth.cjs');
 const { DEVICE_ID_RE, resolveDeviceContext } = require('./device.cjs');
 const { validateRegistration, validateDeviceSettingsPatch } = require('./validation.cjs');
 const { resolveServiceAllocation } = require('./push-dispatcher.cjs');
 const { renderAdminHtml } = require('./admin-ui.cjs');
+const { renderFeedbackAdminHtml } = require('./feedback-admin-ui.cjs');
 
 const SYNC_MAX_BODY_BYTES = 1024 * 1024; // 1 MB
 const PUSH_MAX_BODY_BYTES = 2 * 1024 * 1024; // 2 MB
+const FEEDBACK_MAX_BODY_BYTES = 1536 * 1024; // 1.5 MB
 const AUTH_MAX_BODY_BYTES = 32 * 1024; // 32 KB
 const AVATAR_MAX_RAW_BYTES = 256 * 1024; // 256 KB
 const AVATAR_MAX_JSON_BYTES = 400 * 1024; // Base64 JSON 封装上限
@@ -131,7 +134,19 @@ function readJsonBody(req, maxBytes = SYNC_MAX_BODY_BYTES) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      const text = Buffer.concat(chunks).toString('utf8').trim();
+      let rawBuf = Buffer.concat(chunks);
+      const encoding = String(req.headers['content-encoding'] || '').trim().toLowerCase();
+      if (encoding === 'gzip' && rawBuf.length > 0) {
+        try {
+          rawBuf = zlib.gunzipSync(rawBuf, { maxOutputLength: maxBytes * 2 });
+        } catch (_) {
+          const err = new Error('invalid gzip body');
+          err.statusCode = 400;
+          reject(err);
+          return;
+        }
+      }
+      const text = rawBuf.toString('utf8').trim();
       if (!text) {
         resolve({});
         return;
@@ -176,6 +191,8 @@ function createCloudApp({
   syncStore = null,
   pushStore = null,
   notificationStore = null,
+  adaptFeedbackStore = null,
+  academicRulesStore = null,
   poller = null,
   pushClient = null,
   huaweiRouter = null,
@@ -192,11 +209,13 @@ function createCloudApp({
   /** @type {Map<string, Set<{ deviceId: string, connectedAtMs: number, res: http.ServerResponse }>>} */
   const sseClients = new Map();
   const adminHtml = enableAdminUi ? renderAdminHtml() : '';
+  const feedbackAdminHtml = enableAdminUi ? renderFeedbackAdminHtml() : '';
   const loginLimiter = new RateLimiter(20, 15 * 60_000);
   const registerLimiter = new RateLimiter(10, 60 * 60_000);
   const claimLimiter = new RateLimiter(120, 15 * 60_000);
   const pairExchangeLimiter = new RateLimiter(20, 15 * 60_000);
   const relayLimiter = new RateLimiter(240, 60_000);
+  const feedbackSubmitLimiter = new RateLimiter(15, 60 * 60_000);
 
   function addSseClient(userId, client) {
     let set = sseClients.get(userId);
@@ -378,6 +397,8 @@ function createCloudApp({
     sync: Boolean(enableSync && syncStore),
     push: Boolean(enablePush && pushStore && poller),
     pushRelay: Boolean(relayServer && relayServer.enabled && huaweiRouter && huaweiRouter.hasDirectProfiles()),
+    adaptFeedback: Boolean(adaptFeedbackStore),
+    academicRules: Boolean(academicRulesStore),
     adminUi: Boolean(enableAdminUi),
   };
 
@@ -439,8 +460,13 @@ function createCloudApp({
       const url = new URL(req.url || '/', 'http://localhost');
       const pathname = url.pathname.replace(/\/+$/, '') || '/';
 
-      // 1. 公开元信息与探活
+      // 1. 公开元信息与探活（若通过 feeback.* / feedback.* 域名访问根路径，直接呈现高校适配反馈管理后台）
       if (req.method === 'GET' && pathname === '/') {
+        const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+        if (modules.adminUi && modules.adaptFeedback && (reqHost.startsWith('feeback.') || reqHost.startsWith('feedback.'))) {
+          sendHtml(res, 200, feedbackAdminHtml);
+          return;
+        }
         const endpoints = ['/healthz', '/v1/status'];
         if (modules.auth) {
           endpoints.push(
@@ -463,7 +489,9 @@ function createCloudApp({
         if (notificationStore) endpoints.push('/v1/notifications');
         if (modules.push) endpoints.push('/v1/devices/:id', '/v1/devices/cleanup', '/v1/devices/:id/poll', '/v1/devices/:id/test-push');
         if (modules.pushRelay) endpoints.push('/v1/push/relay');
-        if (modules.adminUi) endpoints.push('/admin');
+        if (modules.adaptFeedback) endpoints.push('/v1/adapt-feedback', '/v1/adapt-feedback/health', '/v1/admin/adapt-feedback');
+        if (modules.academicRules) endpoints.push('/v1/academic-rules/manifest', '/v1/academic-rules/latest', '/v1/admin/academic-rules');
+        if (modules.adminUi) endpoints.push('/admin', '/feedback-admin');
         sendJson(res, 200, {
           service: 'UniversityTodos Cloud Server',
           status: 'ok',
@@ -489,6 +517,257 @@ function createCloudApp({
 
       if (req.method === 'GET' && pathname === '/admin' && modules.adminUi) {
         sendHtml(res, 200, adminHtml);
+        return;
+      }
+
+      if (req.method === 'GET' && pathname === '/feedback-admin' && modules.adminUi && modules.adaptFeedback) {
+        sendHtml(res, 200, feedbackAdminHtml);
+        return;
+      }
+
+      // 1.5 高校教务适配反馈（公开提交 + 管理员查看/下载/状态管理）
+      if (req.method === 'GET' && (pathname === '/v1/adapt-feedback/health' || pathname === '/api/v1/adapt-feedback/health')) {
+        sendJson(res, 200, {
+          ok: true,
+          enabled: modules.adaptFeedback,
+          service: 'university-todos-adapt-feedback',
+          serverTimeMs: now(),
+        });
+        return;
+      }
+
+      if (req.method === 'POST' && (pathname === '/v1/adapt-feedback' || pathname === '/api/v1/adapt-feedback')) {
+        if (!modules.adaptFeedback) {
+          sendJson(res, 503, { error: 'adapt feedback module is disabled' });
+          return;
+        }
+        const ip = getClientIp(req);
+        if (feedbackSubmitLimiter.isLimited(ip, now())) {
+          sendJson(res, 429, { error: '提交过于频繁，请稍后再试（每小时最多 15 次）' });
+          return;
+        }
+        const body = await readJsonBody(req, FEEDBACK_MAX_BODY_BYTES);
+        feedbackSubmitLimiter.hit(ip, now());
+        const created = adaptFeedbackStore.create(body, { clientIp: ip, nowMs: now() });
+        sendJson(res, 201, {
+          ok: true,
+          ...created,
+          message: `已收到「${created.schoolName}」的适配申请（工单号 ${created.ticketNo}）`,
+        });
+        return;
+      }
+
+      if (pathname === '/v1/admin/adapt-feedback' || pathname.startsWith('/v1/admin/adapt-feedback/')) {
+        if (!modules.adaptFeedback) {
+          sendJson(res, 503, { error: 'adapt feedback module is disabled' });
+          return;
+        }
+        const auth = resolveAuth(req);
+        if (!auth) {
+          sendJson(res, 401, { error: 'unauthorized' });
+          return;
+        }
+        if (auth.role !== 'admin') {
+          sendJson(res, 403, { error: '仅管理员可执行此操作' });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/v1/admin/adapt-feedback') {
+          const result = adaptFeedbackStore.list({
+            status: url.searchParams.get('status') || '',
+            category: url.searchParams.get('category') || '',
+            q: url.searchParams.get('q') || '',
+            limit: url.searchParams.get('limit') || '50',
+            offset: url.searchParams.get('offset') || '0',
+          });
+          sendJson(res, 200, { ok: true, ...result });
+          return;
+        }
+
+        const fbMatch = pathname.match(/^\/v1\/admin\/adapt-feedback\/(\d+)(\/download)?$/);
+        if (!fbMatch) {
+          sendJson(res, 404, { error: 'not found' });
+          return;
+        }
+        const fbId = Number.parseInt(fbMatch[1], 10);
+        const isDownload = fbMatch[2] === '/download';
+
+        if (req.method === 'GET' && isDownload) {
+          const item = adaptFeedbackStore.getById(fbId, { includeHtml: true });
+          if (!item) {
+            sendJson(res, 404, { error: '工单不存在' });
+            return;
+          }
+          const fmt = String(url.searchParams.get('format') || 'html').toLowerCase();
+          if (fmt === 'json') {
+            const jsonText = JSON.stringify(item, null, 2);
+            const buf = Buffer.from(jsonText, 'utf8');
+            res.writeHead(200, {
+              'Content-Type': 'application/json; charset=utf-8',
+              'Content-Disposition': `attachment; filename="${item.ticketNo}.json"`,
+              'Cache-Control': 'no-store',
+              'X-Content-Type-Options': 'nosniff',
+              'Content-Length': buf.length,
+            });
+            res.end(buf);
+            return;
+          }
+          const htmlBuf = Buffer.from(item.html || '', 'utf8');
+          res.writeHead(200, {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Disposition': `attachment; filename="${item.ticketNo}.html"`,
+            'Cache-Control': 'no-store',
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Security-Policy': "sandbox",
+            'Content-Length': htmlBuf.length,
+          });
+          res.end(htmlBuf);
+          return;
+        }
+
+        if (req.method === 'GET' && !isDownload) {
+          const item = adaptFeedbackStore.getById(fbId, { includeHtml: true });
+          if (!item) {
+            sendJson(res, 404, { error: '工单不存在' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, item });
+          return;
+        }
+
+        if (req.method === 'PATCH' && !isDownload) {
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
+          const updated = adaptFeedbackStore.update(fbId, {
+            status: body.status,
+            adminNote: body.adminNote,
+          }, now());
+          if (!updated) {
+            sendJson(res, 404, { error: '工单不存在' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, item: updated });
+          return;
+        }
+
+        if (req.method === 'DELETE' && !isDownload) {
+          const removed = adaptFeedbackStore.remove(fbId);
+          if (!removed) {
+            sendJson(res, 404, { error: '工单不存在' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, id: fbId });
+          return;
+        }
+
+        sendJson(res, 405, { error: '请求方法不允许' });
+        return;
+      }
+
+      // 1.6 教务适配资源包热更新（公开只读拉取 + 管理员在线发布/历史管理）
+      if (req.method === 'GET' && (pathname === '/v1/academic-rules/manifest' || pathname === '/api/v1/academic-rules/manifest')) {
+        if (!modules.academicRules) {
+          sendJson(res, 503, { error: 'academic rules module is disabled' });
+          return;
+        }
+        const latest = academicRulesStore.getLatest();
+        sendJson(res, 200, {
+          ok: true,
+          schemaVersion: latest.schemaVersion,
+          rulesVersion: latest.rulesVersion,
+          sha256: latest.sha256,
+          changelog: latest.changelog,
+          extraSchoolsCount: latest.extraSchoolsCount,
+          aliasRulesCount: latest.aliasRulesCount,
+          scriptsCount: latest.scriptsCount,
+          updatedAt: latest.pack.updatedAt,
+          downloadUrl: '/v1/academic-rules/latest',
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && (pathname === '/v1/academic-rules/latest' || pathname === '/api/v1/academic-rules/latest')) {
+        if (!modules.academicRules) {
+          sendJson(res, 503, { error: 'academic rules module is disabled' });
+          return;
+        }
+        const latest = academicRulesStore.getLatest();
+        const etag = `"${latest.sha256}"`;
+        const inm = String(req.headers['if-none-match'] || '').trim();
+        if (inm && inm === etag) {
+          res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
+          res.end();
+          return;
+        }
+        const buf = Buffer.from(latest.packJson, 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          ETag: etag,
+          'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Length': buf.length,
+        });
+        res.end(buf);
+        return;
+      }
+
+      if (pathname === '/v1/admin/academic-rules' || pathname.startsWith('/v1/admin/academic-rules/')) {
+        if (!modules.academicRules) {
+          sendJson(res, 503, { error: 'academic rules module is disabled' });
+          return;
+        }
+        const auth = resolveAuth(req);
+        if (!auth) {
+          sendJson(res, 401, { error: 'unauthorized' });
+          return;
+        }
+        if (auth.role !== 'admin') {
+          sendJson(res, 403, { error: '仅管理员可执行此操作' });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/v1/admin/academic-rules') {
+          const latest = academicRulesStore.getLatest();
+          const history = academicRulesStore.listHistory(30);
+          sendJson(res, 200, {
+            ok: true,
+            latest: {
+              id: latest.id,
+              rulesVersion: latest.rulesVersion,
+              schemaVersion: latest.schemaVersion,
+              changelog: latest.changelog,
+              sha256: latest.sha256,
+              extraSchoolsCount: latest.extraSchoolsCount,
+              aliasRulesCount: latest.aliasRulesCount,
+              scriptsCount: latest.scriptsCount,
+              publishedBy: latest.publishedBy,
+              createdAt: latest.createdAt,
+              pack: latest.pack,
+            },
+            history,
+          });
+          return;
+        }
+
+        if ((req.method === 'PUT' || req.method === 'POST') && pathname === '/v1/admin/academic-rules') {
+          const body = await readJsonBody(req, PUSH_MAX_BODY_BYTES);
+          const published = academicRulesStore.publish(body, { publishedBy: auth.userId, nowMs: now() });
+          sendJson(res, 201, { ok: true, published });
+          return;
+        }
+
+        const delRuleMatch = pathname.match(/^\/v1\/admin\/academic-rules\/(\d+)$/);
+        if (req.method === 'DELETE' && delRuleMatch) {
+          const rid = Number.parseInt(delRuleMatch[1], 10);
+          const removed = academicRulesStore.remove(rid);
+          if (!removed) {
+            sendJson(res, 404, { error: '资源版本不存在' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, id: rid });
+          return;
+        }
+
+        sendJson(res, 405, { error: '请求方法不允许' });
         return;
       }
 
@@ -1429,6 +1708,114 @@ function createCloudApp({
           });
           return;
         }
+        sendJson(res, 405, { error: '请求方法不允许' });
+        return;
+      }
+
+      // 1.6 教务适配资源包热更新（公开只读拉取 + 管理员在线发布/历史管理）
+      if (req.method === 'GET' && (pathname === '/v1/academic-rules/manifest' || pathname === '/api/v1/academic-rules/manifest')) {
+        if (!modules.academicRules) {
+          sendJson(res, 503, { error: 'academic rules module is disabled' });
+          return;
+        }
+        const latest = academicRulesStore.getLatest();
+        sendJson(res, 200, {
+          ok: true,
+          schemaVersion: latest.schemaVersion,
+          rulesVersion: latest.rulesVersion,
+          sha256: latest.sha256,
+          changelog: latest.changelog,
+          extraSchoolsCount: latest.extraSchoolsCount,
+          aliasRulesCount: latest.aliasRulesCount,
+          scriptsCount: latest.scriptsCount,
+          updatedAt: latest.pack.updatedAt,
+          downloadUrl: '/v1/academic-rules/latest',
+        });
+        return;
+      }
+
+      if (req.method === 'GET' && (pathname === '/v1/academic-rules/latest' || pathname === '/api/v1/academic-rules/latest')) {
+        if (!modules.academicRules) {
+          sendJson(res, 503, { error: 'academic rules module is disabled' });
+          return;
+        }
+        const latest = academicRulesStore.getLatest();
+        const etag = `"${latest.sha256}"`;
+        const inm = String(req.headers['if-none-match'] || '').trim();
+        if (inm && inm === etag) {
+          res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
+          res.end();
+          return;
+        }
+        const buf = Buffer.from(latest.packJson, 'utf8');
+        res.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8',
+          ETag: etag,
+          'Cache-Control': 'no-cache',
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Length': buf.length,
+        });
+        res.end(buf);
+        return;
+      }
+
+      if (pathname === '/v1/admin/academic-rules' || pathname.startsWith('/v1/admin/academic-rules/')) {
+        if (!modules.academicRules) {
+          sendJson(res, 503, { error: 'academic rules module is disabled' });
+          return;
+        }
+        const auth = resolveAuth(req);
+        if (!auth) {
+          sendJson(res, 401, { error: 'unauthorized' });
+          return;
+        }
+        if (auth.role !== 'admin') {
+          sendJson(res, 403, { error: '仅管理员可执行此操作' });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/v1/admin/academic-rules') {
+          const latest = academicRulesStore.getLatest();
+          const history = academicRulesStore.listHistory(30);
+          sendJson(res, 200, {
+            ok: true,
+            latest: {
+              id: latest.id,
+              rulesVersion: latest.rulesVersion,
+              schemaVersion: latest.schemaVersion,
+              changelog: latest.changelog,
+              sha256: latest.sha256,
+              extraSchoolsCount: latest.extraSchoolsCount,
+              aliasRulesCount: latest.aliasRulesCount,
+              scriptsCount: latest.scriptsCount,
+              publishedBy: latest.publishedBy,
+              createdAt: latest.createdAt,
+              pack: latest.pack,
+            },
+            history,
+          });
+          return;
+        }
+
+        if ((req.method === 'PUT' || req.method === 'POST') && pathname === '/v1/admin/academic-rules') {
+          const body = await readJsonBody(req, PUSH_MAX_BODY_BYTES);
+          const published = academicRulesStore.publish(body, { publishedBy: auth.userId, nowMs: now() });
+          sendJson(res, 201, { ok: true, published });
+          return;
+        }
+
+        const delRuleMatch = pathname.match(/^\/v1\/admin\/academic-rules\/(\d+)$/);
+        if (req.method === 'DELETE' && delRuleMatch) {
+          const rid = Number.parseInt(delRuleMatch[1], 10);
+          const removed = academicRulesStore.remove(rid);
+          if (!removed) {
+            sendJson(res, 404, { error: '资源版本不存在' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, id: rid });
+          return;
+        }
+
         sendJson(res, 405, { error: '请求方法不允许' });
         return;
       }

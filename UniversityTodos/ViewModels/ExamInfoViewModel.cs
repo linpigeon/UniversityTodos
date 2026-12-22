@@ -13,11 +13,13 @@ namespace UniversityTodos.ViewModels;
 
 public sealed class ExamListItemViewModel(ExamInfo item)
 {
+    public ExamInfo Model => item;
+    public bool IsManual => string.Equals(item.CourseCode, ExamInfoViewModel.ManualCourseCode, StringComparison.Ordinal);
     public string CourseName => item.CourseName;
     public DateTime StartAt => item.StartAt;
     public DateTime EndAt => item.EndAt;
     public string RoomLocation => item.Location;
-    public string CourseCodeText => string.IsNullOrWhiteSpace(item.CourseCode) ? "" : $"课程代码 {item.CourseCode}";
+    public string CourseCodeText => string.IsNullOrWhiteSpace(item.CourseCode) || IsManual ? "" : $"课程代码 {item.CourseCode}";
     public string ExamName => string.IsNullOrWhiteSpace(item.ExamName) ? "考试" : item.ExamName;
     public string DateText => item.StartAt.ToString("yyyy-MM-dd ddd", CultureInfo.GetCultureInfo("zh-CN"));
     public string TimeText => $"{item.StartAt:HH:mm} – {item.EndAt:HH:mm}";
@@ -30,17 +32,19 @@ public sealed class ExamListItemViewModel(ExamInfo item)
     public string CollegeText => string.IsNullOrWhiteSpace(item.College) ? "" : item.College;
     public string RetakeText => item.RetakeFlag == "是" ? "重修" : "";
     public string RemarkText => string.IsNullOrWhiteSpace(item.Remark) ? "" : $"备注：{item.Remark}";
+    public bool ShowNonManualRemark => !IsManual && RemarkText.Length > 0;
 }
 
 public sealed partial class ExamInfoViewModel : ViewModelBase
 {
+    public const string ManualCourseCode = "MANUAL";
     private readonly ExamCacheStore _store;
     private List<ExamInfo> _allItems = [];
 
     public ExamInfoViewModel(ExamCacheStore? store = null)
     {
         _store = store ?? new ExamCacheStore();
-        var term = AppSettings.Current.Term;
+        var term = AppSettings.ResolveDisplayTerm(AppSettings.Current.Term);
         _academicYear = term / 100;
         _semesterIndex = Math.Clamp(term % 100 - 1, 0, 2);
     }
@@ -99,7 +103,8 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
     {
         var now = DateTimeOffset.Now;
         var updated = _allItems
-            .Where(item => item.AcademicYear != AcademicYear || item.Semester != Semester)
+            .Where(item => item.AcademicYear != AcademicYear || item.Semester != Semester
+                           || string.Equals(item.CourseCode, ManualCourseCode, StringComparison.Ordinal))
             .Concat(items)
             .ToList();
         await _store.SaveAsync(new ExamCacheFile
@@ -112,6 +117,82 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
         _allItems = updated;
         LastUpdated = now;
         ApplyFilter();
+    }
+
+    /// <summary>手动补录一场考试（适用于只在学院通知/课程群公布考场的课程，教务刷新时不覆盖）。</summary>
+    public async Task<(bool Ok, string Message)> AddManualExamAsync(
+        string courseName,
+        string dateText,
+        string startClock,
+        string endClock,
+        string? location,
+        string? seatNumber,
+        string? remark,
+        CancellationToken ct = default)
+    {
+        var name = (courseName ?? string.Empty).Trim();
+        if (name.Length == 0) return (false, "请填写课程名称。");
+
+        var combined = $"{(dateText ?? string.Empty).Trim()} {(startClock ?? string.Empty).Trim()}-{(endClock ?? string.Empty).Trim()}";
+        if (!UniversalAcademicParser.TryParseFlexibleExamTime(combined, out var startAt, out var endAt))
+            return (false, "考试日期或起止时间格式无效（日期如 2026-06-20，时间如 09:00 至 11:00，且结束需晚于开始）。");
+
+        var item = new ExamInfo
+        {
+            AcademicYear = AcademicYear,
+            Semester = Semester,
+            CourseName = name,
+            CourseCode = ManualCourseCode,
+            ExamName = "手动添加",
+            ExamMethod = "线下",
+            Location = (location ?? string.Empty).Trim(),
+            SeatNumber = (seatNumber ?? string.Empty).Trim(),
+            Remark = (remark ?? string.Empty).Trim(),
+            StartAt = startAt,
+            EndAt = endAt,
+        };
+
+        var updated = _allItems.Concat([item]).ToList();
+        var now = DateTimeOffset.Now;
+        await _store.SaveAsync(new ExamCacheFile
+        {
+            Items = updated,
+            LastAcademicYear = AcademicYear,
+            LastSemester = Semester,
+            SyncedAt = now,
+        }, ct).ConfigureAwait(true);
+        _allItems = updated;
+        LastUpdated = now;
+        ApplyFilter();
+        StatusMessage = $"已手动添加考试：{name}（{startAt:MM-dd HH:mm}）。";
+        return (true, StatusMessage);
+    }
+
+    /// <summary>删除指定考试记录并持久化。</summary>
+    public async Task RemoveExamAsync(ExamInfo target, CancellationToken ct = default)
+    {
+        var idx = _allItems.FindIndex(x =>
+            x.AcademicYear == target.AcademicYear
+            && x.Semester == target.Semester
+            && string.Equals(x.CourseName, target.CourseName, StringComparison.Ordinal)
+            && x.StartAt == target.StartAt
+            && string.Equals(x.Location, target.Location, StringComparison.Ordinal));
+        if (idx < 0) return;
+
+        var updated = _allItems.ToList();
+        updated.RemoveAt(idx);
+        var now = DateTimeOffset.Now;
+        await _store.SaveAsync(new ExamCacheFile
+        {
+            Items = updated,
+            LastAcademicYear = AcademicYear,
+            LastSemester = Semester,
+            SyncedAt = now,
+        }, ct).ConfigureAwait(true);
+        _allItems = updated;
+        LastUpdated = now;
+        ApplyFilter();
+        StatusMessage = $"已删除考试：{target.CourseName}。";
     }
 
     public void ApplyItemsForCheck(IReadOnlyList<ExamInfo> items)

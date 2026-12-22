@@ -1,10 +1,15 @@
 using System;
+using System.ComponentModel;
+using System.IO;
 using System.Linq;
+using System.Text;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
+using UniversityTodos.Models;
 using UniversityTodos.ViewModels;
 
 namespace UniversityTodos.Views;
@@ -55,7 +60,13 @@ public partial class TimetableView : UserControl
                 SyncGridDimensions, Avalonia.Threading.DispatcherPriority.Loaded);
 
         // DataContext 可能晚于 CompactMode 到达：两者任一变化都要把紧凑模式同步给 VM。
-        DataContextChanged += (_, _) => ApplyCompactMode();
+        DataContextChanged += (_, _) =>
+        {
+            BindTimetablePropertyChanged();
+            ApplyCompactMode();
+            UpdateCurrentTimeLinePosition();
+        };
+        BindTimetablePropertyChanged();
         ApplyCompactMode();
 
         // 空状态提示与详情面板的边界都按实测值写（原因见 ApplyEmptyStateBounds），
@@ -115,8 +126,38 @@ public partial class TimetableView : UserControl
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
+    private TimetableViewModels? _observedTimetable;
     private bool _trackingWeekSwipe;
     private Avalonia.Point _weekSwipeStart;
+
+    private void BindTimetablePropertyChanged()
+    {
+        if (_observedTimetable is not null)
+            _observedTimetable.PropertyChanged -= OnTimetablePropertyChanged;
+        _observedTimetable = Vm?.Timetable;
+        if (_observedTimetable is not null)
+            _observedTimetable.PropertyChanged += OnTimetablePropertyChanged;
+    }
+
+    private void OnTimetablePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(TimetableViewModels.ShowCurrentTimeLine)
+            or nameof(TimetableViewModels.CurrentTimeLineX)
+            or nameof(TimetableViewModels.CurrentTimeLineY)
+            or nameof(TimetableViewModels.CurrentTimeLineWidth)
+            or nameof(TimetableViewModels.Blocks))
+        {
+            UpdateCurrentTimeLinePosition();
+        }
+    }
+
+    private void UpdateCurrentTimeLinePosition()
+    {
+        if (Vm?.Timetable is not { } tt || !tt.ShowCurrentTimeLine) return;
+        Canvas.SetLeft(CurrentTimeLineMarker, Math.Max(0, tt.CurrentTimeLineX - 3.5));
+        Canvas.SetTop(CurrentTimeLineMarker, Math.Max(0, tt.CurrentTimeLineY - 4));
+        CurrentTimeLineMarker.Width = Math.Max(8, tt.CurrentTimeLineWidth + 3.5);
+    }
 
     /// <summary>
     /// 空状态提示的左右边界：**用实测 Bounds 直接写**，不用绑定。
@@ -367,4 +408,302 @@ public partial class TimetableView : UserControl
     private void OnExamsClick(object? sender, RoutedEventArgs e) => Vm?.OpenExamInfo();
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseTimetable();
+
+    // ---------------- 导入 / 导出菜单 ----------------
+
+    private async void OnImportWakeUpClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入 WakeUp 课表",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("WakeUp 课表文件")
+                    {
+                        Patterns = ["*.wakeup_schedule", "*.json", "*.txt"],
+                        MimeTypes = ["application/json", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var text = await reader.ReadToEndAsync();
+            await vm.ImportWakeUpScheduleAsync(text);
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导入 WakeUp 课表失败：{ex.Message}");
+        }
+    }
+
+    private async void OnExportWakeUpClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var content = vm.ExportWakeUpScheduleText();
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出 WakeUp 课表",
+                SuggestedFileName = $"{vm.ActiveTimetableName}.wakeup_schedule",
+                DefaultExtension = "wakeup_schedule",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("WakeUp 课表文件")
+                    {
+                        Patterns = ["*.wakeup_schedule"],
+                        MimeTypes = ["application/json", "text/plain"],
+                    },
+                ],
+            });
+            if (file is null) return;
+            await using var stream = await file.OpenWriteAsync();
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            await writer.WriteAsync(content);
+            await writer.FlushAsync();
+            vm.SetTimetableStatus($"已导出 WakeUp 课表到 {file.Name}。");
+            vm.ShowToast("WakeUp 课表已导出");
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导出 WakeUp 课表失败：{ex.Message}");
+        }
+    }
+
+    private async void OnImportIcsClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入标准日历 (.ics)",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("iCalendar 日历")
+                    {
+                        Patterns = ["*.ics"],
+                        MimeTypes = ["text/calendar", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync();
+            using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+            var text = await reader.ReadToEndAsync();
+            await vm.ImportIcsScheduleAsync(text);
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导入 ICS 日历失败：{ex.Message}");
+        }
+    }
+
+    private async void OnExportIcsClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var content = vm.ExportIcsScheduleText();
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出标准日历 (.ics)",
+                SuggestedFileName = $"{vm.ActiveTimetableName}.ics",
+                DefaultExtension = "ics",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("iCalendar 日历")
+                    {
+                        Patterns = ["*.ics"],
+                        MimeTypes = ["text/calendar"],
+                    },
+                ],
+            });
+            if (file is null) return;
+            await using var stream = await file.OpenWriteAsync();
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(false));
+            await writer.WriteAsync(content);
+            await writer.FlushAsync();
+            vm.SetTimetableStatus($"已导出标准日历到 {file.Name}（可直接导入系统日历）。");
+            vm.ShowToast("ICS 日历已导出");
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导出 ICS 失败：{ex.Message}");
+        }
+    }
+
+    // ---------------- 多课表与节假日调休菜单 ----------------
+
+    private void OnMoreMenuOpening(object? sender, EventArgs e)
+    {
+        if (sender is not MenuFlyout flyout || Vm is not { } vm) return;
+        flyout.Items.Clear();
+        PopulateTimetableAndOverrideMenu(flyout, vm);
+    }
+
+    private void OnMobileMenuOpening(object? sender, EventArgs e)
+    {
+        if (sender is not MenuFlyout flyout || Vm is not { } vm) return;
+        flyout.Items.Clear();
+
+        var jw = new MenuItem { Header = "按高校索引 / 教务网址导入（300+ 高校）" };
+        jw.Click += OnImportClick;
+        flyout.Items.Add(jw);
+
+        var impWake = new MenuItem { Header = "导入 WakeUp 课表 (.wakeup_schedule)…" };
+        impWake.Click += OnImportWakeUpClick;
+        flyout.Items.Add(impWake);
+
+        var impIcs = new MenuItem { Header = "导入标准日历 (.ics)…" };
+        impIcs.Click += OnImportIcsClick;
+        flyout.Items.Add(impIcs);
+
+        flyout.Items.Add(new Separator());
+
+        var expIcs = new MenuItem { Header = "导出标准日历 (.ics)…" };
+        expIcs.Click += OnExportIcsClick;
+        flyout.Items.Add(expIcs);
+
+        var expWake = new MenuItem { Header = "导出 WakeUp 课表 (.wakeup_schedule)…" };
+        expWake.Click += OnExportWakeUpClick;
+        flyout.Items.Add(expWake);
+
+        flyout.Items.Add(new Separator());
+        PopulateTimetableAndOverrideMenu(flyout, vm);
+    }
+
+    private void PopulateTimetableAndOverrideMenu(MenuFlyout flyout, MainViewModel vm)
+    {
+        var activeId = vm.CurrentSchedule.ActiveTimetableId;
+        foreach (var tt in vm.NamedTimetables)
+        {
+            var isCurrent = string.Equals(tt.Id, activeId, StringComparison.Ordinal);
+            var item = new MenuItem
+            {
+                Header = isCurrent ? $"✓ {tt.Name}（当前）" : $"切换课表：{tt.Name}",
+            };
+            var targetId = tt.Id;
+            item.Click += async (_, _) =>
+            {
+                try { await vm.SwitchTimetableAsync(targetId); }
+                catch (Exception ex) { vm.SetTimetableStatus($"切换课表失败：{ex.Message}"); }
+            };
+            flyout.Items.Add(item);
+        }
+
+        var addTt = new MenuItem { Header = "＋ 新建空白课表…" };
+        addTt.Click += (_, _) =>
+        {
+            NewTimetableNameBox.Text = string.Empty;
+            NewTimetableOverlay.IsVisible = true;
+        };
+        flyout.Items.Add(addTt);
+
+        if (vm.HasMultipleTimetables)
+        {
+            var delTt = new MenuItem { Header = $"删除当前课表（{vm.ActiveTimetableName}）" };
+            delTt.Click += async (_, _) =>
+            {
+                try { await vm.DeleteTimetableAsync(activeId); }
+                catch (Exception ex) { vm.SetTimetableStatus($"删除课表失败：{ex.Message}"); }
+            };
+            flyout.Items.Add(delTt);
+        }
+
+        flyout.Items.Add(new Separator());
+
+        var swapItem = new MenuItem { Header = "节假日按日调休 / 停课管理…" };
+        swapItem.Click += (_, _) =>
+        {
+            SwapDateBox.Text = DateTime.Today.ToString("yyyy-MM-dd");
+            SwapTargetCombo.SelectedIndex = 0;
+            SwapNoteBox.Text = string.Empty;
+            SwapOverrideOverlay.IsVisible = true;
+        };
+        flyout.Items.Add(swapItem);
+    }
+
+    // ---------------- 新建课表 / 调休轻弹窗事件 ----------------
+
+    private void OnCloseNewTimetableOverlay(object? sender, PointerPressedEventArgs e)
+    {
+        NewTimetableOverlay.IsVisible = false;
+        e.Handled = true;
+    }
+
+    private void OnCloseNewTimetableOverlayClick(object? sender, RoutedEventArgs e) =>
+        NewTimetableOverlay.IsVisible = false;
+
+    private async void OnConfirmCreateTimetableClick(object? sender, RoutedEventArgs e)
+    {
+        NewTimetableOverlay.IsVisible = false;
+        if (Vm is not { } vm) return;
+        try { await vm.CreateTimetableAsync(NewTimetableNameBox.Text ?? string.Empty); }
+        catch (Exception ex) { vm.SetTimetableStatus($"新建课表失败：{ex.Message}"); }
+    }
+
+    private void OnCloseSwapOverlay(object? sender, PointerPressedEventArgs e)
+    {
+        SwapOverrideOverlay.IsVisible = false;
+        e.Handled = true;
+    }
+
+    private void OnCloseSwapOverlayClick(object? sender, RoutedEventArgs e) =>
+        SwapOverrideOverlay.IsVisible = false;
+
+    private async void OnConfirmSwapOverrideClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        var date = (SwapDateBox.Text ?? string.Empty).Trim();
+        var subWeekday = Math.Clamp(SwapTargetCombo.SelectedIndex, 0, 7);
+        var note = SwapNoteBox.Text;
+        try
+        {
+            await vm.AddWeekdaySwapOverrideAsync(date, subWeekday, note);
+            SwapOverrideOverlay.IsVisible = false;
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"保存调休失败：{ex.Message}");
+        }
+    }
+
+    private async void OnRemoveOverrideItemClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || sender is not Control { DataContext: ScheduleOverride ov }) return;
+        try { await vm.RemoveOverrideAsync(ov.Id); }
+        catch (Exception ex) { vm.SetTimetableStatus($"撤销调休失败：{ex.Message}"); }
+    }
+
+    // ---------------- 课程详情快操作：自定义配色 / 本次停课 ----------------
+
+    private async void OnCourseColorSwatchClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Timetable.SelectedBlock is not { } block) return;
+        if (sender is not Control { Tag: string hex }) return;
+        try { await vm.SetCourseColorAsync(block.Model.Name, hex); }
+        catch (Exception ex) { vm.SetTimetableStatus($"修改课程颜色失败：{ex.Message}"); }
+    }
+
+    private async void OnCourseColorResetClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Timetable.SelectedBlock is not { } block) return;
+        try { await vm.SetCourseColorAsync(block.Model.Name, null); }
+        catch (Exception ex) { vm.SetTimetableStatus($"恢复课程颜色失败：{ex.Message}"); }
+    }
+
+    private async void OnCancelSingleCourseClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Timetable.SelectedBlock is not { } block) return;
+        if (string.IsNullOrWhiteSpace(block.BlockDate)) return;
+        try { await vm.CancelCourseOnDateAsync(block.BlockDate, block.Model.Id, block.Model.Name); }
+        catch (Exception ex) { vm.SetTimetableStatus($"单次停课失败：{ex.Message}"); }
+    }
 }

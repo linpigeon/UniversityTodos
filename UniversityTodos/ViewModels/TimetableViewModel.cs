@@ -26,23 +26,37 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
         string? resolvedStartTime = null,
         string? resolvedEndTime = null,
         string? matchedScheduleName = null,
-        bool isCustomTime = false)
+        bool isCustomTime = false,
+        int? displayWeekday = null,
+        string? blockDate = null,
+        string? overrideLocation = null,
+        int? overrideStartPeriod = null,
+        int? overrideEndPeriod = null,
+        string? overrideBadgeText = null,
+        bool? isCurrentWeekOverride = null)
     {
         Model = item;
         Rect = rect;
         _rowHeight = owner.CurrentRowHeight;
         CompactMode = owner.CompactMode;
-        Fill = CourseColor.For(item.Name, owner.IsDarkTheme).Fill;
-        Line = CourseColor.For(item.Name, owner.IsDarkTheme).Line;
-        TextColor = CourseColor.For(item.Name, owner.IsDarkTheme).Text;
+        var palette = CourseColor.Resolve(item.Name, item.CustomColor, owner.IsDarkTheme);
+        Fill = palette.Fill;
+        Line = palette.Line;
+        TextColor = palette.Text;
         Name = string.IsNullOrWhiteSpace(item.Name) ? "（未命名课程）" : item.Name;
+        DisplayWeekday = displayWeekday ?? item.Weekday;
+        BlockDate = blockDate ?? string.Empty;
+        Location = overrideLocation ?? item.Location;
+        DisplayStartPeriod = overrideStartPeriod ?? item.StartPeriod;
+        DisplayEndPeriod = overrideEndPeriod ?? item.EndPeriod;
+        OverrideBadgeText = overrideBadgeText ?? string.Empty;
         DetailText = string.Join(" · ",
-            new[] { item.Teacher, item.Location }.Where(s => !string.IsNullOrWhiteSpace(s)));
+            new[] { item.Teacher, Location }.Where(s => !string.IsNullOrWhiteSpace(s)));
         StartTime = string.IsNullOrWhiteSpace(resolvedStartTime) ? item.StartTime : resolvedStartTime;
         EndTime = string.IsNullOrWhiteSpace(resolvedEndTime) ? item.EndTime : resolvedEndTime;
         MatchedScheduleName = matchedScheduleName ?? string.Empty;
         IsCustomTime = isCustomTime;
-        _isCurrentWeek = owner.IsCourseActiveInWeek(item);
+        _isCurrentWeek = isCurrentWeekOverride ?? owner.IsCourseActiveInWeek(item);
     }
 
     public ScheduleItem Model { get; }
@@ -76,7 +90,32 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
 
     public bool ShowTeacher => CompactMode && !string.IsNullOrWhiteSpace(Teacher);
 
-    public string? Location => Model.Location;
+    public string? Location { get; }
+
+    /// <summary>实际展示所在的星期列（正常等于 Model.Weekday，按日调休时为调休目标列）。</summary>
+    public int DisplayWeekday { get; }
+
+    /// <summary>该课块在当前显示周对应的具体日期（yyyy-MM-dd）；未配置开学基准时为空。</summary>
+    public string BlockDate { get; }
+    public bool HasBlockDate => BlockDate.Length > 0;
+
+    public int DisplayStartPeriod { get; }
+    public int DisplayEndPeriod { get; }
+
+    /// <summary>单次调课/调休角标（如「已调课」「调休」）。</summary>
+    public string OverrideBadgeText { get; }
+    public bool HasOverrideBadge => OverrideBadgeText.Length > 0;
+
+    /// <summary>可选学分文案（如「3.5 学分」）。</summary>
+    public string CreditText => Model.Credit is > 0 ? $"{Model.Credit:0.#} 学分" : string.Empty;
+    public bool HasCredit => CreditText.Length > 0;
+
+    /// <summary>可选课程备注。</summary>
+    public string NoteText => (Model.Note ?? string.Empty).Trim();
+    public bool HasNote => NoteText.Length > 0;
+
+    /// <summary>是否设置了自定义主题色。</summary>
+    public bool HasCustomColor => !string.IsNullOrWhiteSpace(Model.CustomColor);
 
     /// <summary>教师与地点的合并副标题（空则整行不显示）。</summary>
     public string DetailText { get; }
@@ -84,9 +123,9 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
     public bool HasDetail => DetailText.Length > 0;
 
     /// <summary>节次文案（如「3-4 节」）。</summary>
-    public string PeriodText => Model.StartPeriod == Model.EndPeriod
-        ? $"第 {Model.StartPeriod} 节"
-        : $"{Model.StartPeriod}-{Model.EndPeriod} 节";
+    public string PeriodText => DisplayStartPeriod == DisplayEndPeriod
+        ? $"第 {DisplayStartPeriod} 节"
+        : $"{DisplayStartPeriod}-{DisplayEndPeriod} 节";
 
     /// <summary>本课块实际解析出的上课开始时间（按周次/星期/教室命中对应时间表）。</summary>
     public string StartTime { get; }
@@ -173,13 +212,16 @@ public sealed partial class TimetableBlockViewModel : ViewModelBase
 public sealed partial class TimetableDayHeaderViewModel : ViewModelBase
 {
     public TimetableDayHeaderViewModel(
-        int weekday, string name, string dateText, bool isToday, bool compactMode = false)
+        int weekday, string name, string dateText, bool isToday, bool compactMode = false,
+        string? dateIso = null, string? overrideBadge = null)
     {
         Weekday = weekday;
         DayName = name;
         DateText = dateText;
         IsToday = isToday;
         CompactMode = compactMode;
+        DateIso = dateIso ?? string.Empty;
+        OverrideBadge = overrideBadge ?? string.Empty;
     }
 
     public bool CompactMode { get; }
@@ -197,6 +239,14 @@ public sealed partial class TimetableDayHeaderViewModel : ViewModelBase
 
     /// <summary>日期文案（未配置学期基准时为空）。</summary>
     public string DateText { get; }
+
+    /// <summary>该列完整 ISO 日期（yyyy-MM-dd）。</summary>
+    public string DateIso { get; }
+
+    /// <summary>按日调休/放假角标（如「调休·周二」「放假」）。</summary>
+    public string OverrideBadge { get; }
+
+    public bool HasOverrideBadge => OverrideBadge.Length > 0;
 
     /// <summary>是否今天（列头高亮）。</summary>
     public bool IsToday { get; }
@@ -458,6 +508,18 @@ public sealed partial class TimetableViewModels : ViewModelBase
     /// <summary>「今天」的日期（yyyy-MM-dd）；由调用方注入，便于离线自检固定日期。</summary>
     public string TodayDate { get; set; } = DateTime.Now.ToString("yyyy-MM-dd");
 
+    /// <summary>「当前时刻」（HH:mm）；仅离线自检注入，默认读系统当前时刻。</summary>
+    public string? NowTimeOverride { get; set; }
+
+    /// <summary>推荐的 8 色自定义课程色板。</summary>
+    public IReadOnlyList<string> PresetColorSwatches => CourseColor.PresetSwatches;
+
+    /// <summary>今日当前时刻指示红线是否显示（仅本周且当前时刻落在首末节之间时显示）。</summary>
+    [ObservableProperty] private bool _showCurrentTimeLine;
+    [ObservableProperty] private double _currentTimeLineX;
+    [ObservableProperty] private double _currentTimeLineY;
+    [ObservableProperty] private double _currentTimeLineWidth;
+
     /// <summary>本周是否真的有这门课（供课块初始化时判定）。</summary>
     internal bool IsCourseActiveInWeek(ScheduleItem item) => _activeItemIds.Contains(item.Id);
 
@@ -489,7 +551,8 @@ public sealed partial class TimetableViewModels : ViewModelBase
         IReadOnlyList<PeriodScheduleProfile>? profiles,
         IReadOnlyList<PeriodSlot>? fallbackPeriods,
         bool darkTheme,
-        bool estimatedAnchor = false)
+        bool estimatedAnchor = false,
+        IReadOnlyList<ScheduleOverride>? overrides = null)
     {
         IsDarkTheme = darkTheme;
         var periods = Services.Timetable.ResolvePeriodsForWeek(profiles, weekNumber, fallbackPeriods);
@@ -533,21 +596,76 @@ public sealed partial class TimetableViewModels : ViewModelBase
         var nextPeriods = new List<TimetablePeriodViewModel>();
         var nextDayHeaders = new List<TimetableDayHeaderViewModel>();
 
-        BuildDayHeaders(nextDayHeaders, weekStart, termStartDate);
-
-        // 收集可画课块（剔除落在停用节次上的）。
-        var drawable = new List<(ScheduleItem Item, int Start, int End)>();
-        foreach (var item in candidates)
+        var dayCount = ShowWeekend ? 7 : 5;
+        var overrideList = overrides ?? [];
+        var swapByDate = new Dictionary<string, ScheduleOverride>(StringComparer.Ordinal);
+        var cancelSet = new HashSet<string>(StringComparer.Ordinal);
+        var modifyMap = new Dictionary<string, ScheduleOverride>(StringComparer.Ordinal);
+        foreach (var ov in overrideList)
         {
-            var coursePeriods = Services.Timetable.ResolvePeriodsForCourse(
-                profiles, weekNumber, item.Weekday, item.Location, periods);
-            if (Services.Timetable.RangeIncludesDisabled(coursePeriods, item.StartPeriod, item.EndPeriod)) continue;
-            drawable.Add((item, item.StartPeriod, item.EndPeriod));
+            if (ov.Kind == ScheduleOverrideKind.SwapWeekday)
+                swapByDate[ov.Date] = ov;
+            else if (ov.Kind == ScheduleOverrideKind.CancelCourse && !string.IsNullOrWhiteSpace(ov.ScheduleItemId))
+                cancelSet.Add($"{ov.Date}|{ov.ScheduleItemId}");
+            else if (ov.Kind == ScheduleOverrideKind.ModifyCourse && !string.IsNullOrWhiteSpace(ov.ScheduleItemId))
+                modifyMap[$"{ov.Date}|{ov.ScheduleItemId}"] = ov;
+        }
+
+        BuildDayHeaders(nextDayHeaders, weekStart, termStartDate, swapByDate);
+
+        // 收集可画课块（按真实列日期应用节假日按日调休、单次停课与单次调课，并剔除停用节次）。
+        var drawable = new List<(ScheduleItem Item, int DisplayDay, int Start, int End, string DateIso, string? OverrideLoc, string? Badge, bool IsCurrent)>();
+        for (var displayDay = 1; displayDay <= dayCount; displayDay++)
+        {
+            var dateIso = weekStart is { } ws && hasRealAnchor
+                ? ws.AddDays(displayDay - 1).ToString("yyyy-MM-dd")
+                : string.Empty;
+
+            var sourceWeekday = displayDay;
+            string? daySwapBadge = null;
+            if (dateIso.Length > 0 && swapByDate.TryGetValue(dateIso, out var swapOv))
+            {
+                if (swapOv.SubstituteWeekday == 0)
+                    continue; // 当天整天放假停课
+                sourceWeekday = swapOv.SubstituteWeekday;
+                daySwapBadge = "调休";
+            }
+
+            foreach (var item in candidates)
+            {
+                if (item.Weekday != sourceWeekday) continue;
+                var isCurrent = _activeItemIds.Contains(item.Id);
+
+                // 按日调休只搬运本周有效课，非本周课不再重复搬运
+                if (daySwapBadge is not null && !isCurrent) continue;
+
+                var start = item.StartPeriod;
+                var end = item.EndPeriod;
+                var location = item.Location;
+                var badge = daySwapBadge;
+
+                if (dateIso.Length > 0 && isCurrent)
+                {
+                    var key = $"{dateIso}|{item.Id}";
+                    if (cancelSet.Contains(key)) continue;
+                    if (modifyMap.TryGetValue(key, out var mod))
+                    {
+                        if (!string.IsNullOrWhiteSpace(mod.OverrideLocation)) location = mod.OverrideLocation;
+                        if (mod.OverrideStartPeriod is >= 1 and <= Services.Timetable.MaxPeriod) start = mod.OverrideStartPeriod.Value;
+                        if (mod.OverrideEndPeriod is >= 1 and <= Services.Timetable.MaxPeriod && mod.OverrideEndPeriod.Value >= start) end = mod.OverrideEndPeriod.Value;
+                        badge = badge is null ? "已调课" : $"{badge}·已调课";
+                    }
+                }
+
+                var coursePeriods = Services.Timetable.ResolvePeriodsForCourse(
+                    profiles, weekNumber, displayDay, location, periods);
+                if (Services.Timetable.RangeIncludesDisabled(coursePeriods, start, end)) continue;
+                drawable.Add((item, displayDay, start, end, dateIso, location, badge, isCurrent));
+            }
         }
 
         var maxUsed = TimetableLayout.MaxPeriodOf(drawable.Select(d => (d.Start, d.End)));
 
-        var dayCount = ShowWeekend ? 7 : 5;
         var rowCount = TimetableLayout.VisibleRowCount(
             maxUsed, periods.Count, p => p <= periods.Count && Services.Timetable.IsPeriodDisabled(periods[p - 1]));
         _lastMaxUsedPeriod = maxUsed;
@@ -578,8 +696,8 @@ public sealed partial class TimetableViewModels : ViewModelBase
         // 分栏数与天宽互相牵制：先算出「任一天最多几栏」，再据此定天宽，
         // 否则栏一多每栏就被压成读不出来的窄条（宁可让网格横向滚动）。
         var perDayColumns = new List<(int Day, int Columns)>();
-        var perDaySpans = new List<(int Day, List<(int Start, int End)>)> ();
-        foreach (var day in drawable.GroupBy(d => d.Item.Weekday).ToList())
+        var perDaySpans = new List<(int Day, List<(int Start, int End)>)>();
+        foreach (var day in drawable.GroupBy(d => d.DisplayDay).ToList())
         {
             var spans = day.Select(d => (d.Start, d.End)).ToList();
             var columns = TimetableLayout.AssignColumns(spans);
@@ -596,7 +714,7 @@ public sealed partial class TimetableViewModels : ViewModelBase
         OnPropertyChanged(nameof(DaysWidth));
 
         var spanIndex = 0;
-        foreach (var day in drawable.GroupBy(d => d.Item.Weekday).ToList())
+        foreach (var day in drawable.GroupBy(d => d.DisplayDay).ToList())
         {
             var spans = perDaySpans[spanIndex].Item2;
             spanIndex++;
@@ -604,13 +722,26 @@ public sealed partial class TimetableViewModels : ViewModelBase
             var list = day.ToList();
             for (var i = 0; i < list.Count; i++)
             {
-                var (item, start, end) = list[i];
+                var (item, displayDay, start, end, dateIso, overrideLoc, badge, isCurrent) = list[i];
                 var (column, columnCount) = columns[i];
                 var rect = TimetableLayout.Measure(
-                    item.Weekday, start, end, DaysWidth, column, columnCount, dayCount, rowHeight);
+                    displayDay, start, end, DaysWidth, column, columnCount, dayCount, rowHeight);
 
-                var resolved = Services.Timetable.ResolveSessionTime(item, weekNumber, profiles, periods);
-                var axisTime = Services.Timetable.ResolveSessionTime(item, periods);
+                var probeItem = displayDay == item.Weekday && start == item.StartPeriod && end == item.EndPeriod && overrideLoc == item.Location
+                    ? item
+                    : new ScheduleItem
+                    {
+                        Id = item.Id,
+                        Name = item.Name,
+                        Weekday = displayDay,
+                        StartPeriod = start,
+                        EndPeriod = end,
+                        Location = overrideLoc,
+                        StartTime = item.StartTime,
+                        EndTime = item.EndTime,
+                    };
+                var resolved = Services.Timetable.ResolveSessionTime(probeItem, weekNumber, profiles, periods);
+                var axisTime = Services.Timetable.ResolveSessionTime(probeItem, periods);
                 var isCustomTime = !string.Equals(resolved.StartTime, axisTime.StartTime, StringComparison.Ordinal)
                                    || !string.Equals(resolved.EndTime, axisTime.EndTime, StringComparison.Ordinal);
 
@@ -619,9 +750,19 @@ public sealed partial class TimetableViewModels : ViewModelBase
                     resolvedStartTime: resolved.StartTime,
                     resolvedEndTime: resolved.EndTime,
                     matchedScheduleName: resolved.ProfileName,
-                    isCustomTime: isCustomTime));
+                    isCustomTime: isCustomTime,
+                    displayWeekday: displayDay,
+                    blockDate: dateIso,
+                    overrideLocation: overrideLoc,
+                    overrideStartPeriod: start,
+                    overrideEndPeriod: end,
+                    overrideBadgeText: badge,
+                    isCurrentWeekOverride: isCurrent));
             }
         }
+
+        // 计算今日当前时刻红色指示线坐标
+        UpdateCurrentTimeLine(weekStart, periods, rowCount, dayCount, rowHeight);
 
         // 所有计算完成后再一次性通知视图，避免 Clear/Add 触发多轮中间布局。
         Blocks = nextBlocks;
@@ -642,6 +783,77 @@ public sealed partial class TimetableViewModels : ViewModelBase
             : Blocks.FirstOrDefault(b => BlockKey(b) == selectedKey);
     }
 
+    private void UpdateCurrentTimeLine(
+        DateOnly? weekStart,
+        IReadOnlyList<PeriodSlot> periods,
+        int rowCount,
+        int dayCount,
+        double rowHeight)
+    {
+        ShowCurrentTimeLine = false;
+        if (!IsCurrentWeekDisplayed || weekStart is null || rowCount <= 0) return;
+
+        var today = Services.Timetable.ParseDate(TodayDate);
+        if (today is null) return;
+        var todayWeekday = ((int)today.Value.DayOfWeek + 6) % 7 + 1;
+        if (todayWeekday < 1 || todayWeekday > dayCount) return;
+
+        var nowText = string.IsNullOrWhiteSpace(NowTimeOverride)
+            ? DateTime.Now.ToString("HH:mm")
+            : NowTimeOverride.Trim();
+        if (!TryParseClockMinutes(nowText, out var nowMin)) return;
+
+        var active = new List<(int Period, int Start, int End)>();
+        for (var p = 1; p <= rowCount && p <= periods.Count; p++)
+        {
+            var slot = periods[p - 1];
+            if (Services.Timetable.IsPeriodDisabled(slot)) continue;
+            if (TryParseClockMinutes(slot.StartTime, out var sm)
+                && TryParseClockMinutes(slot.EndTime, out var em)
+                && em > sm)
+                active.Add((p, sm, em));
+        }
+
+        if (active.Count == 0) return;
+        if (nowMin < active[0].Start || nowMin > active[^1].End) return;
+
+        double y = -1;
+        for (var i = 0; i < active.Count; i++)
+        {
+            var cur = active[i];
+            if (nowMin >= cur.Start && nowMin <= cur.End)
+            {
+                var frac = (double)(nowMin - cur.Start) / (cur.End - cur.Start);
+                y = TimetableLayout.RowTop(cur.Period, rowHeight) + frac * rowHeight;
+                break;
+            }
+            if (i + 1 < active.Count && nowMin > cur.End && nowMin < active[i + 1].Start)
+            {
+                var next = active[i + 1];
+                var y1 = TimetableLayout.RowTop(cur.Period, rowHeight) + rowHeight;
+                var y2 = TimetableLayout.RowTop(next.Period, rowHeight);
+                var frac = (double)(nowMin - cur.End) / (next.Start - cur.End);
+                y = y1 + frac * (y2 - y1);
+                break;
+            }
+        }
+
+        if (y < 0) return;
+        var dayRect = TimetableLayout.Measure(todayWeekday, 1, 1, DaysWidth, 0, 1, dayCount, rowHeight);
+        CurrentTimeLineX = dayRect.X;
+        CurrentTimeLineY = y;
+        CurrentTimeLineWidth = dayRect.Width;
+        ShowCurrentTimeLine = true;
+    }
+
+    private static bool TryParseClockMinutes(string? hhmm, out int minutes)
+    {
+        minutes = 0;
+        if (!Services.Timetable.IsValidTime(hhmm)) return false;
+        minutes = int.Parse(hhmm!.AsSpan(0, 2)) * 60 + int.Parse(hhmm.AsSpan(3, 2));
+        return true;
+    }
+
     /// <summary>
     /// 课块的稳定标识：条目 Id + 星期 + 起始节次。
     /// <para>
@@ -650,11 +862,14 @@ public sealed partial class TimetableViewModels : ViewModelBase
     /// </para>
     /// </summary>
     private static string BlockKey(TimetableBlockViewModel block) =>
-        $"{block.Model.Id}|{block.Model.Weekday}|{block.Model.StartPeriod}";
+        $"{block.Model.Id}|{block.DisplayWeekday}|{block.DisplayStartPeriod}";
 
-    /// <summary>重建列表头（星期 + 日期 + 今天）。</summary>
+    /// <summary>重建列表头（星期 + 日期 + 今天 + 调休角标）。</summary>
     private void BuildDayHeaders(
-        IList<TimetableDayHeaderViewModel> target, DateOnly? weekStart, string? termStartDate)
+        IList<TimetableDayHeaderViewModel> target,
+        DateOnly? weekStart,
+        string? termStartDate,
+        IReadOnlyDictionary<string, ScheduleOverride> swapByDate)
     {
         var today = Services.Timetable.ParseDate(TodayDate);
         var count = ShowWeekend ? 7 : 5;
@@ -663,16 +878,26 @@ public sealed partial class TimetableViewModels : ViewModelBase
         {
             var label = Services.Timetable.WeekdayLabels[i];
             var dateText = string.Empty;
+            var dateIso = string.Empty;
             var isToday = false;
+            string? overrideBadge = null;
 
             if (weekStart is { } start)
             {
                 var date = start.AddDays(i);
                 dateText = date.ToString("MM-dd");
+                dateIso = date.ToString("yyyy-MM-dd");
                 isToday = IsCurrentWeekDisplayed && today is { } t && t == date;
+                if (HasTermAnchor && swapByDate.TryGetValue(dateIso, out var ov))
+                {
+                    overrideBadge = ov.SubstituteWeekday == 0
+                        ? "放假"
+                        : $"调·{Services.Timetable.WeekdayLabels[ov.SubstituteWeekday - 1]}";
+                }
             }
 
-            target.Add(new TimetableDayHeaderViewModel(i + 1, label, dateText, isToday, CompactMode));
+            target.Add(new TimetableDayHeaderViewModel(
+                i + 1, label, dateText, isToday, CompactMode, dateIso, overrideBadge));
         }
 
         _ = termStartDate;
@@ -692,7 +917,7 @@ public sealed partial class TimetableViewModels : ViewModelBase
         var now = DateTime.Now.ToString("HH:mm");
 
         var upcoming = blocks
-            .Where(b => b.IsCurrentWeek && b.Model.Weekday == todayWeekday
+            .Where(b => b.IsCurrentWeek && b.DisplayWeekday == todayWeekday
                         && string.CompareOrdinal(b.StartTime, now) > 0)
             .OrderBy(b => b.StartTime, StringComparer.Ordinal)
             .FirstOrDefault();
@@ -705,7 +930,7 @@ public sealed partial class TimetableViewModels : ViewModelBase
         if (todayWeekday >= 7) return string.Empty;
         var tomorrow = todayWeekday + 1;
         var first = blocks
-            .Where(b => b.IsCurrentWeek && b.Model.Weekday == tomorrow)
+            .Where(b => b.IsCurrentWeek && b.DisplayWeekday == tomorrow)
             .OrderBy(b => b.StartTime, StringComparer.Ordinal)
             .FirstOrDefault();
 

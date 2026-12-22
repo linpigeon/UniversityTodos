@@ -20,7 +20,7 @@
         <ItemsControl ItemsSource="{Binding NavItems}" Margin="8,4,8,8">
           <ItemsControl.ItemTemplate>
             <DataTemplate x:DataType="vm:NavItem">
-              <StackPanel>
+              <StackPanel IsVisible="{Binding IsVisible}">
                 <TextBlock Text="{Binding GroupHeader}"
                            IsVisible="{Binding HasGroupHeader}"
                            FontSize="11" FontWeight="SemiBold"
@@ -62,15 +62,16 @@
         <!-- 打开雨课堂 + 折叠式二级快捷跳转菜单（学习通 / 批改网 / 教务系统 / 信息门户） -->
         <StackPanel Spacing="2">
           <Border Classes="navrow" Tapped="OnOpenYktHomeTapped"
-                  ToolTip.Tip="点击直达长江雨课堂（支持多开独立窗口）；点右侧箭头展开学习通 / 批改网 / 教务系统 / 信息门户">
+                  ToolTip.Tip="{Binding YktOpenTooltip}">
             <Border.ContextMenu>
               <ContextMenu>
                 <MenuItem Header="打开雨课堂" Click="OnOpenYktHomeMenuClick" />
+                <MenuItem Header="历史课堂 PPT 课件" Click="OnOpenYktPptMenuClick" />
                 <Separator />
-                <MenuItem Header="学习通" Click="OnOpenChaoxingHomeMenuClick" />
-                <MenuItem Header="批改网" Click="OnOpenPigaiHomeMenuClick" />
-                <MenuItem Header="教务系统" Click="OnOpenJwPortalMenuClick" />
-                <MenuItem Header="信息门户" Click="OnOpenSchoolOaMenuClick" />
+                <MenuItem Header="学习通" Click="OnOpenChaoxingHomeMenuClick" IsVisible="{Binding EnableChaoxing}" />
+                <MenuItem Header="批改网" Click="OnOpenPigaiHomeMenuClick" IsVisible="{Binding EnablePigai}" />
+                <MenuItem Header="教务系统" Click="OnOpenJwPortalMenuClick" IsVisible="{Binding EnableJwAcademic}" />
+                <MenuItem Header="信息门户" Click="OnOpenSchoolOaMenuClick" IsVisible="{Binding ShowPortalQuickLink}" />
               </ContextMenu>
             </Border.ContextMenu>
             <Grid ColumnDefinitions="6,Auto,*,Auto" Margin="4,6,4,6">
@@ -99,6 +100,7 @@
                   BorderBrush="{DynamicResource TodoBorder}">
             <StackPanel Spacing="2">
               <Border Classes="navrow subnav" Tapped="OnOpenChaoxingHomeTapped"
+                      IsVisible="{Binding EnableChaoxing}"
                       ToolTip.Tip="打开学习通（复用登录态，支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF02D;"
@@ -111,6 +113,7 @@
               </Border>
 
               <Border Classes="navrow subnav" Tapped="OnOpenPigaiHomeTapped"
+                      IsVisible="{Binding EnablePigai}"
                       ToolTip.Tip="打开批改网（复用登录态，支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF304;"
@@ -123,7 +126,8 @@
               </Border>
 
               <Border Classes="navrow subnav" Tapped="OnOpenJwPortalTapped"
-                      ToolTip.Tip="打开教务系统（支持多开独立窗口）">
+                      IsVisible="{Binding EnableJwAcademic}"
+                      ToolTip.Tip="打开本校教务系统（支持多开独立窗口）">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF19C;"
                              FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"
@@ -135,7 +139,8 @@
               </Border>
 
               <Border Classes="navrow subnav" Tapped="OnOpenSchoolOaTapped"
-                      ToolTip.Tip="打开珠海科技学院信息门户（my.zcst.edu.cn，支持多开独立窗口）">
+                      IsVisible="{Binding ShowPortalQuickLink}"
+                      ToolTip.Tip="{Binding SchoolOaTooltip}">
                 <Grid ColumnDefinitions="Auto,*" Margin="8,6,8,6" ColumnSpacing="9">
                   <TextBlock Grid.Column="0" Classes="icon" Text="&#xF1AD;"
                              FontSize="12.5" Width="16" TextAlignment="Center" VerticalAlignment="Center"

@@ -475,6 +475,12 @@ public partial class SettingsView : UserControl
 
     private void OnDeletePeriodProfileClick(object? sender, RoutedEventArgs e) => Vm?.PeriodsEditor.DeleteSelectedProfile();
 
+    private void OnGeneratePeriodsClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.GeneratePeriods();
+
+    private void OnLoadUniversalPeriodsClick(object? sender, RoutedEventArgs e) =>
+        Vm?.PeriodsEditor.LoadUniversalPeriods();
+
     private void OnLoadIllustratedBundleClick(object? sender, RoutedEventArgs e) =>
         Vm?.PeriodsEditor.LoadIllustratedBundle();
 

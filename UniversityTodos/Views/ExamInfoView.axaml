@@ -19,6 +19,9 @@
           </StackPanel>
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
+          <Button Classes="outline" Content="申请适配" Padding="10,6" FontSize="12"
+                  Click="OnRequestAdaptClick"
+                  ToolTip.Tip="考试或成绩页无法解析时，脱敏上传 HTML 申请本校适配" />
           <Button Classes="outline" Content="返回" Padding="11,6" FontSize="12"
                   Click="OnCloseClick" />
         </StackPanel>
@@ -67,9 +70,12 @@
                   <Button Classes="primary" Content="从教务获取" Padding="14,6" FontSize="12"
                           Click="OnImportClick"
                           IsEnabled="{Binding !ExamInfo.IsLoading}" />
+                  <Button Classes="outline" Content="＋ 手动添加" Padding="12,6" FontSize="12"
+                          Click="OnOpenManualExamClick"
+                          ToolTip.Tip="手动补录只在课程群或学院通知里公布的考试安排" />
                 </WrapPanel>
 
-                <TextBlock Text="复用教务系统登录状态，只读取考试安排；切换学期会先显示已有缓存。"
+                <TextBlock Text="支持正方自动读取、强智/树维/金智/任意教务表格页抓取，也支持手动补录考试安排。"
                            FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource TodoTextTertiary}" />
               </StackPanel>
@@ -163,8 +169,16 @@
                                    Foreground="{DynamicResource TodoTextTertiary}" />
                       </WrapPanel>
 
+                      <Grid ColumnDefinitions="*,Auto" IsVisible="{Binding IsManual}">
+                        <TextBlock Grid.Column="0" Text="{Binding RemarkText}" FontSize="11.5" TextWrapping="Wrap"
+                                   VerticalAlignment="Center"
+                                   IsVisible="{Binding RemarkText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                        <Button Grid.Column="1" Classes="tool" Content="删除" Padding="8,3" FontSize="11"
+                                Click="OnDeleteManualExamClick" />
+                      </Grid>
                       <TextBlock Text="{Binding RemarkText}" FontSize="11.5" TextWrapping="Wrap"
-                                 IsVisible="{Binding RemarkText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+                                 IsVisible="{Binding ShowNonManualRemark}"
                                  Foreground="{DynamicResource TodoTextSecondary}" />
                     </StackPanel>
                   </Border>
@@ -190,6 +204,52 @@
 
         <views:GradeInfoView IsVisible="{Binding GradeActive}"
                              Classes.pagefadein="{Binding GradeActive}" />
+      </Grid>
+
+      <!-- 手动添加考试轻弹窗（桌面与 Android 通用） -->
+      <Grid Grid.RowSpan="2" Name="ManualExamOverlay" IsVisible="False">
+        <Border Background="#55000000" PointerPressed="OnCloseManualExamScrim" />
+        <Border Classes="settings-card" MaxWidth="380" Margin="16" Padding="18"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                Background="{DynamicResource TodoDialogBackground}">
+          <StackPanel Spacing="10">
+            <TextBlock Text="手动添加考试" FontSize="16" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <TextBlock Text="适用于仅在课程群或学院通知公布的考试；刷新教务数据时会自动保留手动条目。"
+                       FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TodoTextSecondary}" />
+            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="课程名称" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="0" Grid.Column="1" Name="ManualExamNameBox" PlaceholderText="例如：高等数学（下）" />
+
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="考试日期" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="1" Grid.Column="1" Name="ManualExamDateBox" PlaceholderText="yyyy-MM-dd，如 2026-06-20" />
+
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="起止时间" FontSize="12" VerticalAlignment="Center" />
+              <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+                <TextBox Grid.Column="0" Name="ManualExamStartBox" PlaceholderText="09:00" />
+                <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" />
+                <TextBox Grid.Column="2" Name="ManualExamEndBox" PlaceholderText="11:00" />
+              </Grid>
+
+              <TextBlock Grid.Row="3" Grid.Column="0" Text="考场地点" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="3" Grid.Column="1" Name="ManualExamLocBox" PlaceholderText="可选，如：明德楼 B201" />
+
+              <TextBlock Grid.Row="4" Grid.Column="0" Text="座位号" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="4" Grid.Column="1" Name="ManualExamSeatBox" PlaceholderText="可选，如：24" />
+
+              <TextBlock Grid.Row="5" Grid.Column="0" Text="备注" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="5" Grid.Column="1" Name="ManualExamRemarkBox" PlaceholderText="可选，如：闭卷 / 带计算器" />
+            </Grid>
+
+            <TextBlock Name="ManualExamErrorText" FontSize="11.5" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoDanger}" IsVisible="False" />
+
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+              <Button Classes="outline" Content="取消" Padding="12,6" Click="OnCloseManualExamClick" />
+              <Button Classes="primary" Content="保存考试" Padding="12,6" Click="OnConfirmManualExamClick" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
       </Grid>
     </Grid>
   </Border>

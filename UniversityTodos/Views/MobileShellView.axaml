@@ -36,13 +36,11 @@
     <views:TodoListView Name="MobileTodoList" Grid.Row="0" DrawerMode="True"
                         IsVisible="{Binding ShowTodoPane}" />
 
-    <!-- 底部导航：四项等宽（待办 / 课表 / 电费 / 设置），复用 MainViewModel 的
-         NavItems / SelectedNav / OpenSettings，不新增业务导航状态。
-         “待办”统一映射到 key=all，“课表/电费/设置”保持原覆盖层逻辑；
-         选中态由 MobileShellView.axaml.cs 同步。抽屉打开时整条收起。 -->
+    <!-- 底部导航：自适应等宽（按模块开关动态 2~4 项：待办 / 课表 / 电费 / 设置），
+         由 MobileShellView.axaml.cs 按可见性动态设置列宽（1* / 0），避免 UniformGrid 在 360dp 下取整越界。 -->
     <Border Grid.Row="1" Name="MobileNavBar" Classes="mobile-nav"
             IsVisible="{Binding !DrawerOpen}">
-      <Grid ColumnDefinitions="*,*,*,*">
+      <Grid Name="MobileNavGrid" ColumnDefinitions="*,*,*,*">
 
         <Button Grid.Column="0" Name="TodoNavButton" Classes="mobile-nav"
                 Classes.selected="True" Tag="todo" Click="OnMobileNavClick">
@@ -55,6 +53,7 @@
         </Button>
 
         <Button Grid.Column="1" Name="TimetableNavButton" Classes="mobile-nav"
+                IsVisible="{Binding EnableJwAcademic}"
                 Tag="timetable" Click="OnMobileNavClick">
           <StackPanel Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
             <Border Classes="mobile-nav-pill">
@@ -65,6 +64,7 @@
         </Button>
 
         <Button Grid.Column="2" Name="ElectricityNavButton" Classes="mobile-nav"
+                IsVisible="{Binding ShowUtilityNav}"
                 Tag="electricity" Click="OnMobileNavClick">
           <StackPanel Spacing="2" HorizontalAlignment="Center" VerticalAlignment="Center">
             <Border Classes="mobile-nav-pill">
@@ -103,14 +103,19 @@
 
     <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding ExamInfoOpen}">
-      <views:ExamInfoView />
+      <ContentControl Name="ExamInfoContentHost" />
+    </Border>
+
+    <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
+            IsVisible="{Binding YktPptOpen}">
+      <ContentControl Name="YktPptContentHost" />
     </Border>
 
     <!-- 教务导入页：覆盖课表与底部导航。控制面板用不透明底；
          真正的教务网页由 JwImportView 在独立 NativeWebDialog 中打开。 -->
     <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding JwImportOpen}">
-      <views:JwImportView />
+      <ContentControl Name="JwImportContentHost" />
     </Border>
 
     <!-- 详情二级页：选中事项后全屏覆盖，左上角返回。
@@ -128,16 +133,16 @@
           <TextBlock Grid.Column="1" Text="任务详情" FontSize="19" FontWeight="SemiBold"
                      VerticalAlignment="Center" Foreground="{DynamicResource TodoTextPrimary}" />
         </Grid>
-        <views:TodoDetailView Grid.Row="1" CompactMode="True" />
+        <ContentControl Name="DetailContentHost" Grid.Row="1" />
       </Grid>
     </Border>
 
-    <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。 -->
+    <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。首次进入再加载 1700+ 行设置页以缩短 Android 冷启动。 -->
     <Border Grid.Row="0"
             Classes="m3-page-bg"
             Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding SettingsOpen}">
-      <views:SettingsView CompactMode="True" />
+      <ContentControl Name="SettingsContentHost" />
     </Border>
 
     <!-- 应用内答题页（移动版考试 H5，WebView 全局 cookie 自带登录态），左上角返回 -->
@@ -190,12 +195,12 @@
             IsVisible="{Binding DrawerOpen}"
             PointerPressed="OnDrawerScrimPressed" />
 
-    <!-- 覆盖式抽屉（不透明底，侧边栏画刷带透明度，叠底后不透出列表） -->
+    <!-- 覆盖式抽屉（不透明底，侧边栏画刷带透明度，叠底后不透出列表；首次展开再挂载 SidebarView） -->
     <Border Name="DrawerPanel" Grid.RowSpan="2" IsVisible="{Binding DrawerOpen}"
             HorizontalAlignment="Left" Width="300"
             Background="{DynamicResource TodoDialogBackground}"
             BoxShadow="4 0 24 0 #40000000">
-      <views:SidebarView />
+      <ContentControl Name="DrawerContentHost" />
     </Border>
 
     <!-- Android 新建待办：与桌面窗口共享 TodoEditorForm，全屏显示并盖住底栏。 -->

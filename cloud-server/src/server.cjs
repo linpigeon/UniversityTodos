@@ -6,6 +6,8 @@ const { UserStore } = require('./user-store.cjs');
 const { SyncStore } = require('./sync-store.cjs');
 const { PushStore } = require('./push-store.cjs');
 const { NotificationStore } = require('./notification-store.cjs');
+const { AdaptFeedbackStore } = require('./adapt-store.cjs');
+const { AcademicRulesStore } = require('./academic-rules-store.cjs');
 const { PlatformClient } = require('./platforms.cjs');
 const { UtilityClient } = require('./utilities.cjs');
 const {
@@ -31,6 +33,8 @@ function bootstrapServer(config, overrides = {}) {
   });
   const syncStore = config.enableSync ? new SyncStore(db) : null;
   const notificationStore = new NotificationStore(db);
+  const adaptFeedbackStore = new AdaptFeedbackStore(db);
+  const academicRulesStore = new AcademicRulesStore(db);
   let pushStore = null;
   let poller = null;
   let pushClient = null;
@@ -119,6 +123,8 @@ function bootstrapServer(config, overrides = {}) {
     syncStore,
     pushStore,
     notificationStore,
+    adaptFeedbackStore,
+    academicRulesStore,
     poller,
     pushClient,
     huaweiRouter,
@@ -157,7 +163,7 @@ function bootstrapServer(config, overrides = {}) {
     try { db.close(); } catch (_) {}
   }
 
-  return { server, db, userStore, syncStore, pushStore, notificationStore, poller, huaweiRouter, modules, migrationReport, close };
+  return { server, db, userStore, syncStore, pushStore, notificationStore, adaptFeedbackStore, academicRulesStore, poller, huaweiRouter, modules, migrationReport, close };
 }
 
 function main() {

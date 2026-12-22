@@ -13,55 +13,6 @@ using Avalonia.Controls;
 
 namespace UniversityTodos.Services;
 
-public sealed class JwSessionCookie
-{
-    public string Name { get; set; } = string.Empty;
-    public string Value { get; set; } = string.Empty;
-    public string Domain { get; set; } = string.Empty;
-    public string Path { get; set; } = "/";
-    public bool Secure { get; set; }
-    public bool HttpOnly { get; set; }
-    public DateTime? ExpiresAt { get; set; }
-}
-
-public sealed class JwSessionFile
-{
-    public int SchemaVersion { get; set; } = DataCompatibility.CurrentSchemaVersion;
-    public List<JwSessionCookie> Cookies { get; set; } = [];
-    public DateTimeOffset SavedAt { get; set; }
-}
-
-public sealed class JwSessionStore
-{
-    private readonly string _path;
-
-    public JwSessionStore(string? directory = null)
-    {
-        _path = Path.Combine(directory ?? AppPaths.DataDirectory, "jw-session.json");
-    }
-
-    public string Location => _path;
-
-    public async Task<JwSessionFile?> LoadAsync(CancellationToken ct = default)
-    {
-        var file = await ProtectedJsonStore.LoadAsync(
-            _path, AppJsonContext.Default.JwSessionFile, allowPlaintext: false, ct: ct).ConfigureAwait(false);
-        if (file is null) return null;
-        DataCompatibility.Observe(file.SchemaVersion, _path);
-        return file.Cookies.Any(cookie => cookie.Name == "JSESSIONID") ? file : null;
-    }
-
-    public async Task SaveAsync(JwSessionFile file, CancellationToken ct = default)
-    {
-        file.SavedAt = DateTimeOffset.Now;
-        await ProtectedJsonStore.SaveAsync(
-            _path, file, AppJsonContext.Default.JwSessionFile, allowPlaintextFallback: false, ct: ct).ConfigureAwait(false);
-    }
-
-    public Task ClearAsync(CancellationToken ct = default) =>
-        ProtectedJsonStore.ClearAsync(_path, swallowIoError: false, ct: ct);
-}
-
 public static class JwSessionService
 {
     private static readonly TimeSpan RestoredSessionLifetime = TimeSpan.FromDays(30);
@@ -177,7 +128,7 @@ public static class JwSessionService
         return restored;
     }
 
-    /// <summary>判断是否仍停留在登录/登出页，避免用未认证的空 JSESSIONID 覆盖已登录会话。</summary>
+    /// <summary>判断是否仍停留在教务登录/登出或高校统一身份认证（CAS/SSO）页，避免用未认证的空 JSESSIONID 覆盖已登录会话。</summary>
     internal static bool IsLoginPageUrl(Uri? uri)
     {
         if (uri is null) return false;
@@ -185,11 +136,22 @@ public static class JwSessionService
         if (path.Contains("login_slogin", StringComparison.OrdinalIgnoreCase)
             || path.Contains("login_logout", StringComparison.OrdinalIgnoreCase)
             || path.EndsWith("/login", StringComparison.OrdinalIgnoreCase)
-            || path.Contains("/cas/login", StringComparison.OrdinalIgnoreCase))
+            || path.Contains("/cas/login", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/authserver/login", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/idp/authcenter", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/sso/login", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
-        return uri.Host.Equals("sos.zcst.edu.cn", StringComparison.OrdinalIgnoreCase);
+        var host = uri.Host;
+        return host.Equals("sos.zcst.edu.cn", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("sso.", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("cas.", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("authserver.", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("ids.", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("uia.", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("pass.", StringComparison.OrdinalIgnoreCase)
+            || host.StartsWith("login.", StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsSessionCookie(string name) =>

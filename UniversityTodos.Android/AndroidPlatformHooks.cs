@@ -57,7 +57,7 @@ internal static class AndroidPlatformHooks
             merged.Count == 0 ? null : string.Join("; ", merged.Select(kv => $"{kv.Key}={kv.Value}")));
     }
 
-    private const string YktUrl = "https://changjiang.yuketang.cn";
+    private static string YktUrl => YktUrls.CurrentBase;
     private const string ChaoxingUrl = "https://i.chaoxing.com";
     private const string PigaiUrl = "https://www.pigai.org";
 
@@ -102,6 +102,7 @@ internal static class AndroidPlatformHooks
         if (!string.IsNullOrEmpty(raw))
         {
             string? sessionId = null, csrf = null, loginType = null;
+            int universityId = 0;
             foreach (var part in raw.Split(';'))
             {
                 var kv = part.Split('=', 2);
@@ -111,6 +112,14 @@ internal static class AndroidPlatformHooks
                     case "sessionid": sessionId = kv[1].Trim(); break;
                     case "csrftoken": csrf = kv[1].Trim(); break;
                     case "login_type": loginType = kv[1].Trim(); break;
+                    case "university_id":
+                    case "uv_id":
+                        if (universityId <= 0
+                            && int.TryParse(kv[1].Trim(), System.Globalization.NumberStyles.Integer,
+                                System.Globalization.CultureInfo.InvariantCulture, out var uv)
+                            && uv > 0)
+                            universityId = uv;
+                        break;
                 }
             }
             if (!string.IsNullOrWhiteSpace(sessionId))
@@ -120,6 +129,8 @@ internal static class AndroidPlatformHooks
                     SessionId = sessionId,
                     CsrfToken = csrf,
                     LoginType = loginType,
+                    BaseUrl = YktUrl,
+                    UniversityId = universityId > 0 ? universityId : AppSettings.Current.UniversityId,
                 };
             }
         }

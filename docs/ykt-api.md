@@ -311,7 +311,7 @@ GET /api/v3/user/basic-info
 | `/noticeView/:classroomid/:noticeid` | `notice-view` | 单条公告详情 |
 | `/noticeLinkList/:classroomid/:linkid` | `links-view` | 外部链接类公告 |
 | `/exam/:cid/:eid` | `exam` | 考试 / 试卷类作业 |
-| `/exercise/:classroomId/:leafId/:skuId` | `exercise` | 章节作业 |
+| `/cloud/student/exercise/:classroomId/:leafId/:skuId` | `exercise` | 章节作业（`studentLog` type=19 官方跳转路径，与 `/exercise/:classroomId/:leafId/:skuId` 共用同一组件） |
 | `/studentCards/:classroomid/:cardsid/:activityid` | `studentCards-view` | 课件 |
 
 页面挂在 `/v2/web` 前缀下。
@@ -367,11 +367,12 @@ https://changjiang.yuketang.cn/v2/web/studentLog/{room}?university_id=3214&platf
 - **作业深链（2026-09-28 已验证，见 `YktUrls.cs`）**：
   - 试卷类（type=5）：`/exam/{cid}/{courseware_id}`——`eid` 是日志的 `courseware_id`
     （字符串形态），用户实测 `/v2/web/exam/26109213/2144775` 直达答题页；
-  - 章节作业（type=19）：`/exercise/{cid}/{content.leaf_type_id}/{content.sku_id}`——
-    路由参数名实为 `exercise_id`，用 `get_exercise_detail/{id}/` 逐一试出只有
-    `leaf_type_id` 有数据（章节树节点 id 与 `courseware_id` 均 Permission Denied）。
-  - 注意：日志 `content.leaf_id` 与章节树节点 `id` 是**两个体系**；完成进度与
-    `leaf_info` 用后者，exercise 深链用前者（leaf_type_id）。
+  - 章节作业（type=19）：`/cloud/student/exercise/{cid}/{content.leaf_id}/{content.sku_id}`——
+    实测前端 `studentLog` 点击 type=19 时直接跳转该路径；组件初始化先拿路由的 `leafId`
+    调 `/mooc-api/v1/lms/learn/leaf_info/{classroom_id}/{leaf_id}/`，再从返回的
+    `content_info.leaf_type_id` 提取 `exercise_id` 去拉题目。
+    （注意：此前曾误把后端 `get_exercise_detail` 用的 `leaf_type_id` 填到路由 `:leafId`
+    位置，导致 `get_leaf_info` 失败、整门课的章节作业页无法打开。）
 
 ---
 

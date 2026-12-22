@@ -212,9 +212,9 @@ internal static class AndroidBackgroundPushManager
                 Java.Lang.Class.FromType(typeof(AndroidCloudNotificationJobService)));
             var periodMs = minutes * 60L * 1000L;
 
-            var builder = new JobInfo.Builder(CloudPullJobId, component)
-                .SetRequiredNetworkType(NetworkType.Any)
-                .SetPersisted(true);
+            var builder = new JobInfo.Builder(CloudPullJobId, component);
+            builder.SetRequiredNetworkType(NetworkType.Any);
+            builder.SetPersisted(true);
 
             if (OperatingSystem.IsAndroidVersionAtLeast(24))
                 builder.SetPeriodic(periodMs, Math.Min(5 * 60L * 1000L, periodMs / 3));

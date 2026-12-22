@@ -143,6 +143,7 @@ public sealed partial class MainViewModel : ViewModelBase
             // 图标用黑板：既与「计划内」的日历区分开，也贴合「上课」的意象。
             new NavItem("timetable", "课表", "\uF51B", "周课表（可从教务系统一键导入）", "校园工具"),
             new NavItem("exam-info", "考试", "\uF073", "教务考试安排、学分与成绩"),
+            new NavItem("ykt-ppt", "课堂课件", "\uF02D", "雨课堂历史课堂 PPT 预览与 PDF 导出"),
             new NavItem("electricity", "水电费", "\uF0E7", "宿舍电费与水费总览"),
             new NavItem("announcement", "公告", "\uF0A1", "课程公告，未读的排在前面", "归档与汇总"),
             new NavItem("completed", "已完成", "\uF058", "已完成与已勾选的待办事项"),
@@ -169,11 +170,15 @@ public sealed partial class MainViewModel : ViewModelBase
         var settings = AppSettings.Current;
         _themeModeIndex = settings.ThemeModeIndex;
         _wallpaperOpacityPercent = settings.WallpaperOpacityPercent;
+        InitCampusFromSettings();
         InitCloudSyncFromSettings();
+        InitYktPpt();
         _listGroupModeIndex = AppSettings.NormalizeListGroupMode(settings.ListGroupModeIndex);
         _listSortModeIndex = AppSettings.NormalizeListSortMode(settings.ListSortModeIndex);
         ApplyTheme();
-        LoadWallpaper(settings.WallpaperPath);
+        // 启动阶段异步解码壁纸，避免 4K/8K 原图在构造函数里阻塞首帧渲染；无界面自检或显式延迟加载时保持跳过/同步可控。
+        if (!string.IsNullOrWhiteSpace(settings.WallpaperPath))
+            LoadWallpaperInBackground(settings.WallpaperPath);
 
         // 自动同步：定时在后台跑同步，发现新作业时发系统通知。
         AutoSync = new AutoSyncService(SyncForAutoAsync, Notifier);
@@ -191,7 +196,7 @@ public sealed partial class MainViewModel : ViewModelBase
             Notifier,
             // 学期过滤：换学期后 schedule.json 里仍留着旧学期条目（合并导入从不删除），
             // 不过滤就会拿旧课在新学期继续提醒。
-            term: () => AppSettings.Current.Term);
+            term: () => AppSettings.ResolveDisplayTerm(AppSettings.Current.Term));
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
 
         // 截止提醒：临近截止 + 自建事项的显式提醒 + 每日逾期汇总。
@@ -442,6 +447,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public ExamInfoViewModel ExamInfo { get; } = new();
     public GradeInfoViewModel GradeInfo { get; } = new();
+    public AdaptFeedbackViewModel AdaptFeedback { get; } = new();
 
     [ObservableProperty]
     private int _examSectionIndex;
@@ -476,7 +482,7 @@ public sealed partial class MainViewModel : ViewModelBase
             if (Water.ShowHistory == value) return;
             Water.ShowHistory = value;
             OnPropertyChanged();
-            if (value && !Water.IsLoading) _ = RefreshWaterAsync();
+            if (value && EnableZcstCampusServices && !Water.IsLoading) _ = RefreshWaterAsync();
         }
     }
 
@@ -508,7 +514,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// 所以统一收在一个属性里表达。
     /// </para>
     /// </summary>
-    public bool ShowTodoPane => !SettingsOpen && !TimetableOpen && !ElectricityOpen && !JwImportOpen && !ExamInfoOpen;
+    public bool ShowTodoPane => !SettingsOpen && !TimetableOpen && !ElectricityOpen && !JwImportOpen && !ExamInfoOpen && !YktPptOpen;
 
     partial void OnExamInfoOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
 
@@ -694,8 +700,65 @@ public sealed partial class MainViewModel : ViewModelBase
 
     partial void OnHasWallpaperChanged(bool value) => RefreshAppearanceBrushes();
 
+    private int _wallpaperLoadVersion;
+
+    private static Bitmap DecodeWallpaperBitmap(string path)
+    {
+        using var fs = File.OpenRead(path);
+        if (OperatingSystem.IsAndroid())
+        {
+            // 手机相册原图动辄 1200 万～5000 万像素，直接全分辨率解码易触发内存不足或滚动卡顿。
+            return Bitmap.DecodeToWidth(fs, 1440);
+        }
+
+        // 桌面端对大图（> 1MB）按 2560px 宽度封顶解码，既不放大普通小图，也避免 4K/8K 原图占用数十 MB 显存与首帧卡顿。
+        return fs.Length > 1024 * 1024
+            ? Bitmap.DecodeToWidth(fs, 2560)
+            : new Bitmap(fs);
+    }
+
+    private void LoadWallpaperInBackground(string path)
+    {
+        var version = Interlocked.Increment(ref _wallpaperLoadVersion);
+        if (Avalonia.Application.Current is null || App.DeferInitialLoad)
+        {
+            LoadWallpaper(path);
+            return;
+        }
+
+        _ = Task.Run(() =>
+        {
+            Bitmap? decoded = null;
+            try
+            {
+                if (File.Exists(path))
+                    decoded = DecodeWallpaperBitmap(path);
+            }
+            catch (Exception)
+            {
+                // 启动壁纸丢失或损坏时静默回退到磨砂背景
+            }
+
+            if (decoded is null) return;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (Volatile.Read(ref _wallpaperLoadVersion) != version)
+                {
+                    decoded.Dispose();
+                    return;
+                }
+                var previous = WallpaperImage;
+                WallpaperImage = decoded;
+                HasWallpaper = true;
+                previous?.Dispose();
+            });
+        });
+    }
+
     private bool LoadWallpaper(string? path)
     {
+        Interlocked.Increment(ref _wallpaperLoadVersion);
         if (string.IsNullOrWhiteSpace(path))
         {
             var previous = WallpaperImage;
@@ -706,17 +769,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         try
         {
-            Bitmap next;
-            if (OperatingSystem.IsAndroid())
-            {
-                // 手机相册原图动辄 1200 万～5000 万像素，直接全分辨率解码易触发内存不足或滚动卡顿。
-                using var fs = File.OpenRead(path);
-                next = Bitmap.DecodeToWidth(fs, 1440);
-            }
-            else
-            {
-                next = new Bitmap(path);
-            }
+            var next = DecodeWallpaperBitmap(path);
             var previous = WallpaperImage;
             WallpaperImage = next;
             HasWallpaper = true;
@@ -820,6 +873,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (value?.Key != "timetable") _navBeforeTimetable = value;
         if (value?.Key != "electricity") _navBeforeElectricity = value;
         if (value?.Key != "exam-info") _navBeforeExamInfo = value;
+        if (value?.Key != "ykt-ppt") _navBeforeYktPpt = value;
     }
 
     private NavItem? _navBeforeElectricity;
@@ -1092,7 +1146,11 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool NoYktAccount => _api is null;
 
     /// <summary>会话/API 实例变化后刷新「去登录」引导的可见性。</summary>
-    private void NotifyAccountChanged() => OnPropertyChanged(nameof(NoYktAccount));
+    private void NotifyAccountChanged()
+    {
+        OnPropertyChanged(nameof(NoYktAccount));
+        YktPpt.BindApi(_api);
+    }
 
     /// <summary>打开设置页并切到「账号」选项卡。</summary>
     public void OpenAccountSettings()
@@ -1103,6 +1161,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SettingsOpen = true;
         TimetableOpen = false;
         ExamInfoOpen = false;
+        YktPptOpen = false;
         ElectricityOpen = false;
         JwImportOpen = false;
         DrawerOpen = false;
@@ -1259,6 +1318,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SettingsOpen = false;
         TimetableOpen = false;
         ExamInfoOpen = false;
+        YktPptOpen = false;
         JwImportOpen = false;
         ElectricityOpen = true;
     }
@@ -1433,6 +1493,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SettingsOpen = false;
         ElectricityOpen = false;
         ExamInfoOpen = false;
+        YktPptOpen = false;
         JwImportOpen = false;
         GotoCurrentTimetableWeek();
         TimetableOpen = true;
@@ -1445,6 +1506,7 @@ public sealed partial class MainViewModel : ViewModelBase
         SettingsOpen = false;
         ElectricityOpen = false;
         TimetableOpen = false;
+        YktPptOpen = false;
         JwImportOpen = false;
         ExamInfoOpen = true;
     }
@@ -1525,12 +1587,13 @@ public sealed partial class MainViewModel : ViewModelBase
     private void RebuildTimetable()
     {
         Timetable.Rebuild(
-            Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.Current.Term),
+            Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.ResolveDisplayTerm(AppSettings.Current.Term)),
             Timetable.WeekNumber, CurrentTermStartDate,
             _scheduleFile.PeriodSchedules, _scheduleFile.Periods, IsDark,
             // 没设学期第一周时按「本周为第 1 周」估算日期，至少能预览这周的课；
             // 提示条仍会显示，说明这是估算值。
-            estimatedAnchor: CurrentTermStartDate is null);
+            estimatedAnchor: CurrentTermStartDate is null,
+            overrides: _scheduleFile.Overrides);
         OnPropertyChanged(nameof(ActiveWeekPeriodScheduleName));
     }
 
@@ -1671,18 +1734,12 @@ public sealed partial class MainViewModel : ViewModelBase
         await RefreshWaterAsync().ConfigureAwait(true);
     }
 
-    /// <summary>打开教务系统导入（网页抓取）。</summary>
+    /// <summary>打开课表导入页（默认进入全国高校索引，同时支持手动输入教务网址、WakeUp 与 ICS 兜底）。</summary>
     public void OpenJwImport()
     {
-        // 未配置学校网址时先引导去设置，而不是打开一个空白窗口。
-        if (!HasJwProfile)
-        {
-            TimetableStatus = "请先在 设置 → 账号 填写学校教务系统登录页网址，然后再导入。";
-            return;
-        }
-
         JwImportForExam = false;
         JwImportForGrades = false;
+        PrepareSchoolIndexForImport();
         JwImportOpen = true;
         TimetableStatus = string.Empty;
     }
@@ -1697,6 +1754,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         JwImportForExam = true;
         JwImportForGrades = false;
+        ActivateDirectJwWebSession(JwEffectiveLoginUrl);
         JwImportOpen = true;
         TimetableStatus = string.Empty;
     }
@@ -1711,6 +1769,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         JwImportForExam = false;
         JwImportForGrades = true;
+        ActivateDirectJwWebSession(JwEffectiveLoginUrl);
         JwImportOpen = true;
         TimetableStatus = string.Empty;
     }
@@ -1721,17 +1780,22 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private bool _jwImportForGrades;
 
+    public bool IsJwImportForTimetable => !JwImportForExam && !JwImportForGrades;
     public string JwImportTitle => JwImportForGrades ? "获取成绩与学分" : JwImportForExam ? "获取教务考试信息" : "导入教务课表";
     public string JwImportDescription => JwImportForGrades
-        ? "教务系统已在独立窗口中打开；登录后自动读取成绩、学分与专业执行计划"
+        ? "支持正方自动读取与强智/树维/URP/金智/任意教务成绩单表格识别；登录进入成绩查询页后点悬浮球即可抓取"
         : JwImportForExam
-            ? "教务系统已在独立窗口中打开；登录并进入「考试信息查询」后自动读取"
-            : "教务系统已在独立窗口中打开；登录并进入「课表查询」页后，点窗口右下角的蓝色按钮抓取";
+            ? "支持正方自动读取与强智/树维/URP/金智/任意教务考试安排表识别；登录进入考试查询页后点悬浮球即可抓取"
+            : ShowSchoolIndexPicker
+                ? "按高校名称搜索并调用开源适配库一键导入，或自行输入本校教务系统网址自动识别兜底"
+                : HasActiveSchoolAdapter
+                    ? $"已选高校适配：{ActiveSchoolAdapterHeader}；登录进入课表页后点窗口右下角按钮或下方按钮执行导入"
+                    : "教务窗口已打开；支持正方 / 强智 / 树维 / URP / 青果 / 金智自动识别，也支持自定义 JS 脚本";
     public string JwImportGuide => JwImportForGrades
-        ? "在教务窗口里完成登录。成绩页就绪后会自动读取全部学年成绩、学分统计与专业执行计划；也可点下面的按钮手动获取。"
+        ? "在教务窗口里完成登录并进入「成绩查询 / 全部成绩」页面，然后点窗口右下角「一键读取成绩单」悬浮球（或下方按钮）；正方教务会自动翻页统计，其它教务会自动按表头语义识别表格。"
         : JwImportForExam
-            ? "在教务窗口里完成登录并进入「考试信息查询」。页面就绪后会自动读取；也可点下面的按钮手动获取。"
-            : "在教务窗口里完成登录，点进「个人课表查询」，然后：\n① 点窗口右下角的「一键获取课表」；\n② 或回到这里点下面的「抓取当前页课表」。";
+            ? "在教务窗口里完成登录并进入「考试安排 / 考试信息查询」页面，然后点窗口右下角「一键读取考试信息」悬浮球（或下方按钮）；支持主流及任意教务 HTML 表格识别。"
+            : "在教务窗口里完成登录并进入课表查询页，然后：\n① 点窗口右下角的「一键获取课表」（自动识别主流教务）；\n② 或回到这里点「抓取当前页课表」，也可用下方 WakeUp / ICS / JS 脚本导入。";
     public string JwFetchButtonText => JwImportForGrades ? "读取成绩与学分" : JwImportForExam ? "读取考试信息" : "抓取当前页课表";
     public string JwReturnButtonText => JwImportForGrades ? "返回学分与成绩" : JwImportForExam ? "返回考试信息" : "返回课表";
 
@@ -1740,6 +1804,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private void NotifyJwImportModeChanged()
     {
+        OnPropertyChanged(nameof(IsJwImportForTimetable));
         OnPropertyChanged(nameof(JwImportTitle));
         OnPropertyChanged(nameof(JwImportDescription));
         OnPropertyChanged(nameof(JwImportGuide));
@@ -1757,6 +1822,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void CloseJwImport()
     {
         _examFetchCts?.Cancel();
+        JwWebSessionActive = false;
         JwImportOpen = false;
         JwDialogAccessor = null;
     }
@@ -1816,6 +1882,7 @@ public sealed partial class MainViewModel : ViewModelBase
     private void SetScheduleFile(ScheduleFile file)
     {
         _scheduleFile = file;
+        RefreshTimetableCollections();
         OnPropertyChanged(nameof(ScheduleItemCount));
         RebuildTimetable();
         RefreshTodayClasses();
@@ -1837,10 +1904,11 @@ public sealed partial class MainViewModel : ViewModelBase
         TodayClasses.Clear();
         if (!string.IsNullOrWhiteSpace(CurrentTermStartDate))
         {
-            var items = Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.Current.Term);
+            var items = Services.Timetable.ForTerm(_scheduleFile.Items, AppSettings.ResolveDisplayTerm(AppSettings.Current.Term));
             var sessions = Services.Timetable.Expand(
                 items, CurrentTermStartDate, _scheduleFile.PeriodSchedules, _scheduleFile.Periods,
-                fromDate: DateTime.Today.ToString("yyyy-MM-dd"), days: 1);
+                fromDate: DateTime.Today.ToString("yyyy-MM-dd"), days: 1,
+                overrides: _scheduleFile.Overrides);
             foreach (var session in sessions)
                 TodayClasses.Add(new ClassSessionViewModel(session));
         }
@@ -1850,8 +1918,8 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshOverviewCards();
     }
 
-    /// <summary>当前学期标识（导入时写入条目）。</summary>
-    public int CurrentTerm => AppSettings.Current.Term;
+    /// <summary>当前学期标识（导入时写入条目；设置为 0=自动时按当前日期推算默认学年学期）。</summary>
+    public int CurrentTerm => AppSettings.ResolveDisplayTerm(AppSettings.Current.Term);
 
     /// <summary>
     /// 导入成功后落盘并刷新周视图。
@@ -2310,6 +2378,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (_cacheFile is { } cachedFile
             && (cachedFile.Homework.Count > 0 || cachedFile.Chaoxing.Count > 0
                 || cachedFile.Pigai.Count > 0 || cachedFile.Announcements.Count > 0
+                || cachedFile.ChaoxingAnnouncements.Count > 0
                 || cachedFile.ChaoxingCourses.Count > 0))
         {
             BuildCache(new SyncResult
@@ -2317,7 +2386,13 @@ public sealed partial class MainViewModel : ViewModelBase
                 // 学习通条目按上次同步算出的绝对截止时间展示；若同步后过了很久，
                 // 紧随其后的网络同步会立刻用新的相对时间纠正。
                 Homework = MergeCachedHomework(cachedFile),
-                Announcements = cachedFile.Announcements,
+                Announcements = cachedFile.Announcements
+                    .Concat(cachedFile.ChaoxingAnnouncements)
+                    .DistinctBy(a => a.Id)
+                    .OrderBy(a => a.IsRead)
+                    .ThenByDescending(a => a.PublishedAt ?? DateTimeOffset.MinValue)
+                    .ToList(),
+                ChaoxingAnnouncementsForCache = cachedFile.ChaoxingAnnouncements,
                 CourseCount = cachedFile.CourseCount,
                 ActivityCount = cachedFile.ActivityCount,
                 UnreadNotificationCount = cachedFile.UnreadNotificationCount,
@@ -2371,7 +2446,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         var campusSsoSession = await waterSessionTask.ConfigureAwait(true);
-        if (campusSsoSession is not null)
+        if (campusSsoSession is not null && EnableZcstCampusServices)
         {
             PortalSessionStatus = "信息门户：统一认证会话已加密保存，正在校验并启动保活…";
             if (!App.DeferInitialLoad)
@@ -2612,8 +2687,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
         var session = await YktLoginService
             .ReadSessionAsync(webView,
-                _session?.UniversityId ?? AppSettings.Current.UniversityId,
-                _session?.Term ?? AppSettings.Current.Term)
+                universityId: 0,
+                term: _session?.Term ?? AppSettings.Current.Term)
             .ConfigureAwait(true);
 
         if (session is null) return false;
@@ -2692,9 +2767,12 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void ToggleQuickLinks() => QuickLinksExpanded = !QuickLinksExpanded;
 
-    /// <summary>在应用内免登打开长江雨课堂主页，避免去外部浏览器重新扫码触发单端互踢。</summary>
-    public void OpenYuketangHome() =>
-        OpenPortalSite("https://changjiang.yuketang.cn/v2/web/index", "长江雨课堂", syncYktSession: true);
+    /// <summary>在应用内免登打开当前配置的雨课堂主页，避免去外部浏览器重新扫码触发单端互踢。</summary>
+    public void OpenYuketangHome()
+    {
+        var baseUrl = _session?.BaseUrl ?? AppSettings.Current.YktBaseUrl;
+        OpenPortalSite(YktUrls.HomeUrl(baseUrl), YktUrls.GetEditionName(baseUrl), syncYktSession: true);
+    }
 
     /// <summary>快捷打开学习通主页（应用内复用已登录会话）。</summary>
     public void OpenChaoxingHome() =>
@@ -2704,26 +2782,43 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenPigaiHome() =>
         OpenPortalSite("https://www.pigai.org/", "批改网");
 
-    /// <summary>快捷打开教务系统（优先使用设置页已保存的网址，未配置时回落默认地址）。</summary>
+    /// <summary>快捷打开教务系统（优先使用设置页已保存的网址；通用模式未配置时引导前往账号设置填写）。</summary>
     public void OpenJwPortal()
     {
         var configured = JwEffectiveLoginUrl;
-        var url = PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed)
-            ? parsed.AbsoluteUri
-            : "https://jw.zcst.edu.cn/";
-        OpenPortalSite(url, "教务系统");
+        if (PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed))
+        {
+            OpenPortalSite(parsed.AbsoluteUri, "教务系统");
+            return;
+        }
+        if (IsCampusZcst)
+        {
+            OpenPortalSite(AppSettings.ZcstJwLoginUrl, "教务系统");
+            return;
+        }
+        TimetableStatus = "请先在「设置 → 账号」填写本校正方教务系统登录页网址";
+        OpenAccountSettings();
     }
 
-    /// <summary>快捷打开珠海科技学院信息门户（默认 https://my.zcst.edu.cn/_web/sopplus/sopplus/index.html）。</summary>
+    /// <summary>快捷打开本校信息门户（未配置时：珠科预设回落珠科门户，通用模式引导前往设置填写）。</summary>
     public void OpenSchoolOa()
     {
         var configured = AppSettings.Current.SchoolOaUrl;
         var isLegacy = string.IsNullOrWhiteSpace(configured)
             || configured.Trim().TrimEnd('/').Equals(AppSettings.LegacySchoolOaUrl, StringComparison.OrdinalIgnoreCase);
-        var url = !isLegacy && PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed)
-            ? parsed.AbsoluteUri
-            : AppSettings.DefaultSchoolOaUrl;
-        OpenPortalSite(url, "珠海科技学院信息门户");
+        if (!isLegacy && PlatformUrlValidator.TryGetSafeWebUri(configured, out var parsed))
+        {
+            OpenPortalSite(parsed.AbsoluteUri, IsCampusZcst ? "珠海科技学院信息门户" : "学校信息门户");
+            return;
+        }
+        if (IsCampusZcst || EnableZcstCampusServices)
+        {
+            OpenPortalSite(AppSettings.ZcstSchoolOaUrl, "珠海科技学院信息门户");
+            return;
+        }
+        SchoolOaStatus = "请先填写本校信息门户网址并保存";
+        OnPropertyChanged(nameof(HasSchoolOaStatus));
+        OpenSettings();
     }
 
     /// <summary>在桌面端打开一个新的应用内浏览器窗口（供工具栏多开按钮或页面 target="_blank" 调用）。</summary>
@@ -2793,6 +2888,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (ReferenceEquals(old, next)) return;
 
         _api = next;
+        YktPpt.BindApi(next);
         if (old is not null)
         {
             if (_yktRefreshHandler is not null)
@@ -2812,6 +2908,11 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         if (!ReferenceEquals(_api, source) || _session is null) return false;
         _session = refreshed;
+        if (refreshed.UniversityId > 0 && refreshed.UniversityId != AppSettings.Current.UniversityId)
+        {
+            AppSettings.Current.UniversityId = refreshed.UniversityId;
+            AppSettings.Current.Save();
+        }
         return true;
     }
 
@@ -2897,6 +2998,11 @@ public sealed partial class MainViewModel : ViewModelBase
         _loginCts?.Cancel();
 
         _session = session;
+        if (session.UniversityId > 0 && session.UniversityId != AppSettings.Current.UniversityId)
+        {
+            AppSettings.Current.UniversityId = session.UniversityId;
+            AppSettings.Current.Save();
+        }
         PlatformServices?.SyncYktWebViewSession(session);
 
         // 先停自动同步：它的循环可能正用着旧 _api（自动同步不走 _isSyncing，
@@ -3255,11 +3361,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>学年起始年（学期代码 = 年 × 100 + 学期序号，如 202601 = 2026-2027 学年第一学期）。</summary>
     [ObservableProperty]
-    private int _termYear = AppSettings.Current.Term / 100;
+    private int _termYear = AppSettings.ResolveDisplayTerm(AppSettings.Current.Term) / 100;
 
     /// <summary>学期序号下标：0 = 第一学期，1 = 第二学期。</summary>
     [ObservableProperty]
-    private int _termHalfIndex = Math.Clamp(AppSettings.Current.Term % 100 - 1, 0, 1);
+    private int _termHalfIndex = Math.Clamp(AppSettings.ResolveDisplayTerm(AppSettings.Current.Term) % 100 - 1, 0, 1);
 
     /// <summary>
     /// 切换学期。课程列表按学期过滤，跨学期的增量签名没有意义，因此切换后
@@ -3430,6 +3536,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 设置与课表都是整页覆盖，同时打开会互相遮挡。
         TimetableOpen = false;
         ExamInfoOpen = false;
+        YktPptOpen = false;
         ElectricityOpen = false;
         JwImportOpen = false;
         DrawerOpen = false;
@@ -4242,7 +4349,10 @@ public sealed partial class MainViewModel : ViewModelBase
             Chaoxing = result.ChaoxingForCache.ToList(),
             Pigai = result.PigaiForCache.ToList(),
             ChaoxingCourses = result.ChaoxingCourses.ToList(),
-            Announcements = result.Announcements.ToList(),
+            ChaoxingAnnouncements = result.ChaoxingAnnouncementsForCache.ToList(),
+            Announcements = result.Announcements
+                .Where(a => !a.Id.StartsWith("ann-cx-", StringComparison.Ordinal))
+                .ToList(),
             CourseSignatures = new Dictionary<long, string>(result.CourseSignatures),
             CourseFullSyncedAt = new Dictionary<long, DateTimeOffset>(result.CourseFullSyncedAt),
             CourseCount = result.CourseCount,
@@ -4325,16 +4435,24 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <param name="idPrefix">该来源条目的稳定 Id 前缀（<c>hw-cx-</c> / <c>hw-pg-</c>）。</param>
     private async Task PurgeSourceItemsAsync(string idPrefix)
     {
-        var removed = _cache.RemoveAll(
-            i => i.Model.Id.StartsWith(idPrefix, StringComparison.Ordinal));
-
         var isChaoxing = idPrefix == "hw-cx-";
+        bool Matches(string id) =>
+            id.StartsWith(idPrefix, StringComparison.Ordinal)
+            || (isChaoxing && id.StartsWith("ann-cx-", StringComparison.Ordinal));
+
+        var removed = _cache.RemoveAll(i => Matches(i.Model.Id));
+
         if (_cacheFile is { } cache)
         {
-            cache.Homework.RemoveAll(h => h.Id.StartsWith(idPrefix, StringComparison.Ordinal));
-            cache.Chaoxing.RemoveAll(h => h.Id.StartsWith(idPrefix, StringComparison.Ordinal));
-            cache.Pigai.RemoveAll(h => h.Id.StartsWith(idPrefix, StringComparison.Ordinal));
-            if (isChaoxing) cache.ChaoxingCourses.Clear();
+            cache.Homework.RemoveAll(h => Matches(h.Id));
+            cache.Chaoxing.RemoveAll(h => Matches(h.Id));
+            cache.Pigai.RemoveAll(h => Matches(h.Id));
+            if (isChaoxing)
+            {
+                cache.ChaoxingCourses.Clear();
+                cache.ChaoxingAnnouncements.Clear();
+                cache.Announcements.RemoveAll(a => a.Id.StartsWith("ann-cx-", StringComparison.Ordinal));
+            }
             await _todoCacheStore.SaveAsync(cache).ConfigureAwait(true);
         }
 
@@ -4343,13 +4461,15 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             _lastResult = new SyncResult
             {
-                Homework = last.Homework.Where(
-                    h => !h.Id.StartsWith(idPrefix, StringComparison.Ordinal)).ToList(),
+                Homework = last.Homework.Where(h => !Matches(h.Id)).ToList(),
                 HomeworkForCache = last.HomeworkForCache,
                 ChaoxingForCache = isChaoxing ? [] : last.ChaoxingForCache,
+                ChaoxingAnnouncementsForCache = isChaoxing ? [] : last.ChaoxingAnnouncementsForCache,
                 PigaiForCache = isChaoxing ? last.PigaiForCache : [],
                 ChaoxingCourses = isChaoxing ? [] : last.ChaoxingCourses,
-                Announcements = last.Announcements,
+                Announcements = isChaoxing
+                    ? last.Announcements.Where(a => !a.Id.StartsWith("ann-cx-", StringComparison.Ordinal)).ToList()
+                    : last.Announcements,
                 CourseCount = last.CourseCount,
                 ActivityCount = last.ActivityCount,
                 UnreadNotificationCount = last.UnreadNotificationCount,
@@ -4404,6 +4524,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Timetable,
         Electricity,
         ExamInfo,
+        YktPpt,
         JwImport,
     }
 
@@ -4439,6 +4560,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 TimetableOpen = false;
                 ElectricityOpen = false;
                 ExamInfoOpen = false;
+                YktPptOpen = false;
                 JwImportOpen = false;
                 QuickSourceFilter = "all";
             }
@@ -4488,6 +4610,7 @@ public sealed partial class MainViewModel : ViewModelBase
             TimetableOpen = false;
             ElectricityOpen = false;
             ExamInfoOpen = false;
+            YktPptOpen = false;
             JwImportOpen = false;
         }
         NotifySearchHeaderProperties();
@@ -4524,6 +4647,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (TimetableOpen) return SearchReturnPage.Timetable;
         if (ElectricityOpen) return SearchReturnPage.Electricity;
         if (ExamInfoOpen) return SearchReturnPage.ExamInfo;
+        if (YktPptOpen) return SearchReturnPage.YktPpt;
         return SearchReturnPage.None;
     }
 
@@ -4542,6 +4666,9 @@ public sealed partial class MainViewModel : ViewModelBase
                 break;
             case SearchReturnPage.ExamInfo:
                 ExamInfoOpen = true;
+                break;
+            case SearchReturnPage.YktPpt:
+                YktPptOpen = true;
                 break;
             case SearchReturnPage.JwImport:
                 JwImportOpen = true;
@@ -4735,6 +4862,9 @@ public sealed partial class MainViewModel : ViewModelBase
 
         if (SelectedNav?.Key == "exam-info") OpenExamInfo();
         else ExamInfoOpen = false;
+
+        if (SelectedNav?.Key == "ykt-ppt") OpenYktPpt();
+        else YktPptOpen = false;
 
         if (SelectedNav?.Key == "electricity") OpenElectricity();
         else
@@ -5000,7 +5130,7 @@ public sealed partial class MainViewModel : ViewModelBase
     internal void OnCampusPortalSessionSaved()
     {
         PortalSessionStatus = $"信息门户：已登录，后台每 {(int)PortalKeepAliveService.DefaultInterval.TotalMinutes} 分钟自动保活（支持统一认证无感续期）";
-        if (!App.DeferInitialLoad)
+        if (!App.DeferInitialLoad && EnableZcstCampusServices)
             PortalKeepAlive.Start(probeImmediately: false);
     }
 
@@ -5026,8 +5156,8 @@ public sealed partial class MainViewModel : ViewModelBase
             {
                 var fresh = await YktLoginService.ReadSessionAsync(
                     webView,
-                    _session?.UniversityId ?? AppSettings.Current.UniversityId,
-                    _session?.Term ?? AppSettings.Current.Term).ConfigureAwait(true);
+                    universityId: 0,
+                    term: _session?.Term ?? AppSettings.Current.Term).ConfigureAwait(true);
                 if (fresh is null) return;
                 await AdoptInAppYktSessionAsync(fresh).ConfigureAwait(true);
             }
@@ -5141,7 +5271,7 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     private string ResolveSourceUrl(TodoItemViewModel item) =>
-        item.SourceUrl ?? YktUrls.CourseLog(item.ClassroomId, _session?.UniversityId ?? AppSettings.Current.UniversityId);
+        item.SourceUrl ?? YktUrls.CourseLog(item.ClassroomId, _session?.UniversityId ?? AppSettings.Current.UniversityId, _session?.BaseUrl);
 
     /// <summary>打开待办事项对应的平台原页面（桌面默认走应用内免登窗口，可在设置切换回外部浏览器）。</summary>
     public void OpenSource(TodoItemViewModel item)
@@ -5218,7 +5348,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     private static string? TryBuildMobileExamUrl(string url)
     {
-        if (System.Text.RegularExpressions.Regex.IsMatch(url, @"/v2/web/(exam|exercise)/"))
+        if (System.Text.RegularExpressions.Regex.IsMatch(url, @"/v2/web/(?:cloud/student/)?(exam|exercise)/"))
             return url;
         if (url.Contains("chaoxing.com", StringComparison.OrdinalIgnoreCase))
             return url;

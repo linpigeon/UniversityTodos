@@ -35,7 +35,9 @@ param(
     [string]$AndroidApk = '',
     # Windows 安装包路径（可选）。不参与应用内更新链路（客户端仍用 zip），
     # 只作为 release 里的「首次安装」入口；按 `UniversityTodos-<tag>-Setup.exe` 归档并上传。
-    [string]$Installer = ''
+    [string]$Installer = '',
+    # 一键并行构建全平台产物：先预编共享库，再并行打包桌面端（trim+R2R）与 Android APK，随后生成 NSIS 安装包。
+    [switch]$BuildAll
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,13 +94,81 @@ $zipName = "UniversityTodos-$Tag-$Runtime.zip"
 $zipPath = Join-Path $root "publish\$zipName"
 
 if (-not $SkipBuild) {
-    Write-Host ''
-    Write-Host "== 打包（single / $Runtime / $cleanTag）==" -ForegroundColor Cyan
+    if ($BuildAll) {
+        Write-Host ''
+        Write-Host "== 并行构建全平台产物（Desktop $Mode/$Runtime + Android arm64 / $cleanTag）==" -ForegroundColor Cyan
 
-    # publish.ps1 输出到 publish\<Mode>，再整理成带版本号的目录名，
-    # 与实际 release 里的目录结构保持一致。
-    & (Join-Path $PSScriptRoot 'publish.ps1') -Mode $Mode -Runtime $Runtime -Configuration Release -Version $cleanTag -NoPdb -OnlineRestore
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        # ① 先统一还原并预编共享库（UniversityTodos.Core + UniversityTodos），避免并行发布时争抢同一份 obj\Release。
+        Write-Host '   [1/3] 还原并预编共享库（Core + UI）…' -ForegroundColor DarkCyan
+        $deskRestoreArgs = @('restore', 'UniversityTodos.Desktop\UniversityTodos.Desktop.csproj', '-r', $Runtime, '-p:Configuration=Release', '-v', 'minimal')
+        if ($Mode -eq 'trim') {
+            $deskRestoreArgs += @('-p:PublishTrimmed=true', '-p:PublishReadyToRun=true', '-p:PublishSingleFile=true')
+        }
+        dotnet @deskRestoreArgs
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        dotnet restore UniversityTodos.Android\UniversityTodos.Android.csproj -p:Configuration=Release -v minimal
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        dotnet build UniversityTodos\UniversityTodos.csproj -c Release --no-restore -p:Version=$cleanTag -v minimal
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        # ② 并行启动桌面端发布与 Android APK 发布（两者均跳过重复编译共享项目引用）。
+        Write-Host '   [2/3] 并行构建桌面单文件（trim+R2R）与 Android APK…' -ForegroundColor DarkCyan
+        $deskLog = Join-Path $env:TEMP "utodo-release-desk-$cleanTag.log"
+        $andLog  = Join-Path $env:TEMP "utodo-release-android-$cleanTag.log"
+        $publishScript = Join-Path $PSScriptRoot 'publish.ps1'
+
+        $deskJob = Start-Job -ScriptBlock {
+            param($script, $mode, $rt, $ver, $log)
+            & $script -Mode $mode -Runtime $rt -Configuration Release -Version $ver -NoPdb -NoBuildRefs *> $log
+            return $LASTEXITCODE
+        } -ArgumentList $publishScript, $Mode, $Runtime, $cleanTag, $deskLog
+
+        $andJob = Start-Job -ScriptBlock {
+            param($rootDir, $ver, $log)
+            Set-Location $rootDir
+            dotnet publish UniversityTodos.Android\UniversityTodos.Android.csproj -c Release -f net10.0-android --no-restore -p:BuildProjectReferences=false -p:Version=$ver -v minimal *> $log
+            return $LASTEXITCODE
+        } -ArgumentList $root, $cleanTag, $andLog
+
+        Wait-Job -Job $deskJob, $andJob | Out-Null
+        $deskExit = Receive-Job -Job $deskJob
+        $andExit  = Receive-Job -Job $andJob
+        Remove-Job -Job $deskJob, $andJob -Force
+
+        if ($deskExit -ne 0) {
+            Write-Host '== 桌面端发布失败，输出最后 40 行日志 ==' -ForegroundColor Red
+            Get-Content $deskLog -Tail 40 | Write-Host
+            exit $deskExit
+        }
+        if ($andExit -ne 0) {
+            Write-Host '== Android 发布失败，输出最后 40 行日志 ==' -ForegroundColor Red
+            Get-Content $andLog -Tail 40 | Write-Host
+            exit $andExit
+        }
+        Write-Host '   桌面端与 Android APK 并行构建均已成功 ✓' -ForegroundColor Green
+
+        # ③ 清理可能的 WebView2 缓存并构建 NSIS 安装包
+        $src = Join-Path $root (Join-Path 'publish' $Mode)
+        Get-ChildItem $src -Directory -Filter '*.WebView2' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
+        Write-Host '   [3/3] 生成 Windows NSIS 安装包…' -ForegroundColor DarkCyan
+        & (Join-Path $PSScriptRoot 'build-installer.ps1') -Version $cleanTag
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+        if (-not $Installer) {
+            $Installer = Join-Path $root "publish\UniversityTodos-Setup-$cleanTag.exe"
+        }
+        if (-not $AndroidApk) {
+            $AndroidApk = Join-Path $root 'UniversityTodos.Android\bin\Release\net10.0-android\publish\com.CompanyName.UniversityTodos-Signed.apk'
+        }
+    } else {
+        Write-Host ''
+        Write-Host "== 打包（$Mode / $Runtime / $cleanTag）==" -ForegroundColor Cyan
+
+        # publish.ps1 输出到 publish\<Mode>，再整理成带版本号的目录名，
+        # 与实际 release 里的目录结构保持一致。
+        & (Join-Path $PSScriptRoot 'publish.ps1') -Mode $Mode -Runtime $Runtime -Configuration Release -Version $cleanTag -NoPdb -OnlineRestore
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
 
     $src = Join-Path $root (Join-Path 'publish' $Mode)
     if (Test-Path $pkgDir) { Remove-Item $pkgDir -Recurse -Force }

@@ -6,6 +6,15 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <!-- 应用版本号统一在仓库根目录的 Directory.Build.props 里定义，此处不再重复。 -->
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- 让桌面头的自检/回归测试（JsonSelfTest 等）能直接访问共享库 internal 成员，而不把测试代码打进共享库和 Android APK。 -->
+    <InternalsVisibleTo Include="UniversityTodos.Desktop" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\UniversityTodos.Core\UniversityTodos.Core.csproj" />
+  </ItemGroup>
   
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

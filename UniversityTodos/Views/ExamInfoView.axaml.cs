@@ -25,6 +25,13 @@ public partial class ExamInfoView : UserControl
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseExamInfo();
 
+    private void OnRequestAdaptClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (vm.GradeActive) vm.OpenGradeInfoImport();
+        else vm.OpenExamInfoImport();
+    }
+
     private void OnExamTabClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not null) Vm.ExamSectionIndex = 0;
@@ -37,8 +44,11 @@ public partial class ExamInfoView : UserControl
 
     private void OnImportClick(object? sender, RoutedEventArgs e)
     {
-        if (OperatingSystem.IsWindows()) _ = StartBackgroundFetchAsync();
-        else Vm?.OpenExamInfoImport();
+        if (OperatingSystem.IsWindows() && Vm is { HasJwProfile: true } vm
+            && UniversalAcademicParser.IsLikelyZhengfangUrl(vm.JwEffectiveLoginUrl))
+            _ = StartBackgroundFetchAsync();
+        else
+            Vm?.OpenExamInfoImport();
     }
 
     public async Task StartBackgroundFetchAsync()
@@ -193,6 +203,71 @@ public partial class ExamInfoView : UserControl
         if (ReferenceEquals(MainViewModel.JwPageGate, _backgroundGate)) MainViewModel.JwPageGate = null;
         try { dialog.Close(); } catch (Exception) { }
         try { dialog.Dispose(); } catch (Exception) { }
+    }
+
+    private void OnOpenManualExamClick(object? sender, RoutedEventArgs e)
+    {
+        ManualExamNameBox.Text = string.Empty;
+        ManualExamDateBox.Text = DateTime.Today.AddDays(7).ToString("yyyy-MM-dd");
+        ManualExamStartBox.Text = "09:00";
+        ManualExamEndBox.Text = "11:00";
+        ManualExamLocBox.Text = string.Empty;
+        ManualExamSeatBox.Text = string.Empty;
+        ManualExamRemarkBox.Text = string.Empty;
+        ManualExamErrorText.IsVisible = false;
+        ManualExamOverlay.IsVisible = true;
+    }
+
+    private void OnCloseManualExamScrim(object? sender, Avalonia.Input.PointerPressedEventArgs e)
+    {
+        ManualExamOverlay.IsVisible = false;
+        e.Handled = true;
+    }
+
+    private void OnCloseManualExamClick(object? sender, RoutedEventArgs e) =>
+        ManualExamOverlay.IsVisible = false;
+
+    private async void OnConfirmManualExamClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            var (ok, msg) = await vm.ExamInfo.AddManualExamAsync(
+                ManualExamNameBox.Text ?? string.Empty,
+                ManualExamDateBox.Text ?? string.Empty,
+                ManualExamStartBox.Text ?? string.Empty,
+                ManualExamEndBox.Text ?? string.Empty,
+                ManualExamLocBox.Text,
+                ManualExamSeatBox.Text,
+                ManualExamRemarkBox.Text);
+            if (!ok)
+            {
+                ManualExamErrorText.Text = msg;
+                ManualExamErrorText.IsVisible = true;
+                return;
+            }
+            ManualExamOverlay.IsVisible = false;
+            vm.ShowToast("已手动添加考试");
+        }
+        catch (Exception ex)
+        {
+            ManualExamErrorText.Text = $"保存失败：{ex.Message}";
+            ManualExamErrorText.IsVisible = true;
+        }
+    }
+
+    private async void OnDeleteManualExamClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || sender is not Control { DataContext: ExamListItemViewModel item }) return;
+        try
+        {
+            await vm.ExamInfo.RemoveExamAsync(item.Model);
+            vm.ShowToast("已删除考试");
+        }
+        catch (Exception ex)
+        {
+            vm.ExamInfo.StatusMessage = $"删除失败：{ex.Message}";
+        }
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)

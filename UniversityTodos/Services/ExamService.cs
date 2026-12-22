@@ -25,11 +25,12 @@ public static class ExamService
     public static string BuildExamPageUrl(string loginUrl)
     {
         var baseUri = new Uri(loginUrl);
-        return $"{baseUri.GetLeftPart(UriPartial.Authority)}{ExamPageUrl}";
+        var prefix = UniversalAcademicParser.ExtractZhengfangContextPrefix(loginUrl);
+        return $"{baseUri.GetLeftPart(UriPartial.Authority)}{prefix}{ExamPageUrl}";
     }
 
     public static bool IsExamPage(Uri? uri) =>
-        uri?.AbsolutePath.Equals(ExamPagePath, StringComparison.OrdinalIgnoreCase) == true;
+        uri?.AbsolutePath.EndsWith(ExamPagePath, StringComparison.OrdinalIgnoreCase) == true;
 
     internal static string SemesterCode(int semester) => semester switch
     {
@@ -54,34 +55,65 @@ public static class ExamService
             return new ExamFetchResult(false, "学期应在 1–3 之间", []);
 
         var deadline = DateTimeOffset.Now + (timeout ?? TimeSpan.FromMinutes(2));
-        while (DateTimeOffset.Now < deadline)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (!pageGate.HasCompletedNavigation)
-            {
-                await Task.Delay(250, ct).ConfigureAwait(true);
-                continue;
-            }
 
-            var path = await JwCaptureService.TryEvalAsync(dialog, "location.pathname", ct).ConfigureAwait(true);
-            if (string.Equals(path, ExamPagePath, StringComparison.OrdinalIgnoreCase)) break;
-            await Task.Delay(250, ct).ConfigureAwait(true);
+        // 0. 优先匹配热更新资源包中的该校专属考试提取脚本（免发版热适配）
+        var currentUrl = await JwCaptureService.TryEvalAsync(dialog, JwCaptureService.BuildUrlCaptureScript(), ct).ConfigureAwait(true) ?? string.Empty;
+        if (AcademicRulesService.FindAcademicScriptForUrl(currentUrl) is { ExamScript.Length: > 0 } hotRule)
+        {
+            progress?.Report($"正在运行「{hotRule.SchoolName}」热更新考试适配脚本…");
+            var wrapped = "(function(){ try { var r = (function(){\n" + hotRule.ExamScript + "\n})(); return typeof r === 'string' ? r : JSON.stringify(r ?? []); } catch (e) { return ''; } })()";
+            var rawJson = await JwCaptureService.TryEvalAsync(dialog, wrapped, ct).ConfigureAwait(true);
+            if (!string.IsNullOrWhiteSpace(rawJson))
+            {
+                var parsedHot = UniversalAcademicParser.ParseExamsAuto(currentUrl, rawJson, academicYear, semester);
+                if (parsedHot.Items.Count > 0)
+                {
+                    JwCaptureService.Log($"exam: 热更新脚本 [{hotRule.Id}] 获取 {parsedHot.Items.Count} 场考试");
+                    return new ExamFetchResult(true,
+                        $"已通过热更新适配（{hotRule.SchoolName}）获取 {parsedHot.Items.Count} 场考试",
+                        parsedHot.Items);
+                }
+            }
         }
 
-        if (DateTimeOffset.Now >= deadline)
-            return new ExamFetchResult(false, "请先登录教务系统并进入「考试信息查询」页面", []);
+        // 1. 先检查当前页是否已经是正方考试接口页；如果不是，先尝试通用 HTML/iframe 表头语义识别（支持强智/树维/金智/青果/任意教务）！
+        var currentPath = Uri.TryCreate(currentUrl, UriKind.Absolute, out var curUri) ? curUri.AbsolutePath : string.Empty;
+        var isZhengfangExam = currentPath.EndsWith(ExamPagePath, StringComparison.OrdinalIgnoreCase);
 
-        JwCaptureService.Log($"exam: 页面就绪，开始读取 {academicYear} 学年第 {semester} 学期");
+        if (!isZhengfangExam)
+        {
+            progress?.Report("正在识别当前页面考试安排表…");
+            var (deepUrl, deepHtml) = await JwCaptureService.CaptureDeepPageAsync(dialog, pageGate, ct).ConfigureAwait(true);
+            var generic = UniversalAcademicParser.ParseExamsAuto(deepUrl, deepHtml, academicYear, semester);
+            if (generic.Items.Count > 0)
+            {
+                JwCaptureService.Log($"exam: 通用解析 [{generic.SourceLabel}] 获取 {generic.Items.Count} 场考试");
+                return new ExamFetchResult(true,
+                    $"已识别{generic.SourceLabel}，获取 {generic.Items.Count} 场考试",
+                    generic.Items);
+            }
+
+            return new ExamFetchResult(false,
+                "未在当前页识别到考试安排表。请先在教务窗口登录并进入「考试安排 / 考试信息查询」页面后，再点悬浮球或下方按钮。",
+                []);
+        }
+
+        var contextPrefix = UniversalAcademicParser.ExtractZhengfangContextPrefix(currentUrl);
+        JwCaptureService.Log($"exam: 正方页面就绪（prefix='{contextPrefix}'），开始读取 {academicYear} 学年第 {semester} 学期");
         var allItems = new List<ExamInfo>();
         var totalPages = 1;
+        var apiFailed = false;
         for (var page = 1; page <= totalPages && page <= MaxPages; page++)
         {
             ct.ThrowIfCancellationRequested();
             progress?.Report(totalPages > 1 ? $"正在读取第 {page}/{totalPages} 页考试信息…" : "正在读取考试信息…");
-            var json = await FetchPageAsync(dialog, pageGate, academicYear, semester, page, deadline, ct)
+            var json = await FetchPageAsync(dialog, pageGate, academicYear, semester, page, contextPrefix, deadline, ct)
                 .ConfigureAwait(true);
             if (json is null)
-                return new ExamFetchResult(false, "考试信息读取失败，请确认教务登录状态后重试", []);
+            {
+                apiFailed = true;
+                break;
+            }
 
             ExamQueryPage parsed;
             try
@@ -90,11 +122,22 @@ public static class ExamService
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
-                return new ExamFetchResult(false, "考试接口返回格式无法识别，请确认已进入考试信息查询页", []);
+                apiFailed = true;
+                break;
             }
 
             allItems.AddRange(parsed.Items);
             totalPages = parsed.TotalPages;
+        }
+
+        // 若正方 JSON 接口因学校定制菜单码/权限失败，自动降级为当前页 HTML 表格语义识别兜底
+        if (apiFailed && allItems.Count == 0)
+        {
+            var (deepUrl, deepHtml) = await JwCaptureService.CaptureDeepPageAsync(dialog, pageGate, ct).ConfigureAwait(true);
+            var fallback = UniversalAcademicParser.ParseExamsAuto(deepUrl, deepHtml, academicYear, semester);
+            if (fallback.Items.Count > 0)
+                return new ExamFetchResult(true, $"已通过{fallback.SourceLabel}获取 {fallback.Items.Count} 场考试", fallback.Items);
+            return new ExamFetchResult(false, "考试信息读取失败，请确认教务登录状态并已点击「查询」后重试", []);
         }
 
         var items = allItems
@@ -115,12 +158,13 @@ public static class ExamService
         int academicYear,
         int semester,
         int page,
+        string contextPrefix,
         DateTimeOffset deadline,
         CancellationToken ct)
     {
         if (!pageGate.HasCompletedNavigation) return null;
         var started = await JwCaptureService.TryEvalAsync(
-            dialog, BuildFetchScript(academicYear, semester, page), ct).ConfigureAwait(true);
+            dialog, BuildFetchScript(academicYear, semester, page, contextPrefix), ct).ConfigureAwait(true);
         if (started is null)
         {
             JwCaptureService.Log($"exam: 第 {page} 页请求脚本启动失败");
@@ -154,7 +198,7 @@ public static class ExamService
         return null;
     }
 
-    internal static string BuildFetchScript(int academicYear, int semester, int page) => $$"""
+    internal static string BuildFetchScript(int academicYear, int semester, int page, string? contextPrefix = null) => $$"""
         (()=>{
           var p=new URLSearchParams();
           p.set('xnm','{{academicYear}}');
@@ -167,7 +211,7 @@ public static class ExamService
           p.set('queryModel.sortName',' ');p.set('queryModel.sortOrder','asc');
           p.set('time','{{page}}');
           window.__utExamPage={done:false,ok:false,status:0,text:''};
-          fetch('{{ExamQueryPath}}',{
+          fetch('{{contextPrefix ?? string.Empty}}{{ExamQueryPath}}',{
             method:'POST',credentials:'same-origin',
             headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest'},
             body:p.toString()

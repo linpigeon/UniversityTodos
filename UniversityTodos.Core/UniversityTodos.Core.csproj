@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <!-- 纯业务逻辑、数据模型、协议解析与本地存储层：零 Avalonia/XAML 依赖，修改业务代码无需重跑 CompileAvaloniaXamlTask。 -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Assets\shiguang_school_index.pb" LogicalName="UniversityTodos.Assets.shiguang_school_index.pb" />
+    <EmbeddedResource Include="Assets\extra_schools_directory.json" LogicalName="UniversityTodos.Assets.extra_schools_directory.json" />
+    <EmbeddedResource Include="Assets\adapters\stu_med.js" LogicalName="UniversityTodos.Assets.adapters.stu_med.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="UniversityTodos" />
+    <InternalsVisibleTo Include="UniversityTodos.Desktop" />
+    <InternalsVisibleTo Include="UniversityTodos.Android" />
+    <InternalsVisibleTo Include="UniversityTodos.SyncSmoke" />
+  </ItemGroup>
+</Project>

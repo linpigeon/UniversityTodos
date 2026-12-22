@@ -321,12 +321,68 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         if (StatusIsError) SetStatus(string.Empty, isError: false);
     }
 
-    /// <summary>一键载入图示完整的 3 套错峰作息（标准兜底 + 博文/敏学/怀德 + 弘毅/国学园区，按教室自动区分）。</summary>
+    /// <summary>一键批量生成作息参数（适配全国高校任意上午/下午/晚上节次与课间长度）。</summary>
+    [ObservableProperty] private string _genAmStart = "08:00";
+    [ObservableProperty] private int _genAmCount = 4;
+    [ObservableProperty] private string _genPmStart = "14:00";
+    [ObservableProperty] private int _genPmCount = 4;
+    [ObservableProperty] private string _genEveStart = "19:00";
+    [ObservableProperty] private int _genEveCount = 3;
+    [ObservableProperty] private int _genClassMinutes = 45;
+    [ObservableProperty] private int _genShortBreakMinutes = 10;
+    [ObservableProperty] private int _genLongBreakAfter = 2;
+    [ObservableProperty] private int _genLongBreakMinutes = 20;
+
+    /// <summary>一键按参数批量生成当前时间表的全部节次。</summary>
+    public void GeneratePeriods()
+    {
+        if (!Timetable.IsValidTime(GenAmStart) || !Timetable.IsValidTime(GenPmStart) || !Timetable.IsValidTime(GenEveStart))
+        {
+            SetStatus("起止时间格式需为 HH:mm（例如 08:00、14:00、19:00）。", isError: true);
+            return;
+        }
+
+        var total = Math.Clamp(GenAmCount, 0, 8) + Math.Clamp(GenPmCount, 0, 8) + Math.Clamp(GenEveCount, 0, 6);
+        if (total <= 0)
+        {
+            SetStatus("上午、下午、晚上节数合计至少为 1 节。", isError: true);
+            return;
+        }
+        if (total > MaxPeriods)
+        {
+            SetStatus($"总节数不能超过 {MaxPeriods} 节（当前为 {total} 节）。", isError: true);
+            return;
+        }
+
+        var generated = Timetable.GeneratePeriodSlots(
+            GenAmStart.Trim(), Math.Clamp(GenAmCount, 0, 8),
+            GenPmStart.Trim(), Math.Clamp(GenPmCount, 0, 8),
+            GenEveStart.Trim(), Math.Clamp(GenEveCount, 0, 6),
+            Math.Clamp(GenClassMinutes, 20, 120),
+            Math.Clamp(GenShortBreakMinutes, 0, 60),
+            Math.Clamp(GenLongBreakAfter, 0, 6),
+            Math.Clamp(GenLongBreakMinutes, 0, 90));
+
+        LoadRows(generated);
+        FlushCurrentProfileDraft();
+        IsDirty = true;
+        SetStatus($"已按参数生成 {generated.Count} 节作息（每节 {GenClassMinutes} 分钟），点「保存全部时间表」即可生效。", isError: false);
+    }
+
+    /// <summary>一键载入全国高校通用 12 节标准作息（不含特定高校教学楼规则）。</summary>
+    public void LoadUniversalPeriods()
+    {
+        LoadProfiles(Timetable.CreateUniversalPeriodSchedules());
+        IsDirty = true;
+        SetStatus("已载入全国高校通用 12 节标准作息，点「保存全部时间表」即可生效。", isError: false);
+    }
+
+    /// <summary>一键载入珠科 3 套错峰作息（标准兜底 + 博文/敏学/怀德 + 弘毅/国学园区，按教室自动区分）。</summary>
     public void LoadIllustratedBundle()
     {
-        LoadProfiles(Timetable.CreateDefaultPeriodSchedules());
+        LoadProfiles(Timetable.CreateZcstPeriodSchedules());
         IsDirty = true;
-        SetStatus("已载入图示 3 套错峰作息（按教室自动区分 08:00/08:10 与 10:10/10:20），点「保存时间表」即可生效。", isError: false);
+        SetStatus("已载入 3 套错峰作息（按教室自动区分 08:00/08:10 与 10:10/10:20），点「保存全部时间表」即可生效。", isError: false);
     }
 
     /// <summary>新增一套时间表（默认复制当前节次，便于微调并指定启用周次）。</summary>
@@ -452,13 +508,15 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         SetStatus($"已删除末节，现在共 {Rows.Count} 节，记得保存。", isError: false);
     }
 
-    /// <summary>恢复图示默认 10 节标准作息到当前时间表。</summary>
+    /// <summary>恢复默认标准作息到当前时间表（通用模式为 12 节，珠科预设为 10 节）。</summary>
     public void ResetToDefault()
     {
-        LoadRows(Timetable.DefaultPeriods);
+        var isZcst = string.Equals(AppSettings.Current.CampusProfile, "zcst", StringComparison.OrdinalIgnoreCase);
+        var slots = isZcst ? Timetable.DefaultPeriods : Timetable.Universal12Periods;
+        LoadRows(slots);
         FlushCurrentProfileDraft();
         IsDirty = true;
-        SetStatus("已恢复图示标准 10 节作息，记得点「保存时间表」。", isError: false);
+        SetStatus($"已恢复默认 {slots.Count} 节标准作息，记得点「保存全部时间表」。", isError: false);
     }
 
     /// <summary>把某一行整节设为停用（起止都写 00:00）。</summary>

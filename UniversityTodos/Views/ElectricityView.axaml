@@ -11,10 +11,10 @@
       <Grid Name="HeaderGrid" Grid.Row="0" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
             ColumnSpacing="12" RowSpacing="8" Margin="24,18,24,0">
         <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2" VerticalAlignment="Center">
-          <TextBlock Text="宿舍水电费" FontSize="22" FontWeight="SemiBold"
+          <TextBlock Text="{Binding UtilitySectionTitle}" FontSize="22" FontWeight="SemiBold"
                      TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Text="实时余额、低电量预警与日 / 月用量趋势" FontSize="12"
+          <TextBlock Text="{Binding UtilitySectionSubtitle}" FontSize="12"
                      TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextSecondary}" />
         </StackPanel>
@@ -164,8 +164,9 @@
               </StackPanel>
             </Border>
 
-            <!-- 水费主卡 -->
+            <!-- 水费主卡（仅开启珠科校内服务时展示） -->
             <Border Name="WaterHeroCard" Grid.Row="0" Grid.Column="1"
+                    IsVisible="{Binding ShowWaterService}"
                     Classes="settings-card" Padding="20">
               <StackPanel Spacing="12">
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">

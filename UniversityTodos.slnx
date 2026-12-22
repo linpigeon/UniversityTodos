@@ -12,6 +12,7 @@
   <Project Path="UniversityTodos.iOS/UniversityTodos.iOS.csproj">
     <Build Solution="Debug|*" Project="false" />
   </Project>
+  <Project Path="UniversityTodos.Core/UniversityTodos.Core.csproj" />
   <Project Path="UniversityTodos/UniversityTodos.csproj" />
   <Project Path="tools/SyncSmoke/SyncSmoke.csproj" />
 </Solution>

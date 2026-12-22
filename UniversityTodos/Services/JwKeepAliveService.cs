@@ -109,13 +109,19 @@ public sealed class JwKeepAliveService : IDisposable
             return;
         }
 
+        CancellationTokenSource? previous;
         CancellationTokenSource cts;
         lock (_gate)
         {
             if (_disposed) return;
-            _loopCts?.Cancel();
-            _loopCts?.Dispose();
+            previous = _loopCts;
             cts = _loopCts = new CancellationTokenSource();
+        }
+
+        if (previous is not null)
+        {
+            try { previous.Cancel(); } catch (ObjectDisposedException) { }
+            try { previous.Dispose(); } catch (ObjectDisposedException) { }
         }
 
         _ = RunLoopAsync(heartbeatUri, probeImmediately, cts);
@@ -124,13 +130,16 @@ public sealed class JwKeepAliveService : IDisposable
     /// <summary>停止当前保活循环。</summary>
     public void Stop()
     {
+        CancellationTokenSource? previous;
         lock (_gate)
         {
-            if (_loopCts is null) return;
-            try { _loopCts.Cancel(); } catch (ObjectDisposedException) { }
-            try { _loopCts.Dispose(); } catch (ObjectDisposedException) { }
+            previous = _loopCts;
             _loopCts = null;
         }
+
+        if (previous is null) return;
+        try { previous.Cancel(); } catch (ObjectDisposedException) { }
+        try { previous.Dispose(); } catch (ObjectDisposedException) { }
     }
 
     private async Task RunLoopAsync(Uri heartbeatUri, bool probeImmediately, CancellationTokenSource cts)
@@ -158,7 +167,7 @@ public sealed class JwKeepAliveService : IDisposable
         }
         catch (Exception ex)
         {
-            JwCaptureService.Log($"jw-keepalive: 循环异常 {ex.GetType().Name}: {ex.Message}");
+            JwLog.Log($"jw-keepalive: 循环异常 {ex.GetType().Name}: {ex.Message}");
         }
         finally
         {
@@ -221,7 +230,7 @@ public sealed class JwKeepAliveService : IDisposable
         }
         catch (Exception ex)
         {
-            JwCaptureService.Log($"jw-keepalive: 读取会话失败 {ex.GetType().Name}: {ex.Message}");
+            JwLog.Log($"jw-keepalive: 读取会话失败 {ex.GetType().Name}: {ex.Message}");
             return new JwKeepAliveProbeResult(JwKeepAliveOutcome.NoSession, "教务系统：未保存登录状态");
         }
 
@@ -257,7 +266,7 @@ public sealed class JwKeepAliveService : IDisposable
             if (statusCode is >= 300 and < 400 or 401)
             {
                 var location = resp.Headers.Location?.ToString() ?? string.Empty;
-                JwCaptureService.Log($"jw-keepalive: 会话已过期 HTTP {statusCode} Location={location}");
+                JwLog.Log($"jw-keepalive: 会话已过期 HTTP {statusCode} Location={location}");
                 return new JwKeepAliveProbeResult(
                     JwKeepAliveOutcome.Expired,
                     "教务系统：登录状态已过期，请重新登录");
@@ -268,7 +277,7 @@ public sealed class JwKeepAliveService : IDisposable
                 var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (LooksLikeLoginPage(body))
                 {
-                    JwCaptureService.Log("jw-keepalive: HTTP 200 但返回登录页特征，判定会话已过期");
+                    JwLog.Log("jw-keepalive: HTTP 200 但返回登录页特征，判定会话已过期");
                     return new JwKeepAliveProbeResult(
                         JwKeepAliveOutcome.Expired,
                         "教务系统：登录状态已过期，请重新登录");
@@ -277,14 +286,14 @@ public sealed class JwKeepAliveService : IDisposable
                 var rotated = await TryApplyRotatedCookiesAsync(session, heartbeatUri.Host, resp, ct)
                     .ConfigureAwait(false);
                 var nowText = DateTime.Now.ToString("HH:mm");
-                JwCaptureService.Log($"jw-keepalive: 续期成功 ({nowText}) rotated={rotated}");
+                JwLog.Log($"jw-keepalive: 续期成功 ({nowText}) rotated={rotated}");
                 return new JwKeepAliveProbeResult(
                     JwKeepAliveOutcome.Alive,
                     $"教务系统：会话保活中（上次续期 {nowText}）",
                     rotated);
             }
 
-            JwCaptureService.Log($"jw-keepalive: 异常状态码 HTTP {statusCode}");
+            JwLog.Log($"jw-keepalive: 异常状态码 HTTP {statusCode}");
             return new JwKeepAliveProbeResult(
                 JwKeepAliveOutcome.TransientError,
                 $"教务系统：保活暂不可用（HTTP {statusCode}）");
@@ -295,7 +304,7 @@ public sealed class JwKeepAliveService : IDisposable
         }
         catch (Exception ex)
         {
-            JwCaptureService.Log($"jw-keepalive: 网络异常 {ex.GetType().Name}: {ex.Message}");
+            JwLog.Log($"jw-keepalive: 网络异常 {ex.GetType().Name}: {ex.Message}");
             return new JwKeepAliveProbeResult(
                 JwKeepAliveOutcome.TransientError,
                 "教务系统：网络波动，稍后重试保活");
@@ -358,7 +367,7 @@ public sealed class JwKeepAliveService : IDisposable
             }
             catch (Exception ex)
             {
-                JwCaptureService.Log($"jw-keepalive: 轮换 Cookie 回写失败 {ex.Message}");
+                JwLog.Log($"jw-keepalive: 轮换 Cookie 回写失败 {ex.Message}");
             }
         }
 

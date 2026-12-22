@@ -11,7 +11,8 @@ param(
     [string]$Project = 'UniversityTodos.Desktop\UniversityTodos.Desktop.csproj',
     [string]$Configuration = 'Debug',
     [switch]$Run,
-    [switch]$Clean
+    [switch]$Clean,
+    [switch]$Restore
 )
 
 $ErrorActionPreference = 'Stop'
@@ -31,7 +32,7 @@ if (-not ${env:ProgramFiles(x86)}) { ${env:ProgramFiles(x86)} = 'C:\Program File
 if (-not $env:ProgramData) { $env:ProgramData = 'C:\ProgramData' }
 
 if ($Clean) {
-    foreach ($p in @('UniversityTodos', 'UniversityTodos.Desktop')) {
+    foreach ($p in @('UniversityTodos.Core', 'UniversityTodos', 'UniversityTodos.Desktop')) {
         Remove-Item (Join-Path $root "$p\obj"), (Join-Path $root "$p\bin") -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
@@ -45,9 +46,15 @@ if ($running) {
     Start-Sleep -Milliseconds 800
 }
 
-Write-Host "== restore ==" -ForegroundColor Cyan
-dotnet restore $Project -v minimal
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$projAbs = Join-Path $root $Project
+$assetsFile = Join-Path (Split-Path -Parent $projAbs) 'obj\project.assets.json'
+if ($Restore -or $Clean -or -not (Test-Path $assetsFile)) {
+    Write-Host "== restore ==" -ForegroundColor Cyan
+    dotnet restore $Project -v minimal
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} else {
+    Write-Host "== skip restore（依赖缓存已存在，传 -Restore 可强制还原）==" -ForegroundColor DarkGray
+}
 
 Write-Host "== build ==" -ForegroundColor Cyan
 dotnet build $Project -c $Configuration -v minimal --no-restore

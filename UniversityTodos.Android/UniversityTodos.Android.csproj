@@ -16,7 +16,15 @@
     <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Major), 10000)), $([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Minor), 100)))), $([System.Version]::Parse('$(Version)').Build)))</ApplicationVersion>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <!-- Release 仅构建真机主流 arm64-v8a，避免打入 41MB 的 x86_64 模拟器库并使构建时间减半；
+         Debug 未手动指定 RuntimeIdentifier 时也默认锁定 android-arm64（连 x86 模拟器时可传 -p:RuntimeIdentifier=android-x64）；
+         CLI Debug 构建设 EmbedAssembliesIntoApk=true 以跳过 2 秒 adb GetPrimaryCpuAbi 探测（Visual Studio 内仍保留 Fast Deployment）。 -->
+    <RuntimeIdentifiers Condition="'$(Configuration)' == 'Release'">android-arm64</RuntimeIdentifiers>
+    <RuntimeIdentifier Condition="'$(Configuration)' == 'Debug' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifier>
+    <EmbedAssembliesIntoApk Condition="'$(Configuration)' == 'Debug' and '$(BuildingInsideVisualStudio)' != 'true'">true</EmbedAssembliesIntoApk>
+    <!-- 仅 Release 启用 Profiled AOT：预编译启动热路径，兼顾冷启动速度、包体大小与构建耗时；Debug 关闭以保持秒级增量编译。 -->
+    <AndroidEnableProfiledAot Condition="'$(Configuration)' == 'Release'">true</AndroidEnableProfiledAot>
+    <AndroidEnableProfiledAot Condition="'$(Configuration)' != 'Release'">false</AndroidEnableProfiledAot>
   </PropertyGroup>
 
   <ItemGroup>
