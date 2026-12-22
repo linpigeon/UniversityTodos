@@ -989,6 +989,11 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="20" />
   </Style>
+  <Style Selector="views|MobileShellView Expander.settings-expander">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+  </Style>
   <Style Selector="views|MobileShellView Border.detail-card">
     <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
     <Setter Property="BorderThickness" Value="0" />

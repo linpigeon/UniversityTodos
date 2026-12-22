@@ -149,6 +149,12 @@ public sealed class AppSettings
     /// </summary>
     public List<OverviewCardConfig>? OverviewCards { get; set; }
 
+    /// <summary>
+    /// 桌面小组件顶部可自定义迷你卡片类型列表（如 <c>next-class</c>、<c>pending</c>、<c>exams</c>、<c>announcements</c>、<c>utility</c>）。
+    /// <c>null</c> 表示按校园模块自动默认；空集合表示用户隐藏全部迷你卡。
+    /// </summary>
+    public List<string>? WidgetMiniCards { get; set; }
+
     // ---------------- 列表视图偏好 ----------------
 
     /// <summary>「计划内 / 作业」的分组方式：0 = 不分组，1 = 按来源，2 = 按课程。</summary>

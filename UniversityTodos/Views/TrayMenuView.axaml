@@ -50,16 +50,16 @@
                     IsVisible="{Binding !IsSeparator}"
                     Click="OnItemClick"
                     HorizontalAlignment="Stretch">
-              <!-- 文字整行居中；勾选标记叠在左侧，不参与文字的对齐计算。 -->
-              <Panel>
-                <TextBlock Text="{Binding Label}" FontSize="13"
-                           Foreground="{DynamicResource TodoTextPrimary}"
-                           HorizontalAlignment="Center" VerticalAlignment="Center" />
-                <TextBlock Text="&#xF00C;" FontFamily="{StaticResource TodoIconFont}"
+              <!-- 三列布局：左列固定预留勾选图标位，中间放文字，右列对称留白，彻底避免勾选图标与文字重叠。 -->
+              <Grid ColumnDefinitions="20,*,20" ColumnSpacing="2">
+                <TextBlock Grid.Column="0" Text="&#xF00C;" FontFamily="{StaticResource TodoIconFont}"
                            FontSize="12" Foreground="{DynamicResource TodoTextPrimary}"
                            IsVisible="{Binding IsChecked}"
-                           HorizontalAlignment="Left" VerticalAlignment="Center" />
-              </Panel>
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1" Text="{Binding Label}" FontSize="13"
+                           Foreground="{DynamicResource TodoTextPrimary}"
+                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+              </Grid>
             </Button>
           </Grid>
         </DataTemplate>

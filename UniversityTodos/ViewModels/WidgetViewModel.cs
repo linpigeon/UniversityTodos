@@ -51,16 +51,38 @@ public sealed partial class WidgetViewModel : ViewModelBase
                 OnPropertyChanged(nameof(SyncStatus));
                 OnPropertyChanged(nameof(FooterStatusText));
             }
+            else if (e.PropertyName is nameof(MainViewModel.EnableUtilityModule)
+                or nameof(MainViewModel.EnableZcstCampusServices))
+            {
+                OnPropertyChanged(nameof(ShowUtilityMiniCard));
+                OnPropertyChanged(nameof(ClassCardColumnSpan));
+                OnPropertyChanged(nameof(UtilityCardTitle));
+                SyncMiniCardUtilityVisibility();
+                RefreshMiniCards();
+            }
         };
 
         _main.Electricity.PropertyChanged += (_, _) => RefreshMiniCards();
         _main.Water.BillsChanged += RefreshMiniCards;
         _main.TodayClasses.CollectionChanged += (_, _) => RefreshMiniCards();
+
+        InitializeMiniCards();
     }
 
     public IReadOnlyList<WidgetGroup> Groups { get; }
 
     public ObservableCollection<TodoItemViewModel> Items { get; } = [];
+
+    /// <summary>桌面小组件顶部可自定义增删的迷你卡片集合。</summary>
+    public ObservableCollection<OverviewCardViewModel> MiniCards { get; } = [];
+
+    public bool HasMiniCards => MiniCards.Count > 0;
+
+    /// <summary>单张卡片时铺满一行，2 张及以上采用双列网格排布。</summary>
+    public int MiniCardColumns => MiniCards.Count <= 1 ? 1 : 2;
+
+    /// <summary>是否允许在自定义菜单中勾选「宿舍水电费」。</summary>
+    public bool CanToggleUtilityMiniCard => _main.EnableUtilityModule;
 
     [ObservableProperty]
     private WidgetGroup _selectedGroup;
@@ -98,6 +120,14 @@ public sealed partial class WidgetViewModel : ViewModelBase
     private bool _isElectricityLow;
 
     public bool HasWaterPrimary => !string.IsNullOrWhiteSpace(WaterPrimary);
+
+    /// <summary>仅当用户开启宿舍水电费模块时展示水电迷你卡；非珠科通用模式默认隐藏。</summary>
+    public bool ShowUtilityMiniCard => _main.EnableUtilityModule;
+
+    /// <summary>隐藏水电卡时，课程迷你卡自动占满两列宽度。</summary>
+    public int ClassCardColumnSpan => ShowUtilityMiniCard ? 1 : 2;
+
+    public string UtilityCardTitle => _main.UtilitySectionTitle;
 
     partial void OnWaterPrimaryChanged(string value) => OnPropertyChanged(nameof(HasWaterPrimary));
 
@@ -172,8 +202,138 @@ public sealed partial class WidgetViewModel : ViewModelBase
         RefreshMiniCards();
     }
 
+    private static readonly string[] SupportedMiniCardKinds =
+    [
+        OverviewCardConfig.KindNextClass,
+        OverviewCardConfig.KindPending,
+        OverviewCardConfig.KindExams,
+        OverviewCardConfig.KindAnnouncements,
+        OverviewCardConfig.KindUtility,
+    ];
+
+    private IReadOnlyList<string> DefaultMiniCardKinds() =>
+        _main.EnableUtilityModule
+            ? [OverviewCardConfig.KindNextClass, OverviewCardConfig.KindUtility]
+            : [OverviewCardConfig.KindNextClass, OverviewCardConfig.KindPending];
+
+    private void InitializeMiniCards()
+    {
+        var saved = AppSettings.Current.WidgetMiniCards;
+        var kinds = saved is null
+            ? DefaultMiniCardKinds().ToList()
+            : saved
+                .Where(k => SupportedMiniCardKinds.Contains(k, StringComparer.Ordinal))
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+        if (!_main.EnableUtilityModule)
+            kinds.RemoveAll(k => k == OverviewCardConfig.KindUtility);
+
+        MiniCards.Clear();
+        foreach (var kind in kinds)
+            MiniCards.Add(new OverviewCardViewModel(OverviewCardConfig.CreatePreset(kind)));
+
+        NotifyMiniCardLayout();
+        RefreshMiniCards();
+    }
+
+    private void SyncMiniCardUtilityVisibility()
+    {
+        if (!_main.EnableUtilityModule)
+        {
+            var removed = false;
+            for (var i = MiniCards.Count - 1; i >= 0; i--)
+            {
+                if (MiniCards[i].Kind == OverviewCardConfig.KindUtility)
+                {
+                    MiniCards.RemoveAt(i);
+                    removed = true;
+                }
+            }
+            if (removed)
+            {
+                PersistMiniCards();
+                NotifyMiniCardLayout();
+            }
+        }
+        OnPropertyChanged(nameof(CanToggleUtilityMiniCard));
+    }
+
+    public bool HasMiniCardKind(string kind) =>
+        MiniCards.Any(c => string.Equals(c.Kind, kind, StringComparison.Ordinal));
+
+    /// <summary>切换指定类型的顶部迷你卡（已存在则移除，不存在则新增）。</summary>
+    public bool ToggleMiniCardKind(string kind)
+    {
+        if (!SupportedMiniCardKinds.Contains(kind, StringComparer.Ordinal)) return false;
+        if (kind == OverviewCardConfig.KindUtility && !_main.EnableUtilityModule) return false;
+
+        var existing = MiniCards.FirstOrDefault(c => c.Kind == kind);
+        if (existing is not null)
+        {
+            MiniCards.Remove(existing);
+            PersistMiniCards();
+            NotifyMiniCardLayout();
+            return false;
+        }
+
+        var vm = new OverviewCardViewModel(OverviewCardConfig.CreatePreset(kind));
+        _main.PopulateOverviewCard(vm);
+        MiniCards.Add(vm);
+        PersistMiniCards();
+        NotifyMiniCardLayout();
+        return true;
+    }
+
+    public bool RemoveMiniCard(string id)
+    {
+        var target = MiniCards.FirstOrDefault(c => c.Id == id);
+        if (target is null) return false;
+        MiniCards.Remove(target);
+        PersistMiniCards();
+        NotifyMiniCardLayout();
+        return true;
+    }
+
+    public void ClearAllMiniCards()
+    {
+        if (MiniCards.Count == 0) return;
+        MiniCards.Clear();
+        PersistMiniCards();
+        NotifyMiniCardLayout();
+    }
+
+    public void ResetDefaultMiniCards()
+    {
+        MiniCards.Clear();
+        foreach (var kind in DefaultMiniCardKinds())
+            MiniCards.Add(new OverviewCardViewModel(OverviewCardConfig.CreatePreset(kind)));
+        PersistMiniCards();
+        NotifyMiniCardLayout();
+        RefreshMiniCards();
+    }
+
+    public void InvokeMiniCard(OverviewCardViewModel card) => _main.InvokeOverviewCard(card);
+
+    private void PersistMiniCards()
+    {
+        var settings = AppSettings.Current;
+        settings.WidgetMiniCards = MiniCards.Select(c => c.Kind).ToList();
+        settings.Save();
+    }
+
+    private void NotifyMiniCardLayout()
+    {
+        OnPropertyChanged(nameof(HasMiniCards));
+        OnPropertyChanged(nameof(MiniCardColumns));
+        OnPropertyChanged(nameof(CanToggleUtilityMiniCard));
+    }
+
     private void RefreshMiniCards()
     {
+        foreach (var card in MiniCards)
+            _main.PopulateOverviewCard(card);
+
         MainViewModel.PopulateNextClassCardCore(
             _classCard,
             _main.TodayClasses,
@@ -252,11 +412,17 @@ public sealed partial class WidgetViewModel : ViewModelBase
         Refresh();
     }
 
-    /// <summary>在浏览器中打开该事项对应的源平台页面。由视图直接调用。</summary>
-    public void Open(TodoItemViewModel? item)
+    /// <summary>在浏览器中打开该事项对应的源平台页面；自建事项返回 false 交由主界面查看详情。</summary>
+    public bool Open(TodoItemViewModel? item)
     {
-        if (item is null) return;
+        if (item is null) return false;
+        if (item.IsManual)
+        {
+            _main.FocusItemInMain(item);
+            return false;
+        }
         _main.OpenSource(item);
+        return true;
     }
 
     public void OpenTimetableInMain() => _main.OpenTimetable();

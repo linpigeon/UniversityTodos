@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
@@ -164,11 +165,20 @@ public sealed class PageReadyGate
 /// </summary>
 public static class JwCaptureService
 {
+    /// <summary>悬浮球容器 id（同时承载「一键申请反馈」与「一键获取课表」两枚胶囊）。</summary>
+    private const string DockId = "__hrJwDock";
+
     /// <summary>悬浮球元素 id（加前缀避免与教务页自身元素冲突）。</summary>
     private const string BallId = "__hrJwBall";
 
     /// <summary>点击标志的全局变量名。</summary>
     private const string ClickFlag = "__hrJwBallClicked";
+
+    /// <summary>一键申请反馈浮球元素 id。</summary>
+    private const string FeedbackBallId = "__hrJwFbBall";
+
+    /// <summary>一键申请反馈浮球点击标志。</summary>
+    private const string FeedbackClickFlag = "__hrJwFbClicked";
 
     /// <summary>轮询间隔。悬浮球只是取页面，1 秒的点击延迟可以接受。</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(1);
@@ -178,6 +188,12 @@ public static class JwCaptureService
 
     /// <summary>悬浮球默认文案。</summary>
     public const string DefaultLabel = "一键获取课表";
+
+    /// <summary>一键申请反馈浮球默认文案。</summary>
+    public const string DefaultFeedbackLabel = "一键申请反馈";
+
+    /// <summary>一键申请反馈点击后的即时文案。</summary>
+    private const string FeedbackBusyLabel = "正在发送反馈…";
 
     /// <summary>把运行日志写到数据目录（只在 UNIVERSITYTODOS_JW_DEBUG=1 时启用）。</summary>
     public static void Log(string message) => JwLog.Log(message);
@@ -193,15 +209,34 @@ public static class JwCaptureService
     /// （<see cref="BuildProbeScript"/>），否则每轮注入都会把「已点击」重新置位或提前清掉。
     /// </para>
     /// </summary>
+    private static string EnsureDockJs() =>
+        $"var dock=document.getElementById({JsonStr(DockId)});" +
+        "if(!dock){dock=document.createElement('div');" +
+        $"dock.id={JsonStr(DockId)};" +
+        "Object.assign(dock.style,{position:'fixed',right:'20px',bottom:'24px',zIndex:'2147483647'," +
+        "display:'flex',flexDirection:'column',alignItems:'flex-end',gap:'8px',pointerEvents:'none'});" +
+        "(document.body||document.documentElement).appendChild(dock);}";
+
     private static string CreateBallJs(string label) =>
+        EnsureDockJs() +
         "b=document.createElement('button');b.id=ID;b.type='button';" +
-        "Object.assign(b.style,{position:'fixed',right:'20px',bottom:'24px',zIndex:'2147483647'," +
-        "maxWidth:'340px',padding:'10px 16px',borderRadius:'999px',border:'1px solid #2564CF'," +
-        "background:'#2564CF',color:'#fff',fontSize:'13px',lineHeight:'1.4'," +
+        "Object.assign(b.style,{pointerEvents:'auto',maxWidth:'340px',padding:'10px 16px',borderRadius:'999px'," +
+        "border:'1px solid #2564CF',background:'#2564CF',color:'#fff',fontSize:'13px',lineHeight:'1.4'," +
         "boxShadow:'0 4px 12px rgba(0,0,0,0.25)',cursor:'pointer',whiteSpace:'normal',textAlign:'left'});" +
-        "(document.body||document.documentElement).appendChild(b);" +
+        "dock.appendChild(b);" +
         $"b.textContent={JsonStr(label)};" +
         $"b.addEventListener('click',function(){{window[FLAG]=true;b.textContent={JsonStr(BusyLabel)};}});";
+
+    private static string CreateFeedbackBallJs(string label) =>
+        EnsureDockJs() +
+        "fb=document.createElement('button');fb.id=FBID;fb.type='button';" +
+        "Object.assign(fb.style,{pointerEvents:'auto',maxWidth:'340px',padding:'8px 14px',borderRadius:'999px'," +
+        "border:'1px solid rgba(100,116,139,0.45)',background:'rgba(255,255,255,0.96)',color:'#1e293b'," +
+        "fontSize:'12.5px',lineHeight:'1.4',boxShadow:'0 3px 10px rgba(0,0,0,0.16)',cursor:'pointer'," +
+        "whiteSpace:'normal',textAlign:'left'});" +
+        "if(dock.firstChild){dock.insertBefore(fb,dock.firstChild);}else{dock.appendChild(fb);}" +
+        $"fb.textContent={JsonStr(label)};" +
+        $"fb.addEventListener('click',function(){{window[FBFLAG]=true;fb.textContent={JsonStr(FeedbackBusyLabel)};}});";
 
     /// <summary>
     /// 注入（创建或复用）悬浮球并设置文案；<b>只读取、不消费</b>点击标志。
@@ -244,6 +279,32 @@ public static class JwCaptureService
         "(() => {" +
         $"var b=document.getElementById({JsonStr(BallId)});" +
         $"if(b){{b.textContent={JsonStr(label)};}}" +
+        "return 'ok';})()";
+
+    /// <summary>注入（创建或复用）「一键申请反馈」浮球并设置文案。</summary>
+    internal static string BuildFeedbackInjectScript(string label) =>
+        "(() => {" +
+        $"var FBID={JsonStr(FeedbackBallId)}, FBFLAG={JsonStr(FeedbackClickFlag)};" +
+        "var fb=document.getElementById(FBID);" +
+        $"if(!fb){{{CreateFeedbackBallJs(label)}}}" +
+        $"fb.textContent={JsonStr(label)};" +
+        "return String(window[FBFLAG]);})()";
+
+    /// <summary>探测一次「一键申请反馈」浮球是否被点击并消费标志，同时保证浮球存在。</summary>
+    internal static string BuildFeedbackProbeScript() =>
+        "(() => {" +
+        $"var FBID={JsonStr(FeedbackBallId)}, FBFLAG={JsonStr(FeedbackClickFlag)};" +
+        "var fb=document.getElementById(FBID);" +
+        $"if(!fb){{{CreateFeedbackBallJs(DefaultFeedbackLabel)}}}" +
+        "var clicked=window[FBFLAG]===true;" +
+        "window[FBFLAG]=false;" +
+        "return String(clicked);})()";
+
+    /// <summary>只改「一键申请反馈」浮球文案。</summary>
+    internal static string BuildFeedbackLabelScript(string label) =>
+        "(() => {" +
+        $"var fb=document.getElementById({JsonStr(FeedbackBallId)});" +
+        $"if(fb){{fb.textContent={JsonStr(label)};}}" +
         "return 'ok';})()";
 
     /// <summary>读取当前页 HTML（只读，不做任何修改）。</summary>
@@ -483,25 +544,31 @@ public static class JwCaptureService
         RunBallLoopAsync(new WebViewTarget(webView, gate), onClicked, ct);
 
     /// <summary>
-    /// 常驻的悬浮球轮询循环（独立弹窗版，支持自定义初始文案如「一键读取考试信息」「一键读取成绩单」）。
+    /// 常驻的悬浮球轮询循环（独立弹窗版，支持自定义初始文案与可选「一键申请反馈」浮球回调）。
     /// </summary>
     public static Task RunBallLoopAsync(
         NativeWebDialog dialog,
         PageReadyGate? gate,
         Func<Task<string>> onClicked,
         CancellationToken ct,
-        string? initialLabel = null) =>
-        RunBallLoopAsync(new WebViewTarget(dialog, gate), onClicked, ct, initialLabel);
+        string? initialLabel = null,
+        Func<Task<string>>? onFeedbackClicked = null,
+        string? initialFeedbackLabel = null) =>
+        RunBallLoopAsync(new WebViewTarget(dialog, gate), onClicked, ct, initialLabel, onFeedbackClicked, initialFeedbackLabel);
 
     private static async Task RunBallLoopAsync(
         WebViewTarget target,
         Func<Task<string>> onClicked,
         CancellationToken ct,
-        string? initialLabel = null)
+        string? initialLabel = null,
+        Func<Task<string>>? onFeedbackClicked = null,
+        string? initialFeedbackLabel = null)
     {
         Log("ball: 循环开始");
         var label = string.IsNullOrWhiteSpace(initialLabel) ? DefaultLabel : initialLabel.Trim();
+        var feedbackLabel = string.IsNullOrWhiteSpace(initialFeedbackLabel) ? DefaultFeedbackLabel : initialFeedbackLabel.Trim();
         var labelInjected = false;
+        var feedbackInjected = false;
         var pausedLogged = false;
 
         try
@@ -514,6 +581,7 @@ public static class JwCaptureService
                     {
                         pausedLogged = true;
                         labelInjected = false;
+                        feedbackInjected = false;
                         Log("ball: 页面尚未就绪，暂停注入");
                     }
                     await Task.Delay(PollInterval, ct).ConfigureAwait(true);
@@ -525,6 +593,11 @@ public static class JwCaptureService
                 {
                     await target.EvalAsync(BuildInjectScript(label), ct).ConfigureAwait(true);
                     labelInjected = true;
+                }
+                if (onFeedbackClicked is not null && !feedbackInjected)
+                {
+                    await target.EvalAsync(BuildFeedbackInjectScript(feedbackLabel), ct).ConfigureAwait(true);
+                    feedbackInjected = true;
                 }
 
                 var clicked = await target.WasClickedAsync(ct).ConfigureAwait(true);
@@ -549,6 +622,30 @@ public static class JwCaptureService
                     // 同时避免上一轮的点击标志被立刻重读成新的点击。
                     await Task.Delay(PollInterval, ct).ConfigureAwait(true);
                     continue;
+                }
+
+                if (onFeedbackClicked is not null)
+                {
+                    var fbClicked = await target.WasFeedbackClickedAsync(ct).ConfigureAwait(true);
+                    if (fbClicked)
+                    {
+                        Log("ball: 检测到一键反馈点击");
+                        await target.SetFeedbackLabelAsync(FeedbackBusyLabel, ct).ConfigureAwait(true);
+                        string fbMessage;
+                        try
+                        {
+                            fbMessage = await onFeedbackClicked().ConfigureAwait(true);
+                        }
+                        catch (Exception ex)
+                        {
+                            fbMessage = $"反馈失败：{ex.Message}";
+                            Log($"ball: 反馈处理异常 {ex.GetType().Name}: {ex.Message}");
+                        }
+                        feedbackLabel = fbMessage;
+                        await target.SetFeedbackLabelAsync(feedbackLabel, ct).ConfigureAwait(true);
+                        await Task.Delay(PollInterval, ct).ConfigureAwait(true);
+                        continue;
+                    }
                 }
 
                 await Task.Delay(PollInterval, ct).ConfigureAwait(true);
@@ -603,13 +700,25 @@ public static class JwCaptureService
         public async Task<bool> WasClickedAsync(CancellationToken ct) =>
             Normalize(await EvalAsync(BuildProbeScript(), ct).ConfigureAwait(true)) == "true";
 
+        public async Task<bool> WasFeedbackClickedAsync(CancellationToken ct) =>
+            Normalize(await EvalAsync(BuildFeedbackProbeScript(), ct).ConfigureAwait(true)) == "true";
+
         public async Task SetLabelAsync(string label, CancellationToken ct) =>
             await EvalAsync(BuildLabelScript(label), ct).ConfigureAwait(true);
+
+        public async Task SetFeedbackLabelAsync(string label, CancellationToken ct) =>
+            await EvalAsync(BuildFeedbackLabelScript(label), ct).ConfigureAwait(true);
 
         public async Task<string?> CapturePageAsync(CancellationToken ct)
         {
             var raw = await EvalAsync(BuildCaptureScript(), ct).ConfigureAwait(true);
             return string.IsNullOrEmpty(raw) ? null : raw;
+        }
+
+        public async Task<string?> CaptureDeepPageAsync(CancellationToken ct)
+        {
+            var raw = await EvalAsync(BuildDeepHtmlCaptureScript(), ct).ConfigureAwait(true);
+            return string.IsNullOrEmpty(raw) ? await CapturePageAsync(ct).ConfigureAwait(true) : raw;
         }
 
         public async Task<string> CaptureUrlAsync(CancellationToken ct)
@@ -734,7 +843,7 @@ public static class JwCaptureService
         CancellationToken ct)
     {
         var pageUrl = await target.CaptureUrlAsync(ct).ConfigureAwait(true);
-        var html = await target.CapturePageAsync(ct).ConfigureAwait(true);
+        var html = await target.CaptureDeepPageAsync(ct).ConfigureAwait(true);
         if (string.IsNullOrEmpty(html))
         {
             return new JwFetchResult(false, "读取当前页失败，请确认页面已加载完成后重试", 0, 0, 0);
@@ -752,13 +861,28 @@ public static class JwCaptureService
             return new JwFetchResult(false, $"未获取到课程（{why}）。请先进入课表查询页再点悬浮球，或尝试 WakeUp / ICS / JS 适配脚本导入。", 0, 0, 0);
         }
 
+        var shouldApplyPeriods = parsed.InferredPeriods.Count > 0
+            && (current.Items.Count == 0 || parsed.Items.Any(i => i.EndPeriod > current.Periods.Count));
+        if (shouldApplyPeriods)
+        {
+            current.Periods = Timetable.ClonePeriods(parsed.InferredPeriods);
+            var profiles = Timetable.NormalizePeriodSchedules(current.PeriodSchedules, current.Periods);
+            profiles[0].Periods = Timetable.ClonePeriods(parsed.InferredPeriods);
+            current.PeriodSchedules = profiles;
+        }
+        if (parsed.InferredTotalWeeks is > 0 and <= Timetable.MaxWeek)
+            current.TotalWeeks = parsed.InferredTotalWeeks.Value;
+
         var (merged, result) = ScheduleMerge.SyncImportedTerm(current.Items, parsed.Items, term);
         current.Items = merged;
         await saveAsync(current, result).ConfigureAwait(true);
 
-        var warningNote = parsed.Warnings.Count > 0 ? $"，{parsed.Warnings.Count} 条未能识别" : string.Empty;
+        var extras = new System.Collections.Generic.List<string>();
+        if (shouldApplyPeriods) extras.Add($"同步了 {parsed.InferredPeriods.Count} 节作息");
+        if (parsed.Warnings.Count > 0) extras.Add($"{parsed.Warnings.Count} 条提示");
+        var extraNote = extras.Count > 0 ? $"（{string.Join("，", extras)}）" : string.Empty;
         return new JwFetchResult(true,
-            $"已识别{parsed.SystemLabel}并导入：{result}{warningNote}。可再次点击以合并最新课表。",
+            $"已识别{parsed.SystemLabel}并导入：{result}{extraNote}。可再次点击以合并最新课表。",
             result.Added, result.Updated, result.Skipped);
     }
 }

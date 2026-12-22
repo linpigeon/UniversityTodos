@@ -22,14 +22,16 @@ internal sealed class TodoEditorForm
             PlaceholderText = "例如：打印实验报告",
             MaxLength = 200,
         };
+        var now = DateTime.Now;
+        var tomorrowSameTime = now.AddDays(1);
         var dueField = new DateTimeField(
             "截止时间",
             existing?.DueAt,
             initiallySet: existing is null,
-            DateTime.Today,
-            new TimeSpan(18, 0, 0),
+            tomorrowSameTime.Date,
+            new TimeSpan(tomorrowSameTime.Hour, tomorrowSameTime.Minute, 0),
             "Due");
-        var remindDefault = DateTimeSelection.NextHalfHour(DateTime.Now);
+        var remindDefault = DateTimeSelection.NextHalfHour(now);
         var remindField = new DateTimeField(
             "提醒时间",
             existing?.RemindAt,
@@ -39,13 +41,13 @@ internal sealed class TodoEditorForm
             "Remind");
         var priority = new ComboBox
         {
-            ItemsSource = new List<string> { "普通", "高", "低" },
-            SelectedIndex = existing is null ? 0
+            ItemsSource = new List<string> { "高", "普通", "低" },
+            SelectedIndex = existing is null ? 1
                 : existing.Priority switch
                 {
-                    TodoPriority.High => 1,
+                    TodoPriority.High => 0,
                     TodoPriority.Low => 2,
-                    _ => 0,
+                    _ => 1,
                 },
             MinWidth = 120,
         };
@@ -177,7 +179,7 @@ internal sealed class TodoEditorForm
 
             var priorityValue = priority.SelectedIndex switch
             {
-                1 => TodoPriority.High,
+                0 => TodoPriority.High,
                 2 => TodoPriority.Low,
                 _ => TodoPriority.Normal,
             };

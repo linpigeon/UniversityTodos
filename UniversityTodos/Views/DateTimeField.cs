@@ -333,6 +333,8 @@ internal sealed class DateTimeField
         {
             Name = $"{namePrefix}PopupCard",
             Width = 252,
+            // 为 BoxShadow（0 8 24 0）预留外边距，避免 Popup 宿主边界在左下/右下圆角处把阴影硬切出棱角。
+            Margin = new Thickness(12, 4, 12, 20),
             Classes = { "dt-popup" },
             Child = new StackPanel
             {
@@ -346,7 +348,8 @@ internal sealed class DateTimeField
             Name = $"{namePrefix}Popup",
             PlacementTarget = _summaryButton,
             Placement = PlacementMode.BottomEdgeAlignedLeft,
-            VerticalOffset = 4,
+            HorizontalOffset = -12,
+            VerticalOffset = 0,
             IsLightDismissEnabled = true,
             ShouldUseOverlayLayer = true,
             Child = card,

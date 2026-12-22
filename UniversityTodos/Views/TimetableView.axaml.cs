@@ -405,8 +405,6 @@ public partial class TimetableView : UserControl
 
     private void OnImportClick(object? sender, RoutedEventArgs e) => Vm?.OpenJwImport();
 
-    private void OnExamsClick(object? sender, RoutedEventArgs e) => Vm?.OpenExamInfo();
-
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseTimetable();
 
     // ---------------- 导入 / 导出菜单 ----------------
@@ -541,17 +539,18 @@ public partial class TimetableView : UserControl
 
     // ---------------- 多课表与节假日调休菜单 ----------------
 
-    private void OnMoreMenuOpening(object? sender, EventArgs e)
+    private void OnMoreButtonClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not MenuFlyout flyout || Vm is not { } vm) return;
-        flyout.Items.Clear();
+        if (sender is not Control anchor || Vm is not { } vm) return;
+        var flyout = new MenuFlyout();
         PopulateTimetableAndOverrideMenu(flyout, vm);
+        flyout.ShowAt(anchor);
     }
 
-    private void OnMobileMenuOpening(object? sender, EventArgs e)
+    private void OnMobileMenuButtonClick(object? sender, RoutedEventArgs e)
     {
-        if (sender is not MenuFlyout flyout || Vm is not { } vm) return;
-        flyout.Items.Clear();
+        if (sender is not Control anchor || Vm is not { } vm) return;
+        var flyout = new MenuFlyout();
 
         var jw = new MenuItem { Header = "按高校索引 / 教务网址导入（300+ 高校）" };
         jw.Click += OnImportClick;
@@ -577,6 +576,7 @@ public partial class TimetableView : UserControl
 
         flyout.Items.Add(new Separator());
         PopulateTimetableAndOverrideMenu(flyout, vm);
+        flyout.ShowAt(anchor);
     }
 
     private void PopulateTimetableAndOverrideMenu(MenuFlyout flyout, MainViewModel vm)

@@ -11,15 +11,28 @@
 
   <!--
     Win11 Fluent 2 × Bento 融合桌面外壳：
-      Row 0：48px 一体化无边框标题栏（侧栏切换 + 应用徽章 + 聚焦强调居中搜索 + 实时绿点同步胶囊）
-      Row 1：左侧 Mica 导航栏 + 右侧带左上圆角的 Layer-on-Mica 主工作区
-             右侧详情面板按需滑入展开；底部浮层支持轻量 Toast 反馈。
+      - 双列通顶结构（ShellGrid 统一承载 Row 0 48px 标题栏 + Row 1 内容区）：
+        左侧栏与右侧主工作区各自无圆角直连顶部标题栏，消除顶部横线与圆角割裂感；
+        右侧详情面板按需滑入展开；底部浮层支持轻量 Toast 反馈。
   -->
   <Panel>
-    <Grid RowDefinitions="48,*">
+    <Grid x:Name="ShellGrid" RowDefinitions="48,*" ClipToBounds="False">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="240" />
+        <ColumnDefinition Width="0" />
+        <ColumnDefinition Width="*" />
+      </Grid.ColumnDefinitions>
 
-      <!-- ============ 48px 一体化无边框标题栏 ============ -->
-      <Border Grid.Row="0" Background="{Binding SidebarBrush}"
+      <!-- 标题栏底色分列衔接：左列延续侧边栏材质，右列延续主工作区材质（零圆角、无顶边线） -->
+      <Border Grid.Row="0" Grid.Column="0" Background="{Binding SidebarBrush}"
+              IsVisible="{Binding !SidebarCollapsed}" />
+      <Border Grid.Row="0" Grid.Column="2" Classes="main-layer" Background="{Binding ListBrush}" />
+      <Border Grid.Row="0" Grid.Column="2" Classes="main-layer"
+              Background="{DynamicResource TodoDialogBackground}"
+              IsVisible="{Binding !ShowTodoPane}" />
+
+      <!-- ============ 48px 一体化无边框标题栏内容层（跨全宽，不因侧栏拖动被裁切） ============ -->
+      <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Background="Transparent"
               PointerPressed="OnTitleBarPointerPressed">
         <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,0,8,0">
 
@@ -169,23 +182,20 @@
         </Grid>
       </Border>
 
-      <!-- ============ 主体：左侧 Mica 导航 + 右侧 Layer-on-Mica 容器 ============ -->
-      <Grid Grid.Row="1" x:Name="ShellGrid">
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="240" />
-          <ColumnDefinition Width="4" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
+      <!-- ============ 主体：左侧 Mica 导航 + 右侧无圆角主工作区（与上方标题栏一体相连） ============ -->
+      <views:SidebarView Grid.Row="1" Grid.Column="0" ClipToBounds="True" />
+      <GridSplitter Grid.Row="1" Grid.Column="1" Classes="colsplit"
+                    Width="6" Margin="-3,0,-3,0" ZIndex="20"
+                    HorizontalAlignment="Center"
+                    ResizeDirection="Columns"
+                    DragCompleted="OnSplitterDragCompleted"
+                    IsVisible="{Binding !SidebarCollapsed}" />
 
-        <views:SidebarView Grid.Column="0" ClipToBounds="True" />
-        <GridSplitter Grid.Column="1" Classes="colsplit" DragCompleted="OnSplitterDragCompleted"
-                      IsVisible="{Binding !SidebarCollapsed}" />
-
-        <!-- 标志性 Win11 Layer-on-Mica 左上圆角主工作区 -->
-        <Border Grid.Column="2" Classes="main-layer" Background="{Binding ListBrush}">
+      <Border Grid.Row="1" Grid.Column="2" Classes="main-layer" Background="{Binding ListBrush}">
           <Grid>
             <!-- 待办区：主列表 + 按需滑入右侧详情 -->
             <Grid x:Name="TodoPane"
+                  ClipToBounds="False"
                   IsVisible="{Binding ShowTodoPane}"
                   Classes.pagefadein="{Binding ShowTodoPane}">
               <Grid.ColumnDefinitions>
@@ -195,7 +205,11 @@
               </Grid.ColumnDefinitions>
 
               <views:TodoListView Grid.Column="0" />
-              <GridSplitter Grid.Column="1" Classes="colsplit" DragCompleted="OnSplitterDragCompleted"
+              <GridSplitter Grid.Column="1" Classes="colsplit"
+                            Width="6" Margin="-3,0,-3,0" ZIndex="20"
+                            HorizontalAlignment="Center"
+                            ResizeDirection="Columns"
+                            DragCompleted="OnSplitterDragCompleted"
                             IsVisible="{Binding HasDetailSelection}" />
               <Border Grid.Column="2"
                       IsVisible="{Binding HasDetailSelection}"
@@ -260,7 +274,6 @@
             </Border>
           </Grid>
         </Border>
-      </Grid>
     </Grid>
 
     <!-- 底部居中 Fluent 2 浮动 Toast 提示 -->

@@ -35,6 +35,7 @@
             <DataTemplate x:DataType="vm:WidgetGroup">
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <TextBlock Text="{Binding Icon}" FontFamily="{StaticResource TodoIconFont}"
+                           Width="18" TextAlignment="Center"
                            FontSize="13" Foreground="{DynamicResource TodoAccent}"
                            VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Label}" FontSize="14" FontWeight="SemiBold"
@@ -45,6 +46,12 @@
         </ComboBox>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <!-- 自定义顶部迷你卡片（增删组件） -->
+          <Button Classes="widgettool" Click="OnCustomizeCardsClick"
+                  ToolTip.Tip="自定义顶部迷你卡片（增删组件）">
+            <TextBlock Text="&#xF009;" FontFamily="{StaticResource TodoIconFont}"
+                       FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+          </Button>
           <!-- 不做 IsEnabled 禁用：同步中改用旋转动画表达，避免悬停态卡住 -->
           <Button Classes="widgettool" Classes.syncing="{Binding IsSyncing}"
                   Click="OnSyncClick"
@@ -67,61 +74,66 @@
         </StackPanel>
       </Grid>
 
-      <!-- ============ 迷你 Bento 摘要条（当前/下节课程 + 宿舍水电费） ============ -->
-      <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="8" Margin="12,0,12,8">
-        <!-- 课程迷你卡 -->
-        <Border Name="ClassMiniCard" Grid.Column="0" Classes="widget-mini-card"
-                Tapped="OnClassMiniCardTapped"
-                ToolTip.Tip="点击打开完整课表">
-          <StackPanel Spacing="3">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
-              <TextBlock Grid.Column="0" Text="&#xF51B;" FontFamily="{StaticResource TodoIconFont}"
-                         FontSize="10.5" Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="{Binding ClassLabel}" FontSize="10.5"
-                         Foreground="{DynamicResource TodoTextSecondary}"
-                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            </Grid>
-            <TextBlock Text="{Binding ClassPrimary}" FontSize="13" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoTextPrimary}"
-                       TextTrimming="CharacterEllipsis" />
-            <ProgressBar Classes="class-progress"
-                         Minimum="0" Maximum="100"
-                         Value="{Binding ClassProgress}"
-                         IsVisible="{Binding ClassShowProgress}"
-                         Margin="0,1,0,0" />
-            <TextBlock Text="{Binding ClassSub}" FontSize="10.5"
-                       Foreground="{DynamicResource TodoTextTertiary}"
-                       TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-        </Border>
-
-        <!-- 水电费迷你卡 -->
-        <Border Name="UtilityMiniCard" Grid.Column="1" Classes="widget-mini-card"
-                Classes.warn="{Binding IsElectricityLow}"
-                Tapped="OnUtilityMiniCardTapped"
-                ToolTip.Tip="点击查看水电费明细与柱状图">
-          <StackPanel Spacing="3">
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
-              <TextBlock Grid.Column="0" Text="&#xF0E7;" FontFamily="{StaticResource TodoIconFont}"
-                         FontSize="10.5" Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
-              <TextBlock Grid.Column="1" Text="宿舍水电费" FontSize="10.5"
-                         Foreground="{DynamicResource TodoTextSecondary}"
-                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            </Grid>
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="5">
-              <TextBlock Grid.Column="0" Text="{Binding ElectricityPrimary}" FontSize="13" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <TextBlock Grid.Column="1" Text="{Binding WaterPrimary}" FontSize="12.5" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoSourcePigaiForeground}"
-                         IsVisible="{Binding HasWaterPrimary}"
-                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
-            </Grid>
-            <TextBlock Text="{Binding UtilitySub}" FontSize="10.5"
-                       Foreground="{DynamicResource TodoTextTertiary}"
-                       TextTrimming="CharacterEllipsis" />
-          </StackPanel>
-        </Border>
-      </Grid>
+      <!-- ============ 可自定义迷你 Bento 摘要条（支持在顶栏菜单或卡片右上角自由增删） ============ -->
+      <ItemsControl x:Name="MiniCardsStrip" Grid.Row="1"
+                    ItemsSource="{Binding MiniCards}"
+                    IsVisible="{Binding HasMiniCards}"
+                    Margin="8,0,8,4">
+        <ItemsControl.ItemsPanel>
+          <ItemsPanelTemplate>
+            <UniformGrid Columns="{Binding MiniCardColumns}" />
+          </ItemsPanelTemplate>
+        </ItemsControl.ItemsPanel>
+        <ItemsControl.ItemTemplate>
+          <DataTemplate x:DataType="vm:OverviewCardViewModel">
+            <Border Classes="widget-mini-card"
+                    Classes.warn="{Binding IsWarning}"
+                    Margin="4,0,4,6"
+                    Tapped="OnMiniCardTapped"
+                    ToolTip.Tip="点击前往对应模块；点右上角可移除该卡片">
+              <StackPanel Spacing="3">
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="5">
+                  <TextBlock Grid.Column="0" Text="{Binding Glyph}" FontFamily="{StaticResource TodoIconFont}"
+                             FontSize="10.5" Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Title}" FontSize="10.5"
+                             Foreground="{DynamicResource TodoTextSecondary}"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                  <Button Grid.Column="2" Classes="widgettool" Width="18" Height="18" Padding="0"
+                          Click="OnRemoveMiniCardClick"
+                          ToolTip.Tip="移除此卡片">
+                    <TextBlock Text="&#xF00D;" FontFamily="{StaticResource TodoIconFont}"
+                               FontSize="9" Foreground="{DynamicResource TodoTextTertiary}" />
+                  </Button>
+                </Grid>
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
+                  <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="4">
+                    <TextBlock Text="{Binding PrimaryValue}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Unit}" FontSize="10.5" VerticalAlignment="Bottom" Margin="0,0,0,1"
+                               Foreground="{DynamicResource TodoTextSecondary}"
+                               IsVisible="{Binding HasUnit}"
+                               TextTrimming="CharacterEllipsis" />
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="{Binding SecondaryValue}" FontSize="12" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoSourcePigaiForeground}"
+                             IsVisible="{Binding HasSecondaryMetric}"
+                             VerticalAlignment="Center" />
+                </Grid>
+                <ProgressBar Classes="class-progress"
+                             Minimum="0" Maximum="100"
+                             Value="{Binding ProgressPercent}"
+                             IsVisible="{Binding ShowProgressBar}"
+                             Margin="0,1,0,0" />
+                <TextBlock Text="{Binding Subtitle}" FontSize="10.5"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           IsVisible="{Binding HasSubtitle}"
+                           TextTrimming="CharacterEllipsis" />
+              </StackPanel>
+            </Border>
+          </DataTemplate>
+        </ItemsControl.ItemTemplate>
+      </ItemsControl>
 
       <!-- ============ 紧凑 Fluent 2 快捷新建待办条 ============ -->
       <Border x:Name="WidgetQuickAddFrame" Grid.Row="2" Classes="fluent-input"
@@ -132,7 +144,7 @@
                        FontSize="11" Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
             <TextBox x:Name="WidgetQuickAddBox" Grid.Column="1"
                      PlaceholderText="快速添加待办…"
-                     FontSize="12" MinHeight="26" Padding="2,4"
+                     FontSize="12" MinHeight="26" Padding="8,4"
                      Background="Transparent" BorderThickness="0"
                      GotFocus="OnQuickAddGotFocus" LostFocus="OnQuickAddLostFocus"
                      KeyDown="OnQuickAddKeyDown"
@@ -158,7 +170,7 @@
                         Classes.done="{Binding IsEffectivelyCompleted}"
                         PointerPressed="OnRowPressed"
                         DoubleTapped="OnRowDoubleTapped"
-                        ToolTip.Tip="双击打开源平台详情；按住空白可拖动小组件">
+                        ToolTip.Tip="双击查看详情或打开源平台；按住空白可拖动小组件">
                   <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="9">
                     <CheckBox Grid.Column="0"
                               Classes="todocircle"

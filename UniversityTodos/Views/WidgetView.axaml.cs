@@ -43,16 +43,55 @@ public partial class WidgetView : UserControl
     private void OnSyncClick(object? sender, RoutedEventArgs e)
         => Vm?.RequestSync();
 
-    private void OnClassMiniCardTapped(object? sender, TappedEventArgs e)
+    private void OnCustomizeCardsClick(object? sender, RoutedEventArgs e)
     {
-        Vm?.OpenTimetableInMain();
+        if (sender is not Control anchor || Vm is not { } vm) return;
+
+        var flyout = new MenuFlyout();
+
+        void AddToggle(string kind, string label)
+        {
+            var active = vm.HasMiniCardKind(kind);
+            var item = new MenuItem { Header = active ? $"✓ {label}" : $"    {label}" };
+            item.Click += (_, _) => vm.ToggleMiniCardKind(kind);
+            flyout.Items.Add(item);
+        }
+
+        AddToggle(Models.OverviewCardConfig.KindNextClass, "当前 / 下节课程");
+        AddToggle(Models.OverviewCardConfig.KindPending, "待办进度");
+        AddToggle(Models.OverviewCardConfig.KindExams, "近期考试");
+        AddToggle(Models.OverviewCardConfig.KindAnnouncements, "未读公告");
+        if (vm.CanToggleUtilityMiniCard)
+            AddToggle(Models.OverviewCardConfig.KindUtility, vm.UtilityCardTitle);
+
+        flyout.Items.Add(new Separator());
+
+        var clearAll = new MenuItem { Header = "隐藏全部迷你卡片" };
+        clearAll.Click += (_, _) => vm.ClearAllMiniCards();
+        flyout.Items.Add(clearAll);
+
+        var reset = new MenuItem { Header = "恢复默认卡片" };
+        reset.Click += (_, _) => vm.ResetDefaultMiniCards();
+        flyout.Items.Add(reset);
+
+        flyout.ShowAt(anchor);
+    }
+
+    private void OnMiniCardTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual v && v.FindAncestorOfType<Button>() is not null)
+            return;
+        if (sender is not Control { DataContext: OverviewCardViewModel card } || Vm is null)
+            return;
+        Vm.InvokeMiniCard(card);
         OpenMainRequested?.Invoke(this, EventArgs.Empty);
     }
 
-    private void OnUtilityMiniCardTapped(object? sender, TappedEventArgs e)
+    private void OnRemoveMiniCardClick(object? sender, RoutedEventArgs e)
     {
-        Vm?.OpenElectricityInMain();
-        OpenMainRequested?.Invoke(this, EventArgs.Empty);
+        e.Handled = true;
+        if (sender is Control { DataContext: OverviewCardViewModel card })
+            Vm?.RemoveMiniCard(card.Id);
     }
 
     private void OnQuickAddGotFocus(object? sender, RoutedEventArgs e)
@@ -133,7 +172,7 @@ public partial class WidgetView : UserControl
     {
         for (Visual? cur = visual; cur is not null; cur = cur.GetVisualParent())
         {
-            if (ReferenceEquals(cur, ClassMiniCard) || ReferenceEquals(cur, UtilityMiniCard))
+            if (ReferenceEquals(cur, MiniCardsStrip))
                 return true;
         }
         return false;
@@ -142,6 +181,8 @@ public partial class WidgetView : UserControl
     private void OnRowDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (sender is not Control { DataContext: TodoItemViewModel item }) return;
-        Vm?.Open(item);
+        if (Vm is null) return;
+        if (!Vm.Open(item))
+            OpenMainRequested?.Invoke(this, EventArgs.Empty);
     }
 }

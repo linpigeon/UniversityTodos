@@ -4582,15 +4582,15 @@ public static class JsonSelfTest
             Assert(vm.ExamInfoOpen && !vm.TimetableOpen && vm.SelectedNav.Key == "exam-info",
                 "考试信息必须是左侧栏独立页面");
             vm.CloseExamInfo();
-            Assert(vm.TimetableOpen && !vm.ExamInfoOpen && vm.SelectedNav.Key == "timetable",
-                "从课表进入考试后应返回课表");
-            vm.SelectedNav = vm.NavItems[0];
+            Assert(!vm.ExamInfoOpen && !vm.TimetableOpen && vm.SelectedNav.Key == "myday",
+                "点击考试页返回应直接回到「我的一天」");
+            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "homework");
             vm.OnNavChanged();
             vm.SelectedNav = vm.NavItems.Single(item => item.Key == "exam-info");
             vm.OnNavChanged();
             vm.CloseExamInfo();
-            Assert(!vm.ExamInfoOpen && !vm.TimetableOpen && vm.SelectedNav == vm.NavItems[0],
-                "从普通列表进入考试后应返回原列表");
+            Assert(!vm.ExamInfoOpen && !vm.TimetableOpen && vm.SelectedNav.Key == "myday",
+                "无论从哪个页面进入考试，点击返回都应直接回到「我的一天」");
         });
 
         Check("全局搜索：在课表/设置/网课等页面快速搜索可立即展示并清空返回", () =>
@@ -5452,13 +5452,17 @@ public static class JsonSelfTest
         Check("MainViewModel：可自定义顶部 Bento 卡片增删改序与按需详情面板收起", () =>
         {
             var prevCards = AppSettings.Current.OverviewCards;
+            var prevUtil = AppSettings.Current.EnableUtilityModule;
             try
             {
+                AppSettings.Current.EnableUtilityModule = false;
                 AppSettings.Current.OverviewCards = null;
                 var vm = new MainViewModel();
                 Assert(vm.OverviewCards.Count == 3, "默认应初始化 3 张内置卡片");
+                Assert(vm.OverviewCards.All(c => c.Kind != OverviewCardConfig.KindUtility),
+                    "关闭宿舍水电费模块时，默认卡片不应包含宿舍水电费");
                 Assert(!vm.AddPresetOverviewCard(OverviewCardConfig.KindPending), "已存在的内置卡片不应重复添加");
-                Assert(vm.AddPresetOverviewCard(OverviewCardConfig.KindExams) && vm.OverviewCards.Count == 4,
+                Assert(vm.AddPresetOverviewCard(OverviewCardConfig.KindAnnouncements) && vm.OverviewCards.Count == 4,
                     "应允许添加未展示的内置实时卡片");
 
                 var custom = vm.AddCustomOverviewCard(new OverviewCardConfig
@@ -5477,8 +5481,18 @@ public static class JsonSelfTest
                     "应支持移除指定顶部卡片");
                 vm.ResetDefaultOverviewCards();
                 Assert(vm.OverviewCards.Count == 3
+                       && vm.OverviewCards[2].Kind == OverviewCardConfig.KindExams,
+                    "通用模式恢复默认后应回到 3 张标准卡片且第 3 张为近期考试");
+
+                vm.EnableUtilityModule = true;
+                vm.ResetDefaultOverviewCards();
+                Assert(vm.OverviewCards.Count == 3
                        && vm.OverviewCards[2].Kind == OverviewCardConfig.KindUtility,
-                    "恢复默认后应回到 3 张标准卡片且第 3 张为合并后的水电费卡片");
+                    "启用水电模块后恢复默认第 3 张应为合并后的水电费卡片");
+
+                vm.EnableUtilityModule = false;
+                Assert(vm.OverviewCards.All(c => c.Kind != OverviewCardConfig.KindUtility),
+                    "关闭水电模块后应联动移除已有的水电费 Bento 卡片");
 
                 var normalized = MainViewModel.NormalizeOverviewConfigs(
                 [
@@ -5564,6 +5578,72 @@ public static class JsonSelfTest
             finally
             {
                 AppSettings.Current.OverviewCards = prevCards;
+                AppSettings.Current.EnableUtilityModule = prevUtil;
+            }
+        });
+
+        Check("v1.8.0 外部实测回归：教务域名校验、整数剩余时间、自建不跳雨课堂、雨课堂站点动态生效", () =>
+        {
+            Assert(!MainViewModel.IsValidJwHost("aaa"), "无点号单段域名 aaa 应被拒绝");
+            Assert(!MainViewModel.IsValidJwHost(""), "空主机名应被拒绝");
+            Assert(!MainViewModel.IsValidJwHost("a.b"), "过短后缀应被拒绝");
+            Assert(MainViewModel.IsValidJwHost("jw.zcst.edu.cn"), "合法教务域名应放行");
+            Assert(MainViewModel.IsValidJwHost("192.168.1.10"), "合法 IPv4 应放行");
+            Assert(MainViewModel.IsValidJwHost("localhost"), "localhost 应放行");
+
+            var futureLong = new TodoItem
+            {
+                Id = "rem-1",
+                Title = "长倒计时",
+                Kind = TodoKind.Homework,
+                DueAt = DateTimeOffset.Now.AddDays(8).AddHours(5),
+            };
+            Assert(!futureLong.RemainingText.Contains('.'), $"剩余天数不应出现小数点，实际：{futureLong.RemainingText}");
+            Assert(futureLong.RemainingText.StartsWith("剩 8 天"), $"8 天多应显示整天数，实际：{futureLong.RemainingText}");
+
+            var futureHours = new TodoItem
+            {
+                Id = "rem-2",
+                Title = "小时倒计时",
+                Kind = TodoKind.Homework,
+                DueAt = DateTimeOffset.Now.AddHours(4).AddMinutes(15),
+            };
+            Assert(!futureHours.RemainingText.Contains('.'), $"剩余小时不应出现小数点，实际：{futureHours.RemainingText}");
+            Assert(futureHours.RemainingText.Contains("4 小时"), $"应包含整小时，实际：{futureHours.RemainingText}");
+
+            var opts = new YktSessionOptions();
+            Assert(opts.BaseUrl is null, "YktSessionOptions.BaseUrl 默认应为 null，确保登录时实时读取最新站点");
+
+            // 星标置顶与「仅看星标」筛选验证
+            var vm = new MainViewModel();
+            var prevWidgetCards = AppSettings.Current.WidgetMiniCards;
+            var prevUtil = AppSettings.Current.EnableUtilityModule;
+            try
+            {
+                vm.SetQuickSourceFilter("starred");
+                Assert(vm.IsFilterStarred, "切换 starred 筛选后 IsFilterStarred 应为 true");
+                vm.ToggleStarredQuickFilter();
+                Assert(vm.IsFilterAll, "再次切换星标筛选应回到 all");
+
+                // 桌面小组件自定义迷你卡增删与水电模块联动
+                AppSettings.Current.EnableUtilityModule = false;
+                AppSettings.Current.WidgetMiniCards = null;
+                var wvm = new WidgetViewModel(vm);
+                Assert(wvm.MiniCards.Count == 2 && wvm.MiniCards.All(c => c.Kind != OverviewCardConfig.KindUtility),
+                    "非珠科通用模式小组件默认迷你卡不应包含水电费");
+                Assert(wvm.ToggleMiniCardKind(OverviewCardConfig.KindExams) && wvm.MiniCards.Count == 3,
+                    "应允许给桌面小组件新增「近期考试」迷你卡");
+                Assert(!wvm.ToggleMiniCardKind(OverviewCardConfig.KindExams) && wvm.MiniCards.Count == 2,
+                    "再次切换应移除「近期考试」迷你卡");
+                wvm.ClearAllMiniCards();
+                Assert(!wvm.HasMiniCards && wvm.MiniCardColumns == 1, "隐藏全部后 HasMiniCards 应为 false");
+                wvm.ResetDefaultMiniCards();
+                Assert(wvm.MiniCards.Count == 2, "恢复默认应还原 2 张迷你卡");
+            }
+            finally
+            {
+                AppSettings.Current.WidgetMiniCards = prevWidgetCards;
+                AppSettings.Current.EnableUtilityModule = prevUtil;
             }
         });
 
@@ -6594,8 +6674,10 @@ public static class JsonSelfTest
                 "高校索引应收录汕头大学医学院专属适配器");
             var (stuMedJs, stuMedErr) = ShiguangWarehouseService.FetchAdapterScriptAsync(stuMed!).GetAwaiter().GetResult();
             Assert(stuMedErr is null && !string.IsNullOrWhiteSpace(stuMedJs)
-                   && stuMedJs.Contains("/dev-api/appapi/Studentkb/index", StringComparison.Ordinal),
-                $"汕大医学院内置适配脚本应可离线直接加载，实际 err={stuMedErr}");
+                   && stuMedJs.Contains("/new/student/xsgrkb/getCalendarWeekDatas", StringComparison.Ordinal)
+                   && stuMedJs.Contains("/new/xlxx/getDatesOfWeek", StringComparison.Ordinal)
+                   && stuMedJs.Contains("jxcdmc2", StringComparison.Ordinal),
+                $"汕大医学院内置乘方教务适配脚本应可离线直接加载，实际 err={stuMedErr}");
 
             var buptHits = ShiguangWarehouseService.SearchSchools(index, "北京邮电");
             Assert(buptHits.Any(s => s.Id == "BUPT" && s.Adapters.Any(a => a.ImportUrl.Contains("bupt.edu.cn", StringComparison.OrdinalIgnoreCase))),
@@ -6663,6 +6745,98 @@ public static class JsonSelfTest
             Assert(!vm.JwWebSessionActive && vm.ShowSchoolIndexPicker,
                 "点击切换高校应退回高校索引页");
             vm.CloseJwImport();
+        });
+
+        Check("乘方新教务（NTSS / ENTSS）课表解析：多 iframe 隔离、分周多教室、13 节作息与 JSON 接口", () =>
+        {
+            var desktopFrame = """
+                <html><body>
+                <a class="fc-time-grid-event" lay-tips="&lt;table class=&quot;kb-tips&quot;&gt;&lt;tr&gt;&lt;th&gt;事件类型：&lt;/th&gt;&lt;td&gt;上课任务&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;星期：&lt;/th&gt;&lt;td&gt;1&lt;/td&gt;&lt;th&gt;节次：&lt;/th&gt;&lt;td&gt;01020304&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;上课周次：&lt;/th&gt;&lt;td&gt;13&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;课程：&lt;/th&gt;&lt;td&gt;[203][203-1]基础医学[实验课]&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;授课教师：&lt;/th&gt;&lt;td&gt;张老师&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;教学场地：&lt;/th&gt;&lt;td&gt;[主校区]401实验室()&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"></a>
+                </body></html>
+                """;
+
+            var weekFrame = """
+                <html><body>
+                <select id="zc"><option value="">全部</option><option value="1">第1周</option><option value="22">第22周</option></select>
+                <a class="fc-time-grid-event" lay-tips="&lt;table class=&quot;kb-tips&quot;&gt;&lt;tr&gt;&lt;th&gt;类型：&lt;/th&gt;&lt;td colspan=&quot;3&quot;&gt;上课任务[实验课]&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;课程：&lt;/th&gt;&lt;td colspan=&quot;3&quot;&gt;[203]基础学习&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;星期：&lt;/th&gt;&lt;td&gt;1&lt;/td&gt;&lt;th&gt;节次：&lt;/th&gt;&lt;td&gt;第01-05节&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;上课周次：&lt;/th&gt;&lt;td&gt;12,14-16&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;教学场地：&lt;/th&gt;&lt;td colspan=&quot;3&quot;&gt;413S分子生物实验室 [14,16周]&lt;br&gt;417S分子生物实验室 [12,15周]&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;授课教师：&lt;/th&gt;&lt;td colspan=&quot;3&quot;&gt;林甲,林甲,陈乙&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"></a>
+                <a class="fc-time-grid-event" lay-tips="&lt;table class=&quot;kb-tips&quot;&gt;&lt;tr&gt;&lt;th&gt;类型：&lt;/th&gt;&lt;td&gt;上课任务[理论课]&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;课程：&lt;/th&gt;&lt;td&gt;[164]创新思维导论&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;星期：&lt;/th&gt;&lt;td&gt;4&lt;/td&gt;&lt;th&gt;节次：&lt;/th&gt;&lt;td&gt;第11-13节&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;上课周次：&lt;/th&gt;&lt;td&gt;5-7&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;教学场地：&lt;/th&gt;&lt;td&gt;104阶梯教室&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;授课教师：&lt;/th&gt;&lt;td&gt;王丙&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"></a>
+                <a class="fc-time-grid-event" lay-tips="&lt;table class=&quot;kb-tips&quot;&gt;&lt;tr&gt;&lt;th&gt;类型：&lt;/th&gt;&lt;td&gt;考试任务&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;课程：&lt;/th&gt;&lt;td&gt;[999]期末考试&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;星期：&lt;/th&gt;&lt;td&gt;5&lt;/td&gt;&lt;th&gt;节次：&lt;/th&gt;&lt;td&gt;第01-02节&lt;/td&gt;&lt;/tr&gt;&lt;tr&gt;&lt;th&gt;上课周次：&lt;/th&gt;&lt;td&gt;19&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;"></a>
+                <script>
+                  var businessHours = $.parseJSON('[{"jcdm":"01","qssj":"08:00:00","jssj":"08:45:00"},{"jcdm":"02","qssj":"08:55:00","jssj":"09:40:00"},{"jcdm":"03","qssj":"10:00:00","jssj":"10:45:00"},{"jcdm":"04","qssj":"10:55:00","jssj":"11:40:00"},{"jcdm":"05","qssj":"11:50:00","jssj":"12:35:00"},{"jcdm":"06","qssj":"14:00:00","jssj":"14:45:00"},{"jcdm":"07","qssj":"14:55:00","jssj":"15:40:00"},{"jcdm":"08","qssj":"16:00:00","jssj":"16:45:00"},{"jcdm":"09","qssj":"16:55:00","jssj":"17:40:00"},{"jcdm":"10","qssj":"17:50:00","jssj":"18:35:00"},{"jcdm":"11","qssj":"19:20:00","jssj":"20:05:00"},{"jcdm":"12","qssj":"20:15:00","jssj":"21:00:00"},{"jcdm":"13","qssj":"21:10:00","jssj":"21:55:00"}]');
+                  var tpl = 'lay-tips="<table class=kb-tips><tr><th>类型：</th><td>上课任务</td></tr><tr><th>课程：</th><td>不应命中模板</td></tr></table>"';
+                  $.post('/new/student/xsgrkb/getCalendarWeekDatas', {});
+                </script>
+                </body></html>
+                """;
+
+            var combinedHtml = "<html><body>shell</body></html>\n<!--__UTODO_FRAME__-->\n"
+                + desktopFrame + "\n<!--__UTODO_FRAME__-->\n" + weekFrame;
+
+            var parsed = UniversalJwParser.ParseAuto("https://jwgl.med.stu.edu.cn/new/student/xsgrkb/main.page", combinedHtml, 202601);
+            Assert(parsed.DetectedSystem == JwSystemKind.Ntss, $"应自动识别为乘方新教务 NTSS，实际 {parsed.DetectedSystem}");
+            Assert(parsed.InferredPeriods.Count == 13 && parsed.InferredPeriods[12].EndTime == "21:55",
+                $"应自动提取 13 节作息表，实际 {parsed.InferredPeriods.Count}");
+            Assert(parsed.InferredTotalWeeks == 22, $"应提取总周数 22，实际 {parsed.InferredTotalWeeks}");
+            Assert(!parsed.Items.Any(i => i.Name is "基础医学" or "期末考试" or "不应命中模板"),
+                "存在 week.page 帧时应忽略首页月历帧、非上课任务以及 <script> 模板串");
+
+            // 413S [14,16周] -> 14-16 双周；417S [12,15周] -> 12 与 15 两段；创新思维导论 -> 1 段
+            var room413 = parsed.Items.Where(i => i.Name == "基础学习" && i.Location == "413S分子生物实验室").ToList();
+            var room417 = parsed.Items.Where(i => i.Name == "基础学习" && i.Location == "417S分子生物实验室").ToList();
+            Assert(room413.Count == 1 && room413[0].StartWeek == 14 && room413[0].EndWeek == 16 && room413[0].WeekParity == WeekParity.Even
+                   && room413[0].Teacher == "林甲,陈乙" && room413[0].Note == "实验课"
+                   && room413[0].StartTime == "08:00" && room413[0].EndTime == "12:35",
+                "分周多教室应拆出 413S 14-16 双周并去重重复教师");
+            Assert(room417.Count == 2 && room417.Any(x => x.StartWeek == 12 && x.EndWeek == 12)
+                   && room417.Any(x => x.StartWeek == 15 && x.EndWeek == 15),
+                "分周多教室应拆出 417S 第 12 周与第 15 周");
+
+            var evening = parsed.Items.FirstOrDefault(i => i.Name == "创新思维导论");
+            Assert(evening is not null && evening.StartPeriod == 11 && evening.EndPeriod == 13
+                   && evening.StartTime == "19:20" && evening.EndTime == "21:55",
+                "第 11-13 节课程应直接使用提取出的 13 节作息时间");
+
+            // 仅首页月历帧兜底解析
+            var desktopOnly = UniversalJwParser.ParseAuto("https://jwgl.med.stu.edu.cn/new/desktop", desktopFrame, 202601);
+            Assert(desktopOnly.DetectedSystem == JwSystemKind.Ntss && desktopOnly.Items.Count == 1
+                   && desktopOnly.Items[0].Name == "基础医学" && desktopOnly.Items[0].Note == "实验课"
+                   && desktopOnly.Items[0].StartPeriod == 1 && desktopOnly.Items[0].EndPeriod == 4
+                   && desktopOnly.Items[0].Location == "[主校区]401实验室"
+                   && desktopOnly.Warnings.Count > 0,
+                "首页月历兜底应能解析 01020304 节次与课程名，并给出切换整学期页提示");
+
+            // 乘方 JSON 接口直解（含 jxcdmc2 多教室）
+            var ntssJson = """
+                {
+                  "code": 0,
+                  "data": [
+                    {
+                      "kcmc": "机能学实验",
+                      "jxhjmc": "实验课",
+                      "xq": "6",
+                      "ps": "01",
+                      "pe": "08",
+                      "qssj": "08:00:00",
+                      "jssj": "16:45:00",
+                      "zc": "10,12,13,16,18",
+                      "teaxms": "汪某,沈某",
+                      "jxcdmc": "616S机能实验室,622S机能实验室",
+                      "jxcdmc2": "616S机能实验室-10,616S机能实验室-12,616S机能实验室-13,622S机能实验室-16,622S机能实验室-18"
+                    }
+                  ]
+                }
+                """;
+            var jsonParsed = UniversalJwParser.ParseAuto("https://jwgl.med.stu.edu.cn/new/student/xsgrkb/getCalendarWeekDatas", ntssJson, 202601, parsed.InferredPeriods);
+            static List<int> ExpandWeeks(IEnumerable<ScheduleItem> list) =>
+                list.SelectMany(i => Enumerable.Range(i.StartWeek, i.EndWeek - i.StartWeek + 1)
+                        .Where(w => Timetable.ParityMatches(w, i.WeekParity)))
+                    .Distinct().OrderBy(w => w).ToList();
+            var w616 = ExpandWeeks(jsonParsed.Items.Where(i => i.Location == "616S机能实验室"));
+            var w622 = ExpandWeeks(jsonParsed.Items.Where(i => i.Location == "622S机能实验室"));
+            Assert(jsonParsed.DetectedSystem == JwSystemKind.Ntss
+                   && w616.SequenceEqual([10, 12, 13])
+                   && w622.SequenceEqual([16, 18]),
+                $"乘方 JSON 接口应正确按 jxcdmc2 拆分多教室周次，实际 616=[{string.Join(',', w616)}] 622=[{string.Join(',', w622)}]");
         });
 
         Check("考试与成绩跨校通用适配：正方子路径前缀、强智/金智/URP/汕大医学院解析、万能表头识别与手动考试", () =>
@@ -7136,6 +7310,19 @@ public static class JsonSelfTest
             Assert(roundTrip is { SchoolName: "测试大学", Category: "grade" }
                    && roundTrip.Html.Contains("高等数学", StringComparison.Ordinal),
                 "本地导出 JSON 应可完整往返反序列化");
+            // 4. 教务弹窗一键申请反馈浮球脚本与直传脱敏准备
+            var fbInjectJs = JwCaptureService.BuildFeedbackInjectScript(JwCaptureService.DefaultFeedbackLabel);
+            var fbProbeJs = JwCaptureService.BuildFeedbackProbeScript();
+            Assert(fbInjectJs.Contains("__hrJwDock", StringComparison.Ordinal)
+                   && fbInjectJs.Contains("__hrJwFbBall", StringComparison.Ordinal)
+                   && fbProbeJs.Contains("__hrJwFbClicked", StringComparison.Ordinal),
+                "教务弹窗应支持注入并探测「一键申请反馈」浮球");
+
+            var directFb = new AdaptFeedbackViewModel();
+            directFb.PrepareDirectCapture("测试高校", 0, "https://jw.test.edu.cn/kb?token=secret", "<html><body><table><tr><td>高数</td></tr></table></body></html>", "解析失败");
+            Assert(!directFb.IsOpen && directFb.CanSubmit && directFb.SchoolName == "测试高校"
+                   && directFb.CategoryKey == "schedule" && !directFb.PageUrl.Contains("secret", StringComparison.Ordinal),
+                "一键反馈直传准备应静默完成脱敏且可直接提交，不弹出表单覆盖层");
         });
 
         Check("教务适配资源独立热更新：拉取落盘、热增高校内联脚本、考试成绩表头动态别名与恢复默认", () =>

@@ -209,6 +209,15 @@
               </MenuFlyout>
             </Button.Flyout>
           </Button>
+          <Button Classes="m3-chip" Classes.active="{Binding IsFilterStarred}"
+                  IsVisible="{Binding ShowQuickFilterChips}"
+                  Click="OnToggleStarredFilterClick"
+                  ToolTip.Tip="只显示已加星标的重点事项">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="icon" Text="&#xF005;" FontSize="10" VerticalAlignment="Center" />
+              <TextBlock Text="仅看星标" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
           <Button Classes="m3-chip" Classes.active="{Binding List.HideLocallyDone}"
                   IsVisible="{Binding ShowHideDoneToggle}"
                   Click="OnToggleHideDoneClick"
@@ -242,7 +251,8 @@
                 <MenuFlyout>
                   <MenuItem Header="＋ 待办进度（实时）" Click="OnAddPresetPendingClick" />
                   <MenuItem Header="＋ 当前 / 下节课程（实时）" Click="OnAddPresetNextClassClick" />
-                  <MenuItem Header="＋ 宿舍水电费（实时）" Click="OnAddPresetUtilityClick" />
+                  <MenuItem Header="＋ 宿舍水电费（实时）" Click="OnAddPresetUtilityClick"
+                            IsVisible="{Binding EnableUtilityModule}" />
                   <MenuItem Header="＋ 近期考试（实时）" Click="OnAddPresetExamsClick" />
                   <MenuItem Header="＋ 未读公告（实时）" Click="OnAddPresetAnnouncementsClick" />
                   <Separator />
@@ -353,35 +363,7 @@
           </Border>
         </Grid>
 
-        <!-- 桌面端内联快捷新建待办条（Fluent 2 底部 2px 焦点强调条，回车直接创建） -->
-        <Border x:Name="QuickAddFrame" Classes="fluent-input" Height="40">
-          <Border.IsVisible>
-            <MultiBinding Converter="{x:Static BoolConverters.And}">
-              <Binding Path="ShowQuickAddBar" />
-              <Binding Path="!DrawerMode" RelativeSource="{RelativeSource AncestorType=views:TodoListView}" />
-            </MultiBinding>
-          </Border.IsVisible>
-          <Grid>
-            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" Margin="12,0,10,0">
-              <TextBlock Grid.Column="0" Classes="icon" Text="&#xF067;" FontSize="12"
-                         Foreground="{DynamicResource TodoAccent}"
-                         VerticalAlignment="Center" />
-              <TextBox x:Name="QuickAddBox" Grid.Column="1" Classes="inline-quickadd"
-                       PlaceholderText="{Binding QuickAddPlaceholder}"
-                       FontSize="13" MinHeight="30" Padding="2,5"
-                       Background="Transparent" BorderThickness="0"
-                       GotFocus="OnQuickAddGotFocus" LostFocus="OnQuickAddLostFocus"
-                       KeyDown="OnQuickAddKeyDown"
-                       VerticalAlignment="Center" VerticalContentAlignment="Center" />
-              <Border Grid.Column="2" Classes="kbd-hint">
-                <TextBlock Text="Enter" />
-              </Border>
-            </Grid>
-            <Border Classes="input-accent-line" IsHitTestVisible="False" />
-          </Grid>
-        </Border>
-
-        <!-- 桌面端统一精简工具条：来源筛选胶囊 + 紧凑分组/排序 + 隐藏已勾选（自动折行不裁切） -->
+        <!-- 桌面端统一精简工具条：来源与星标筛选胶囊 + 紧凑分组/排序 + 隐藏已完成（移除重复快捷输入框，统一使用右上角「新建待办」） -->
         <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
           <WrapPanel.IsVisible>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
@@ -392,6 +374,13 @@
 
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterAll}"
                   Content="全部" Click="OnFilterAllClick" />
+          <Button Classes="filter-chip" Classes.active="{Binding IsFilterStarred}"
+                  Click="OnFilterStarredClick" ToolTip.Tip="只显示已加星标的重点事项（未完成列表默认星标置顶）">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="icon" Text="&#xF005;" FontSize="10" VerticalAlignment="Center" />
+              <TextBlock Text="仅看星标" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterUrgent}"
                   Content="临近截止" Click="OnFilterUrgentClick" />
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterYkt}"

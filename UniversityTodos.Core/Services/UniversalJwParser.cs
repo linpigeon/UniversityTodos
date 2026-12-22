@@ -20,6 +20,7 @@ public enum JwSystemKind
     Kingosoft = 5,
     JinzhiEhall = 6,
     AdapterScriptJson = 7,
+    Ntss = 8,
 }
 
 /// <summary>通用教务/脚本解析统一结果。</summary>
@@ -55,6 +56,7 @@ public static class UniversalJwParser
         JwSystemKind.Kingosoft => "青果教务",
         JwSystemKind.JinzhiEhall => "金智 / ehall 教务",
         JwSystemKind.AdapterScriptJson => "通用 JS 适配脚本",
+        JwSystemKind.Ntss => "乘方新教务（NTSS）",
         _ => "通用教务表格",
     };
 
@@ -85,6 +87,8 @@ public static class UniversalJwParser
                         return JwSystemKind.Urp;
                     if (TryFindJinzhiRows(root, out _))
                         return JwSystemKind.JinzhiEhall;
+                    if (TryFindNtssDataArray(root, out _))
+                        return JwSystemKind.Ntss;
                 }
             }
             catch (JsonException)
@@ -93,7 +97,13 @@ public static class UniversalJwParser
             }
         }
 
-        // 2. 树维 / EAMS：标志性的 TaskActivity(...) 初始化脚本
+        // 2. 乘方新教务（NTSS / ENTSS）：FullCalendar lay-tips + kb-tips 或 /new/student/xsgrkb/
+        if (url.Contains("/new/student/xsgrkb/", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("/new/student/xsgrkb/getCalendarWeekDatas", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("kb-tips", StringComparison.OrdinalIgnoreCase))
+            return JwSystemKind.Ntss;
+
+        // 3. 树维 / EAMS：标志性的 TaskActivity(...) 初始化脚本
         if (text.Contains("new TaskActivity(", StringComparison.Ordinal)
             || url.Contains("courseTableForStd", StringComparison.OrdinalIgnoreCase)
             || url.Contains("/eams/", StringComparison.OrdinalIgnoreCase))
@@ -140,6 +150,7 @@ public static class UniversalJwParser
             JwSystemKind.ShuweiEams => ParseShuweiEamsHtml(payload, term, effectivePeriods),
             JwSystemKind.Qiangzhi => ParseQiangzhiHtml(payload, term, effectivePeriods),
             JwSystemKind.Kingosoft => ParseKingosoftHtml(payload, term, effectivePeriods),
+            JwSystemKind.Ntss => ParseNtssPayload(payload, term, effectivePeriods),
             JwSystemKind.Zhengfang => WrapZhengfang(
                 ZhengfangParser.ParseSnapshot(payload, term, effectivePeriods),
                 JwSystemKind.Zhengfang),
@@ -560,6 +571,534 @@ public static class UniversalJwParser
         var normalized = Regex.Replace(html, @"(\d+-\d+)\s*\[(\d+-\d+)节\]", "$1周 第$2节");
         var parsed = ZhengfangParser.ParseSnapshot(normalized, term, effectivePeriods);
         return WrapZhengfang(parsed, JwSystemKind.Kingosoft);
+    }
+
+    // ---------------- 5.5 乘方新教务（NTSS / ENTSS：FullCalendar lay-tips / JSON） ----------------
+
+    /// <summary>解析乘方新教务（NTSS / ENTSS）课表（支持整学期 JSON 与 FullCalendar <c>lay-tips</c> HTML）。</summary>
+    public static UniversalJwParseResult ParseNtssPayload(
+        string payload, int term, IReadOnlyList<PeriodSlot>? periods = null)
+    {
+        var trimmed = (payload ?? string.Empty).Trim();
+        if (trimmed.StartsWith('{') || trimmed.StartsWith('['))
+            return ParseNtssJson(trimmed, term, periods);
+        return ParseNtssHtml(payload ?? string.Empty, term, periods);
+    }
+
+    /// <summary>解析乘方新教务 <c>getCalendarWeekDatas</c> 接口返回的 JSON。</summary>
+    public static UniversalJwParseResult ParseNtssJson(
+        string json, int term, IReadOnlyList<PeriodSlot>? periods = null)
+    {
+        var effectivePeriods = periods is { Count: > 0 } ? periods : Timetable.DefaultPeriods;
+        var items = new List<ScheduleItem>();
+        var warnings = new List<string>();
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (!TryFindNtssDataArray(doc.RootElement, out var dataArr))
+                return new UniversalJwParseResult(JwSystemKind.Ntss, GetSystemLabel(JwSystemKind.Ntss), items, [], null, null, ["未找到乘方教务 data 课表数组"]);
+
+            foreach (var row in dataArr.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object) continue;
+                var name = CleanNtssCourseName(ReadString(row, "kcmc"), out _);
+                if (string.IsNullOrWhiteSpace(name)) continue;
+
+                var day = ReadInt(row, "xq") ?? ReadInt(row, "qsxq") ?? 0;
+                var sp = ReadInt(row, "ps") ?? 0;
+                var ep = ReadInt(row, "pe") ?? sp;
+                if (day < 1 || day > 7 || sp < 1 || ep < sp || ep > Timetable.MaxPeriod) continue;
+
+                var allWeeks = ParseNtssWeekNumbers(ReadString(row, "zc"));
+                if (allWeeks.Count == 0) continue;
+
+                var teacher = DedupeNtssTeachers(ReadString(row, "teaxms"), ReadString(row, "flfzmc"));
+                var note = ReadString(row, "jxhjmc")?.Trim();
+                if (note is "undefined" or "null") note = null;
+
+                var fallbackRoom = ReadString(row, "jxcdmc")?.Trim() ?? string.Empty;
+                if (fallbackRoom.Length == 0 && string.Equals(ReadString(row, "bapjxcd"), "1", StringComparison.Ordinal))
+                    fallbackRoom = "不用场地";
+
+                var multiRaw = ReadString(row, "jxcdmc2")?.Trim();
+                var locGroups = ExpandNtssMultiLocationJson(fallbackRoom, multiRaw, allWeeks);
+
+                var startTime = Timetable.ResolvePeriodTime(effectivePeriods, sp)?.StartTime
+                    ?? NormalizeNtssClock(ReadString(row, "qssj"))
+                    ?? "08:00";
+                var endTime = Timetable.ResolvePeriodTime(effectivePeriods, ep)?.EndTime
+                    ?? NormalizeNtssClock(ReadString(row, "jssj"))
+                    ?? "09:40";
+
+                foreach (var (room, roomWeeks) in locGroups)
+                {
+                    foreach (var (sw, ew, parity) in Timetable.CompressWeeksToSegments(roomWeeks))
+                    {
+                        AddNtssItemDedup(items, name, teacher, room, day, sp, ep, sw, ew, parity, startTime, endTime, term, note);
+                    }
+                }
+            }
+        }
+        catch (JsonException ex)
+        {
+            warnings.Add($"乘方教务 JSON 解析失败：{ex.Message}");
+        }
+
+        return new UniversalJwParseResult(
+            JwSystemKind.Ntss, GetSystemLabel(JwSystemKind.Ntss), items, [], null, null, warnings);
+    }
+
+    /// <summary>
+    /// 解析乘方新教务（NTSS / ENTSS）页面 HTML（支持多 iframe 深度抓包）：
+    /// <list type="bullet">
+    ///   <item>自动从 <c>var businessHours = $.parseJSON('...')</c> 提取真实节次作息（如 13 节）及 <c>&lt;select id="zc"&gt;</c> 总周数；</item>
+    ///   <item>存在整学期 <c>week.page</c> 帧时，自动忽略首页 <c>/new/desktop</c> 月历预览帧，避免重复与残缺；</item>
+    ///   <item>自动解析 <c>教学场地</c> 中的 <c>&lt;br&gt;</c> 分周多教室标注（如 <c>413S实验室 [14,16周]&lt;br&gt;417S实验室 [12,15周]</c>）。</item>
+    /// </list>
+    /// </summary>
+    public static UniversalJwParseResult ParseNtssHtml(
+        string html, int term, IReadOnlyList<PeriodSlot>? periods = null)
+    {
+        var effectivePeriods = periods is { Count: > 0 } ? periods : Timetable.DefaultPeriods;
+        var items = new List<ScheduleItem>();
+        var warnings = new List<string>();
+        if (string.IsNullOrWhiteSpace(html))
+            return new UniversalJwParseResult(JwSystemKind.Ntss, GetSystemLabel(JwSystemKind.Ntss), items, [], null, null, ["HTML 内容为空"]);
+
+        var frames = Regex.Split(html, @"<!--__UTODO_FRAME__-->", RegexOptions.IgnoreCase);
+        var inferredPeriods = ExtractNtssBusinessHours(frames);
+        if (inferredPeriods.Count > 0)
+            effectivePeriods = inferredPeriods;
+        var inferredTotalWeeks = ExtractNtssTotalWeeks(frames);
+
+        // 区分整学期课表帧（week.page）与教务首页月历预览帧（/new/desktop）
+        var primaryFrames = new List<string>();
+        var desktopFrames = new List<string>();
+        foreach (var frame in frames)
+        {
+            if (string.IsNullOrWhiteSpace(frame)) continue;
+            var isPrimary = frame.Contains("getCalendarWeekDatas", StringComparison.OrdinalIgnoreCase)
+                            || frame.Contains("businessHours", StringComparison.OrdinalIgnoreCase)
+                            || (frame.Contains("kb-tips", StringComparison.OrdinalIgnoreCase)
+                                && !frame.Contains("事件类型：", StringComparison.Ordinal)
+                                && (frame.Contains("&gt;类型：&lt;/th&gt;", StringComparison.Ordinal)
+                                    || frame.Contains(">类型：</th>", StringComparison.Ordinal)));
+            if (isPrimary)
+            {
+                primaryFrames.Add(frame);
+            }
+            else if (frame.Contains("kb-tips", StringComparison.OrdinalIgnoreCase))
+            {
+                desktopFrames.Add(frame);
+            }
+        }
+
+        var usingDesktopFallback = primaryFrames.Count == 0 && desktopFrames.Count > 0;
+        var targetFrames = primaryFrames.Count > 0 ? primaryFrames : desktopFrames;
+        if (usingDesktopFallback)
+            warnings.Add("当前抓取的是教务首页月历视图（仅含当月排课），建议进入「个人课表」页再导入整学期课表");
+
+        var tipAttrRegex = new Regex(@"lay-tips\s*=\s*(?:""([^""]*)""|'([^']*)')", RegexOptions.IgnoreCase);
+        var thTdRegex = new Regex(@"<th\b[^>]*>([\s\S]*?)</th>\s*<td\b[^>]*>([\s\S]*?)</td>", RegexOptions.IgnoreCase);
+
+        foreach (var rawFrame in targetFrames)
+        {
+            // 先剥离 <script> 块，防止匹配到前端模板代码里的 kb-tips 字符串
+            var sanitized = Regex.Replace(rawFrame, @"<script\b[^>]*>[\s\S]*?</script>", string.Empty, RegexOptions.IgnoreCase);
+            foreach (Match tipMatch in tipAttrRegex.Matches(sanitized))
+            {
+                var encoded = tipMatch.Groups[1].Success ? tipMatch.Groups[1].Value : tipMatch.Groups[2].Value;
+                if (string.IsNullOrWhiteSpace(encoded)) continue;
+                var decoded = WebUtility.HtmlDecode(encoded);
+                if (!decoded.Contains("kb-tips", StringComparison.OrdinalIgnoreCase)) continue;
+
+                var fields = new Dictionary<string, string>(StringComparer.Ordinal);
+                foreach (Match kv in thTdRegex.Matches(decoded))
+                {
+                    var key = StripHtml(kv.Groups[1].Value).TrimEnd('：', ':', ' ');
+                    if (key.Length == 0) continue;
+                    // 保留原始单元格 HTML，教学场地需要按 <br> 拆分多地点
+                    fields[key] = kv.Groups[2].Value;
+                }
+
+                var typeRaw = fields.TryGetValue("类型", out var t1) ? StripHtml(t1)
+                    : fields.TryGetValue("事件类型", out var t2) ? StripHtml(t2)
+                    : string.Empty;
+                if (typeRaw.Length > 0 && !typeRaw.Contains("上课任务", StringComparison.Ordinal))
+                    continue;
+
+                string? note = null;
+                var typeBracket = Regex.Match(typeRaw, @"\[([^\]]+)\]");
+                if (typeBracket.Success)
+                    note = typeBracket.Groups[1].Value.Trim();
+
+                if (!fields.TryGetValue("课程", out var courseHtml)) continue;
+                var name = CleanNtssCourseName(StripHtml(courseHtml), out var trailingTag);
+                if (string.IsNullOrWhiteSpace(name)) continue;
+                if (string.IsNullOrWhiteSpace(note) && !string.IsNullOrWhiteSpace(trailingTag))
+                    note = trailingTag;
+
+                if (!fields.TryGetValue("星期", out var xqHtml)) continue;
+                if (!TryParseNtssWeekday(StripHtml(xqHtml), out var weekday)) continue;
+
+                if (!fields.TryGetValue("节次", out var jcHtml)) continue;
+                if (!TryParseNtssPeriodRange(StripHtml(jcHtml), out var sp, out var ep)) continue;
+
+                if (!fields.TryGetValue("上课周次", out var zcHtml)) continue;
+                var allWeeks = ParseNtssWeekNumbers(StripHtml(zcHtml));
+                if (allWeeks.Count == 0) continue;
+
+                var teacher = fields.TryGetValue("授课教师", out var teaHtml)
+                    ? DedupeNtssTeachers(StripHtml(teaHtml), null)
+                    : null;
+
+                var locGroups = fields.TryGetValue("教学场地", out var locHtml)
+                    ? ParseNtssLocationGroups(locHtml, allWeeks)
+                    : new List<(string? Room, List<int> Weeks)> { (null, allWeeks) };
+
+                var startTime = Timetable.ResolvePeriodTime(effectivePeriods, sp)?.StartTime ?? "08:00";
+                var endTime = Timetable.ResolvePeriodTime(effectivePeriods, ep)?.EndTime ?? "09:40";
+
+                foreach (var (room, roomWeeks) in locGroups)
+                {
+                    foreach (var (sw, ew, parity) in Timetable.CompressWeeksToSegments(roomWeeks))
+                    {
+                        AddNtssItemDedup(items, name, teacher, room, weekday, sp, ep, sw, ew, parity, startTime, endTime, term, note);
+                    }
+                }
+            }
+        }
+
+        return new UniversalJwParseResult(
+            JwSystemKind.Ntss,
+            GetSystemLabel(JwSystemKind.Ntss),
+            items,
+            inferredPeriods,
+            null,
+            inferredTotalWeeks,
+            warnings);
+    }
+
+    private static void AddNtssItemDedup(
+        List<ScheduleItem> items,
+        string name,
+        string? teacher,
+        string? room,
+        int weekday,
+        int startPeriod,
+        int endPeriod,
+        int startWeek,
+        int endWeek,
+        WeekParity parity,
+        string startTime,
+        string endTime,
+        int term,
+        string? note)
+    {
+        var item = new ScheduleItem
+        {
+            Name = name,
+            Teacher = string.IsNullOrWhiteSpace(teacher) ? null : teacher,
+            Location = string.IsNullOrWhiteSpace(room) ? null : room,
+            Weekday = weekday,
+            StartPeriod = startPeriod,
+            EndPeriod = endPeriod,
+            StartWeek = startWeek,
+            EndWeek = endWeek,
+            WeekParity = parity,
+            StartTime = startTime,
+            EndTime = endTime,
+            Term = term,
+            Note = string.IsNullOrWhiteSpace(note) ? null : note,
+        };
+        item.Id = ScheduleStore.StableIdOf(item);
+        if (!items.Any(existing => string.Equals(existing.Id, item.Id, StringComparison.Ordinal)))
+            items.Add(item);
+    }
+
+    private static bool TryFindNtssDataArray(JsonElement root, out JsonElement dataArr)
+    {
+        dataArr = default;
+        if (root.ValueKind != JsonValueKind.Object) return false;
+        if (!root.TryGetProperty("data", out var d) || d.ValueKind != JsonValueKind.Array || d.GetArrayLength() == 0)
+            return false;
+        var first = d[0];
+        if (first.ValueKind != JsonValueKind.Object) return false;
+        if (first.TryGetProperty("kcmc", out _) && first.TryGetProperty("xq", out _)
+            && (first.TryGetProperty("ps", out _) || first.TryGetProperty("qssj", out _)))
+        {
+            dataArr = d;
+            return true;
+        }
+        return false;
+    }
+
+    private static List<PeriodSlot> ExtractNtssBusinessHours(IEnumerable<string> frames)
+    {
+        var regex = new Regex(@"var\s+businessHours\s*=\s*\$\.parseJSON\s*\(\s*'([^']+)'\s*\)", RegexOptions.IgnoreCase);
+        foreach (var frame in frames)
+        {
+            var m = regex.Match(frame);
+            if (!m.Success) continue;
+            try
+            {
+                using var doc = JsonDocument.Parse(m.Groups[1].Value);
+                if (doc.RootElement.ValueKind != JsonValueKind.Array) continue;
+                var list = new List<PeriodSlot>();
+                foreach (var el in doc.RootElement.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.Object) continue;
+                    var num = ReadInt(el, "jcdm") ?? 0;
+                    var st = NormalizeNtssClock(ReadString(el, "qssj") ?? ReadString(el, "start"));
+                    var et = NormalizeNtssClock(ReadString(el, "jssj") ?? ReadString(el, "end"));
+                    if (num is >= 1 and <= Timetable.MaxPeriod && st is not null && et is not null)
+                        list.Add(new PeriodSlot { Period = num, StartTime = st, EndTime = et });
+                }
+                list.Sort((a, b) => a.Period.CompareTo(b.Period));
+                if (list.Count >= 4)
+                {
+                    Timetable.ValidatePeriods(list);
+                    return list;
+                }
+            }
+            catch (Exception)
+            {
+                // 忽略异常片段，继续找其它帧
+            }
+        }
+        return [];
+    }
+
+    private static int? ExtractNtssTotalWeeks(IEnumerable<string> frames)
+    {
+        var maxW = 0;
+        var selRegex = new Regex(@"<select\b[^>]*id=[""']zc[""'][^>]*>([\s\S]*?)</select>", RegexOptions.IgnoreCase);
+        var optRegex = new Regex(@"<option\b[^>]*value=[""'](\d+)[""']", RegexOptions.IgnoreCase);
+        foreach (var frame in frames)
+        {
+            var sm = selRegex.Match(frame);
+            if (!sm.Success) continue;
+            foreach (Match om in optRegex.Matches(sm.Groups[1].Value))
+            {
+                if (int.TryParse(om.Groups[1].Value, out var n) && n > maxW && n <= Timetable.MaxWeek)
+                    maxW = n;
+            }
+        }
+        return maxW > 0 ? maxW : null;
+    }
+
+    private static string CleanNtssCourseName(string? raw, out string? trailingTag)
+    {
+        trailingTag = null;
+        var s = (raw ?? string.Empty).Trim();
+        // 剥离开头的一个或多个 [课程号] 前缀（如 [203]基础学习 或 [203][203-1]基础学习[实验课]）
+        while (s.StartsWith('['))
+        {
+            var close = s.IndexOf(']');
+            if (close <= 0) break;
+            s = s[(close + 1)..].TrimStart();
+        }
+        // 首页月历视图会在课程名末尾附 [实验课] / [理论课]，剥离到 note
+        var tail = Regex.Match(s, @"\[([^\]]+)\]$");
+        if (tail.Success)
+        {
+            trailingTag = tail.Groups[1].Value.Trim();
+            s = s[..tail.Index].TrimEnd();
+        }
+        return s;
+    }
+
+    private static bool TryParseNtssWeekday(string raw, out int weekday)
+    {
+        var t = raw.Trim();
+        if (t.StartsWith("星期", StringComparison.Ordinal)) t = t[2..];
+        else if (t.StartsWith("周", StringComparison.Ordinal)) t = t[1..];
+        weekday = t switch
+        {
+            "1" or "一" => 1,
+            "2" or "二" => 2,
+            "3" or "三" => 3,
+            "4" or "四" => 4,
+            "5" or "五" => 5,
+            "6" or "六" => 6,
+            "7" or "日" or "天" => 7,
+            _ => 0,
+        };
+        return weekday is >= 1 and <= 7;
+    }
+
+    private static bool TryParseNtssPeriodRange(string raw, out int startPeriod, out int endPeriod)
+    {
+        startPeriod = 0;
+        endPeriod = 0;
+        var t = raw.Trim();
+
+        // 1) 标准 week.page 格式：第01-08节 / 第01-01节 / 1-2
+        var range = Regex.Match(t, @"第?\s*(\d{1,2})\s*[-~—至]\s*(\d{1,2})\s*节?");
+        if (range.Success
+            && int.TryParse(range.Groups[1].Value, out var s)
+            && int.TryParse(range.Groups[2].Value, out var e)
+            && s >= 1 && e >= s && e <= Timetable.MaxPeriod)
+        {
+            startPeriod = s;
+            endPeriod = e;
+            return true;
+        }
+
+        // 2) 首页月历视图格式：0102030405060708（每两位一节）
+        if (Regex.IsMatch(t, @"^\d{2,}$") && t.Length % 2 == 0)
+        {
+            var nums = new List<int>();
+            for (var i = 0; i < t.Length; i += 2)
+            {
+                if (int.TryParse(t.AsSpan(i, 2), out var n) && n >= 1 && n <= Timetable.MaxPeriod)
+                    nums.Add(n);
+            }
+            if (nums.Count > 0)
+            {
+                startPeriod = nums.Min();
+                endPeriod = nums.Max();
+                return true;
+            }
+        }
+
+        // 3) 单节：第03节 / 3
+        var single = Regex.Match(t, @"^第?\s*(\d{1,2})\s*节?$");
+        if (single.Success && int.TryParse(single.Groups[1].Value, out var p) && p is >= 1 and <= Timetable.MaxPeriod)
+        {
+            startPeriod = endPeriod = p;
+            return true;
+        }
+        return false;
+    }
+
+    private static List<int> ParseNtssWeekNumbers(string? raw)
+    {
+        var text = (raw ?? string.Empty).Replace("第", string.Empty, StringComparison.Ordinal)
+            .Replace("周", string.Empty, StringComparison.Ordinal).Trim();
+        if (text.Length == 0) return [];
+        var set = new SortedSet<int>();
+        foreach (var token in text.Split([',', '，', '、', ';', '；', ' '], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var m = Regex.Match(token.Trim(), @"^(\d+)(?:\s*[-~—至]\s*(\d+))?(?:\s*[（(]?(单|双)[）)]?)?$");
+            if (!m.Success) continue;
+            var a = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture);
+            var b = m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : a;
+            var parity = m.Groups[3].Value;
+            if (a < 1 || b < a) continue;
+            var cap = Math.Min(b, Timetable.MaxWeek);
+            for (var w = a; w <= cap; w++)
+            {
+                if (parity == "单" && w % 2 == 0) continue;
+                if (parity == "双" && w % 2 == 1) continue;
+                set.Add(w);
+            }
+        }
+        return set.ToList();
+    }
+
+    private static string? DedupeNtssTeachers(string? raw, string? flfzmc)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<string>();
+        foreach (var part in (raw ?? string.Empty).Split([',', '，', '、', ';', '；'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            var name = part.Trim();
+            if (name.Length > 0 && seen.Add(name))
+                list.Add(name);
+        }
+        var joined = string.Join(",", list);
+        var group = (flfzmc ?? string.Empty).Trim();
+        if (group.Length > 0 && group is not ("undefined" or "null"))
+            joined = joined.Length > 0 ? $"{joined}[{group}]" : $"[{group}]";
+        return joined.Length > 0 ? joined : null;
+    }
+
+    private static List<(string? Room, List<int> Weeks)> ParseNtssLocationGroups(string rawCellHtml, List<int> allWeeks)
+    {
+        var lines = Regex.Split(rawCellHtml, @"<br\s*/?>", RegexOptions.IgnoreCase)
+            .Select(StripHtml)
+            .Where(s => s.Length > 0)
+            .ToList();
+        if (lines.Count == 0) return [(null, allWeeks)];
+
+        var result = new List<(string? Room, List<int> Weeks)>();
+        var assigned = new HashSet<int>();
+        var lineWeekRegex = new Regex(@"^(.*?)\s*\[([^\]]+)周\]$");
+
+        foreach (var line in lines)
+        {
+            var m = lineWeekRegex.Match(line);
+            if (!m.Success) continue;
+            var room = CleanNtssRoom(m.Groups[1].Value);
+            var ws = ParseNtssWeekNumbers(m.Groups[2].Value);
+            if (ws.Count > 0)
+            {
+                result.Add((room, ws));
+                foreach (var w in ws) assigned.Add(w);
+            }
+        }
+
+        if (result.Count > 0)
+        {
+            var leftover = allWeeks.Where(w => !assigned.Contains(w)).ToList();
+            if (leftover.Count > 0)
+                result.Add((result[0].Room, leftover));
+            return result;
+        }
+
+        return [(CleanNtssRoom(string.Join(" ", lines)), allWeeks)];
+    }
+
+    private static List<(string? Room, List<int> Weeks)> ExpandNtssMultiLocationJson(
+        string fallbackRoom, string? jxcdmc2, List<int> allWeeks)
+    {
+        if (string.IsNullOrWhiteSpace(jxcdmc2) || !fallbackRoom.Contains(',', StringComparison.Ordinal))
+            return [(CleanNtssRoom(fallbackRoom), allWeeks)];
+
+        var byRoom = new Dictionary<string, SortedSet<int>>(StringComparer.Ordinal);
+        var order = new List<string>();
+        var assigned = new HashSet<int>();
+        foreach (var token in jxcdmc2.Split(',', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var m = Regex.Match(token.Trim(), @"^(.*?)-(\d+)$");
+            if (!m.Success) continue;
+            var room = CleanNtssRoom(m.Groups[1].Value);
+            if (string.IsNullOrWhiteSpace(room)) continue;
+            if (!int.TryParse(m.Groups[2].Value, out var week) || week < 1 || week > Timetable.MaxWeek) continue;
+            if (!byRoom.TryGetValue(room, out var set))
+            {
+                set = [];
+                byRoom[room] = set;
+                order.Add(room);
+            }
+            set.Add(week);
+            assigned.Add(week);
+        }
+
+        if (order.Count == 0)
+            return [(CleanNtssRoom(fallbackRoom), allWeeks)];
+
+        var result = order.Select(r => ((string?)r, byRoom[r].ToList())).ToList();
+        var leftover = allWeeks.Where(w => !assigned.Contains(w)).ToList();
+        if (leftover.Count > 0)
+            result.Add((CleanNtssRoom(fallbackRoom), leftover));
+        return result;
+    }
+
+    private static string? CleanNtssRoom(string? raw)
+    {
+        var s = (raw ?? string.Empty).Trim();
+        // 清理首页月历中常见的空括号后缀，如 "[桑浦山校区]417S分子生物实验室()"
+        s = Regex.Replace(s, @"\(\s*\)$", string.Empty).Trim();
+        return s.Length > 0 ? s : null;
+    }
+
+    private static string? NormalizeNtssClock(string? raw)
+    {
+        var s = (raw ?? string.Empty).Trim();
+        if (s.Length >= 5) s = s[..5];
+        return Timetable.IsValidTime(s) ? s : null;
     }
 
     // ---------------- 6. 外部 JS 适配脚本标准输出（兼容小爱 AISchedule / 拾光） ----------------

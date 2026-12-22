@@ -229,11 +229,11 @@
     </Style.Animations>
   </Style>
 
-  <!-- ============ Win11 Layer-on-Mica 主工作区外壳 ============ -->
+  <!-- ============ 主工作区外壳（无圆角，与顶部标题栏无缝衔接） ============ -->
   <Style Selector="Border.main-layer">
-    <Setter Property="CornerRadius" Value="12,0,0,0" />
+    <Setter Property="CornerRadius" Value="0" />
     <Setter Property="BorderBrush" Value="{DynamicResource TodoLayerBorder}" />
-    <Setter Property="BorderThickness" Value="1,1,0,0" />
+    <Setter Property="BorderThickness" Value="1,0,0,0" />
     <Setter Property="ClipToBounds" Value="True" />
   </Style>
 
@@ -531,6 +531,79 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="16,14" />
+  </Style>
+
+  <!-- Win11 SettingsExpander 风格折叠设置卡（自控头部模板，桌面 Fluent 与移动 M3 均无样式冲突） -->
+  <Style Selector="ToggleButton.settings-expander-header">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="16,13" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                Padding="{TemplateBinding Padding}">
+          <ContentPresenter Content="{TemplateBinding Content}"
+                            ContentTemplate="{TemplateBinding ContentTemplate}"
+                            HorizontalAlignment="Stretch"
+                            VerticalAlignment="Center" />
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="ToggleButton.settings-expander-header:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+  </Style>
+  <Style Selector="Expander.settings-expander">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoControlElevationBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Template">
+      <ControlTemplate>
+        <Border Background="{TemplateBinding Background}"
+                BorderBrush="{TemplateBinding BorderBrush}"
+                BorderThickness="{TemplateBinding BorderThickness}"
+                CornerRadius="{TemplateBinding CornerRadius}"
+                ClipToBounds="True">
+          <StackPanel>
+            <ToggleButton x:Name="PART_ToggleButton"
+                          Classes="settings-expander-header"
+                          IsChecked="{TemplateBinding IsExpanded, Mode=TwoWay}">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                <ContentPresenter Grid.Column="0"
+                                  Content="{TemplateBinding Header}"
+                                  ContentTemplate="{TemplateBinding HeaderTemplate}"
+                                  VerticalAlignment="Center" />
+                <TextBlock Grid.Column="1"
+                           Classes="icon settings-expander-chevron"
+                           Text="&#xF078;"
+                           FontSize="11"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           VerticalAlignment="Center"
+                           RenderTransform="rotate(0deg)"
+                           RenderTransformOrigin="50%,50%" />
+              </Grid>
+            </ToggleButton>
+            <Border IsVisible="{TemplateBinding IsExpanded}"
+                    BorderBrush="{DynamicResource TodoBorderSubtle}"
+                    BorderThickness="0,1,0,0"
+                    Padding="16,13,16,15">
+              <ContentPresenter Content="{TemplateBinding Content}"
+                                ContentTemplate="{TemplateBinding ContentTemplate}" />
+            </Border>
+          </StackPanel>
+        </Border>
+      </ControlTemplate>
+    </Setter>
+  </Style>
+  <Style Selector="Expander.settings-expander:expanded /template/ TextBlock.settings-expander-chevron">
+    <Setter Property="RenderTransform" Value="rotate(180deg)" />
   </Style>
 
   <!-- SettingsCard 左侧图标方徽章 -->

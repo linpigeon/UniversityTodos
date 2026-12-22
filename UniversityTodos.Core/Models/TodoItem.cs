@@ -179,9 +179,34 @@ public sealed class TodoItem
         {
             if (EffectiveDueAt is not { } due) return "无期限";
             var left = due - DateTimeOffset.Now;
-            if (left < TimeSpan.Zero) return $"已过期 {-left.TotalDays:F1} 天";
-            if (left.TotalDays >= 1) return $"剩 {left.TotalDays:F1} 天";
-            if (left.TotalHours >= 1) return $"剩 {left.TotalHours:F1} 小时";
+            if (left < TimeSpan.Zero)
+            {
+                var overdue = -left;
+                var oDays = (int)overdue.TotalDays;
+                if (oDays >= 1)
+                {
+                    return overdue.Hours > 0 && oDays < 7
+                        ? $"已过期 {oDays} 天 {overdue.Hours} 小时"
+                        : $"已过期 {oDays} 天";
+                }
+                var oHours = (int)overdue.TotalHours;
+                if (oHours >= 1)
+                    return overdue.Minutes > 0 ? $"已过期 {oHours} 小时 {overdue.Minutes} 分钟" : $"已过期 {oHours} 小时";
+                return $"已过期 {Math.Max(1, (int)overdue.TotalMinutes)} 分钟";
+            }
+
+            var days = (int)left.TotalDays;
+            if (days >= 1)
+            {
+                return left.Hours > 0 && days < 7
+                    ? $"剩 {days} 天 {left.Hours} 小时"
+                    : $"剩 {days} 天";
+            }
+
+            var hours = (int)left.TotalHours;
+            if (hours >= 1)
+                return left.Minutes > 0 ? $"剩 {hours} 小时 {left.Minutes} 分钟" : $"剩 {hours} 小时";
+
             return $"剩 {Math.Max(1, (int)left.TotalMinutes)} 分钟";
         }
     }

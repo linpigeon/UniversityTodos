@@ -43,7 +43,7 @@ public sealed partial class MainViewModel
     public bool ShowQuickAddBar => !IsSearching && SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
 
     public string QuickAddPlaceholder => SelectedNav?.Key == "myday"
-        ? "添加任务到「我的一天」…"
+        ? "添加待办到「我的一天」…"
         : "快速添加自建待办…";
 
     public bool ShowQuickFilterChips => IsSearching || SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
@@ -52,6 +52,7 @@ public sealed partial class MainViewModel
     private string _quickSourceFilter = "all";
 
     public bool IsFilterAll => QuickSourceFilter == "all";
+    public bool IsFilterStarred => QuickSourceFilter == "starred";
     public bool IsFilterUrgent => QuickSourceFilter == "urgent";
     public bool IsFilterYkt => QuickSourceFilter == "ykt";
     public bool IsFilterChaoxing => QuickSourceFilter == "chaoxing";
@@ -61,6 +62,7 @@ public sealed partial class MainViewModel
     partial void OnQuickSourceFilterChanged(string value)
     {
         OnPropertyChanged(nameof(IsFilterAll));
+        OnPropertyChanged(nameof(IsFilterStarred));
         OnPropertyChanged(nameof(IsFilterUrgent));
         OnPropertyChanged(nameof(IsFilterYkt));
         OnPropertyChanged(nameof(IsFilterChaoxing));
@@ -68,9 +70,12 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsFilterManual));
     }
 
+    public void ToggleStarredQuickFilter() =>
+        SetQuickSourceFilter(QuickSourceFilter == "starred" ? "all" : "starred");
+
     public void SetQuickSourceFilter(string filter)
     {
-        var normalized = filter is "urgent" or "ykt" or "chaoxing" or "pigai" or "manual"
+        var normalized = filter is "starred" or "urgent" or "ykt" or "chaoxing" or "pigai" or "manual"
             ? filter
             : "all";
         if (QuickSourceFilter == normalized) return;
@@ -80,6 +85,7 @@ public sealed partial class MainViewModel
 
     private bool MatchesQuickSourceFilter(TodoItemViewModel item) => QuickSourceFilter switch
     {
+        "starred" => item.IsStarred,
         "urgent" => item.IsOverdue || item.IsHighPriority,
         "ykt" => item.IsSourceYkt,
         "chaoxing" => item.IsSourceChaoxing,
@@ -156,18 +162,21 @@ public sealed partial class MainViewModel
         });
     }
 
-    /// <summary>初始化顶部卡片列表（首次运行自动填充 3 张默认卡片，并兼容合并旧版水/电分卡）。</summary>
+    /// <summary>初始化顶部卡片列表（首次运行按校园模块开关自动填充 3 张默认卡片，并兼容合并旧版水/电分卡）。</summary>
     private void InitializeOverviewCards()
     {
+        var allowUtility = AppSettings.Current.EnableUtilityModule;
         var configs = AppSettings.Current.OverviewCards;
         if (configs is null)
         {
-            configs = [.. OverviewCardConfig.CreateDefaults()];
+            configs = [.. OverviewCardConfig.CreateDefaults(allowUtility)];
             AppSettings.Current.OverviewCards = configs;
         }
         else
         {
             configs = NormalizeOverviewConfigs(configs);
+            if (!allowUtility)
+                configs.RemoveAll(c => c.Kind == OverviewCardConfig.KindUtility);
             AppSettings.Current.OverviewCards = configs;
         }
 
@@ -175,6 +184,25 @@ public sealed partial class MainViewModel
         foreach (var cfg in configs)
             OverviewCards.Add(new OverviewCardViewModel(cfg));
 
+        RefreshOverviewCards();
+    }
+
+    /// <summary>当用户切换「宿舍水电费」模块或校园预设时，联动隐藏/移除首页水电费卡片。</summary>
+    internal void SyncOverviewUtilityVisibility()
+    {
+        if (!EnableUtilityModule)
+        {
+            var removed = false;
+            for (var i = OverviewCards.Count - 1; i >= 0; i--)
+            {
+                if (OverviewCards[i].Kind == OverviewCardConfig.KindUtility)
+                {
+                    OverviewCards.RemoveAt(i);
+                    removed = true;
+                }
+            }
+            if (removed) PersistOverviewCards();
+        }
         RefreshOverviewCards();
     }
 
@@ -297,11 +325,11 @@ public sealed partial class MainViewModel
         return true;
     }
 
-    /// <summary>恢复默认的 3 张顶部卡片（待办进度 / 今日课程 / 宿舍电费）。</summary>
+    /// <summary>恢复默认的 3 张顶部卡片（待办进度 / 今日课程 / 近期考试或宿舍水电费）。</summary>
     public void ResetDefaultOverviewCards()
     {
         OverviewCards.Clear();
-        foreach (var cfg in OverviewCardConfig.CreateDefaults())
+        foreach (var cfg in OverviewCardConfig.CreateDefaults(EnableUtilityModule))
             OverviewCards.Add(new OverviewCardViewModel(cfg));
 
         PersistOverviewCards();
@@ -359,7 +387,7 @@ public sealed partial class MainViewModel
         EnqueueCloudOverviewCardsUpsert();
     }
 
-    private void PopulateOverviewCard(OverviewCardViewModel card)
+    internal void PopulateOverviewCard(OverviewCardViewModel card)
     {
         card.SecondaryValue = string.Empty;
         card.SecondaryUnit = string.Empty;

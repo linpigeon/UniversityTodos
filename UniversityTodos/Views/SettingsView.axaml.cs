@@ -281,16 +281,26 @@ public partial class SettingsView : UserControl
 
     private void OnScrollToSyncSettingsRequested()
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(
-            () => SyncReminderCard?.BringIntoView(),
-            Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (SyncReminderCard is not null)
+            {
+                SyncReminderCard.IsExpanded = true;
+                SyncReminderCard.BringIntoView();
+            }
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     private void OnScrollToUtilitySettingsRequested()
     {
-        Avalonia.Threading.Dispatcher.UIThread.Post(
-            () => UtilitySettingsCard?.BringIntoView(),
-            Avalonia.Threading.DispatcherPriority.Loaded);
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (UtilitySettingsCard is not null)
+            {
+                UtilitySettingsCard.IsExpanded = true;
+                UtilitySettingsCard.BringIntoView();
+            }
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>弹确认框问用户是否现在更新（桌面端用 MessageBox，Android 用平台原生 AlertDialog）。</summary>

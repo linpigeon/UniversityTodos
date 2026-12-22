@@ -103,14 +103,9 @@
           <TextBlock Text="周末" FontSize="12" />
         </ToggleButton>
 
-        <Button Classes="outline" Content="考试信息" Padding="10,5" FontSize="12"
-                Click="OnExamsClick" ToolTip.Tip="查看教务系统考试安排" />
         <Button Classes="outline" Content="更多 ▾" Padding="10,5" FontSize="12"
-                ToolTip.Tip="多课表切换、节假日调休与单次停课管理">
-          <Button.Flyout>
-            <MenuFlyout Opening="OnMoreMenuOpening" />
-          </Button.Flyout>
-        </Button>
+                Click="OnMoreButtonClick"
+                ToolTip.Tip="多课表切换、节假日调休与单次停课管理" />
         <Button Classes="primary" Content="导入 / 导出 ▾" Padding="10,5" FontSize="12"
                 ToolTip.Tip="教务网页抓取（支持六大系统）、WakeUp / ICS 导入导出">
           <Button.Flyout>
@@ -130,7 +125,7 @@
     <!-- 移动紧凑头部（仅 CompactMode=true）：标题行（课表为底部一级 Tab，不叠冗余返回键） + 单行周次/开关控制。 -->
     <Grid Grid.Row="0" Classes="compact-header" RowDefinitions="Auto,Auto"
           IsVisible="{Binding Timetable.CompactMode}">
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto,Auto">
+      <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
         <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center" Margin="6,2,0,0">
           <TextBlock Text="课表" FontSize="24" FontWeight="SemiBold"
                      Foreground="{DynamicResource TodoTextPrimary}" />
@@ -138,13 +133,8 @@
                      FontSize="11.5" TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextSecondary}" />
         </StackPanel>
-        <Button Grid.Column="1" Classes="tool" Click="OnExamsClick" ToolTip.Tip="考试信息">
-          <TextBlock Classes="icon" Text="&#xF073;" />
-        </Button>
-        <Button Grid.Column="2" Classes="tool" ToolTip.Tip="导入导出、切换课表与调休">
-          <Button.Flyout>
-            <MenuFlyout Opening="OnMobileMenuOpening" />
-          </Button.Flyout>
+        <Button Grid.Column="1" Classes="tool" Click="OnMobileMenuButtonClick"
+                ToolTip.Tip="导入导出、切换课表与调休">
           <TextBlock Classes="icon" Text="&#xF019;" />
         </Button>
       </Grid>

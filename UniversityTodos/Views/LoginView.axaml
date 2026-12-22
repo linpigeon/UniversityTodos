@@ -60,7 +60,7 @@
                    Foreground="{DynamicResource TodoTextPrimary}" />
         <TextBlock TextWrapping="Wrap" FontSize="12" LineHeight="19"
                    Foreground="{DynamicResource TodoTextSecondary}"
-                   Text="扫码登录页无法显示时（例如缺少 WebView2 运行时）可改用此方式：在浏览器登录长江雨课堂，按 F12 打开开发者工具，切到 Network，点开任意一个 v2/api/web 请求，把 Request Headers 里整条 cookie 粘贴到下面。"/>
+                   Text="扫码登录页无法显示时（例如缺少 WebView2 运行时）可改用此方式：在浏览器登录你校使用的雨课堂网页端，按 F12 打开开发者工具，切到 Network，点开任意一个 v2/api/web 请求，把 Request Headers 里整条 cookie 粘贴到下面。"/>
         <TextBox Name="CookieBox" AcceptsReturn="True" TextWrapping="Wrap"
                  PlaceholderText="sessionid=...; csrftoken=..."
                  MinHeight="110" FontSize="12" />

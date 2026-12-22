@@ -217,7 +217,7 @@ public partial class TodoShellView : UserControl
         var maxDetail = Math.Max(280, available - 310);
         var targetDetail = Math.Clamp(_vm.DetailPaneWidth, 280, maxDetail);
 
-        DetailSplitterCol.Width = new GridLength(4);
+        DetailSplitterCol.Width = new GridLength(0);
         DetailCol.MinWidth = 280;
         DetailCol.Width = new GridLength(targetDetail);
     }

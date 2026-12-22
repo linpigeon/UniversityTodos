@@ -190,7 +190,14 @@ public partial class JwImportView : UserControl
                 ? $"当前页面：{e.Request}"
                 : $"页面加载失败（{e.Request}）：请确认网址与网络后重试。";
             _pageGate.MarkReady();
-            if (e.IsSuccess) _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, e.Request);
+            if (e.IsSuccess)
+            {
+                _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, e.Request);
+                var verifiedUrl = !string.IsNullOrWhiteSpace(vm.JwActiveTargetUrl)
+                    ? vm.JwActiveTargetUrl
+                    : e.Request?.AbsoluteUri;
+                _ = vm.RememberVerifiedJwUrlAsync(verifiedUrl);
+            }
             // 页面每次加载完成后悬浮球都会被清掉，这里立刻重启循环（内部会重新注入）。
             StartBallLoop();
             if (vm.JwImportForExam && e.IsSuccess && ExamService.IsExamPage(e.Request))
@@ -429,7 +436,42 @@ public partial class JwImportView : UserControl
                     return result.Message;
                 },
                 ct,
-                initialLabel: ballLabel).ConfigureAwait(true);
+                initialLabel: ballLabel,
+                onFeedbackClicked: async () =>
+                {
+                    var d = _dialog;
+                    if (d is null) return "教务窗口已关闭";
+
+                    var (url, html) = await JwCaptureService.CaptureDeepPageAsync(d, _pageGate, ct).ConfigureAwait(true);
+                    if (string.IsNullOrWhiteSpace(html))
+                        html = await JwCaptureService.CapturePageAsync(d, _pageGate, ct).ConfigureAwait(true) ?? string.Empty;
+                    if (string.IsNullOrWhiteSpace(html))
+                        return "读取当前页 HTML 失败，请稍候重试";
+
+                    var categoryIndex = vm.JwImportForGrades ? 2 : vm.JwImportForExam ? 1 : 0;
+                    var schoolName = vm.SelectedSchool?.Name;
+                    if (string.IsNullOrWhiteSpace(schoolName))
+                        schoolName = vm.ActiveSchoolAdapter?.SchoolName;
+                    if (string.IsNullOrWhiteSpace(schoolName) && vm.HasActiveSchoolAdapter)
+                        schoolName = vm.ActiveSchoolAdapterHeader;
+                    var effectiveUrl = string.IsNullOrWhiteSpace(url) ? ResolveTargetUrl(vm) : url;
+
+                    vm.AdaptFeedback.PrepareDirectCapture(schoolName, categoryIndex, effectiveUrl, html, vm.TimetableStatus);
+                    var resp = await vm.AdaptFeedback.SubmitAsync(ct: ct).ConfigureAwait(true);
+                    if (resp.Ok)
+                    {
+                        var ticket = string.IsNullOrWhiteSpace(resp.TicketNo) ? "已收到" : resp.TicketNo;
+                        vm.ShowToast($"适配反馈已提交（工单 {ticket}）");
+                        vm.SetTimetableStatus($"已一键发送当前页脱敏 HTML 反馈（工单 {ticket}），感谢协助适配！");
+                        JwCaptureService.Log($"feedback ball: ok ticket={ticket}");
+                        return $"已发送反馈 ✓ {ticket}";
+                    }
+
+                    var errMsg = string.IsNullOrWhiteSpace(resp.Error) ? "提交失败，请稍后重试" : resp.Error;
+                    vm.SetTimetableStatus($"一键申请反馈失败：{errMsg}");
+                    JwCaptureService.Log($"feedback ball: fail {errMsg}");
+                    return $"反馈失败：{errMsg}";
+                }).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
         {

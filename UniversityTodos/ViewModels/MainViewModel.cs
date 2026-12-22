@@ -593,8 +593,18 @@ public sealed partial class MainViewModel : ViewModelBase
     /// 也没有任何提示」这种最难排查的状态。
     /// </para>
     /// </summary>
-    public string JwEffectiveLoginUrl =>
-        string.IsNullOrWhiteSpace(JwLoginUrlInput) ? _jwProfile.LoginUrl ?? string.Empty : JwLoginUrlInput.Trim();
+    public string JwEffectiveLoginUrl
+    {
+        get
+        {
+            var raw = string.IsNullOrWhiteSpace(JwLoginUrlInput) ? _jwProfile.LoginUrl ?? string.Empty : JwLoginUrlInput.Trim();
+            if (Uri.TryCreate(raw, UriKind.Absolute, out var uri)
+                && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                && IsValidJwHost(uri.Host))
+                return raw;
+            return string.Empty;
+        }
+    }
 
     private static readonly Color PanelSidebarLight = Color.Parse("#EEF2F7");
     private static readonly Color PanelListLight = Color.Parse("#F9FAFC");
@@ -1513,11 +1523,14 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void CloseExamInfo()
     {
-        var restore = _navBeforeExamInfo;
         _navBeforeExamInfo = null;
-        if (restore is not null && !ReferenceEquals(restore, SelectedNav)) SelectedNav = restore;
-        else if (SelectedNav?.Key == "exam-info") SelectedNav = NavItems[0];
         ExamInfoOpen = false;
+        TimetableOpen = false;
+        SettingsOpen = false;
+        ElectricityOpen = false;
+        YktPptOpen = false;
+        JwImportOpen = false;
+        SelectedNav = NavItems.FirstOrDefault(item => item.Key == "myday") ?? NavItems[0];
         OnNavChanged();
     }
 
@@ -4749,13 +4762,14 @@ public sealed partial class MainViewModel : ViewModelBase
                 ? []
                 : SelectedNav?.Key switch
         {
-            // 「我的一天」= 自动（今日到期/逾期）∪ 用户手动加入；已完成（含自建/本地勾选）自动移出。
+            // 「我的一天」= 自动（今日到期/逾期）∪ 用户手动加入；已完成（含自建/本地勾选）自动移出；星标项置顶。
             "myday" => source
                 .Where(i => i.Kind != TodoKind.Announcement && !i.IsEffectivelyCompleted)
                 .Where(i => i.InMyDay
                             || i.IsOverdue
                             || (i.Model.EffectiveDueAt is { } d && d.Date <= DateTimeOffset.Now.Date))
-                .OrderByDescending(i => i.InMyDay)
+                .OrderByDescending(i => i.IsStarred)
+                .ThenByDescending(i => i.InMyDay)
                 .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue),
 
             "planned" => OrderPlanned(
@@ -4766,6 +4780,7 @@ public sealed partial class MainViewModel : ViewModelBase
             "announcement" => source
                 .Where(i => i.Kind == TodoKind.Announcement)
                 .OrderBy(i => i.IsDone ? 1 : 0)
+                .ThenByDescending(i => i.IsStarred)
                 .ThenByDescending(i => i.Model.PublishedAt),
 
             // 「已完成」统一收纳：平台已完成的作业 ∪ 用户勾选的作业 ∪ 用户勾选的自建事项。
@@ -4775,7 +4790,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
             _ => source
                 .Where(i => !(i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted))
-                .OrderBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
+                .OrderByDescending(i => i.IsStarred)
+                .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
                 .ThenBy(i => i.Kind),
         };
 
@@ -4819,24 +4835,26 @@ public sealed partial class MainViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// 「计划内」排序：按时间升序，或按有效优先级降序；另一维作为并列时的次序。
-    /// 自建事项使用手动优先级，平台作业使用截止区间对应的自动优先级。
+    /// 「计划内」排序：星标项优先置顶，其下按时间升序或有效优先级降序排列。
     /// </summary>
     private IEnumerable<TodoItemViewModel> OrderPlanned(IEnumerable<TodoItemViewModel> items)
     {
+        var byStar = items.OrderByDescending(i => i.IsStarred);
         return ListSortModeIndex == 1
-            ? items.OrderByDescending(i => (int)i.Model.EffectivePriority)
-                   .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
-            : items.OrderBy(i => i.Model.EffectiveDueAt)
-                   .ThenByDescending(i => (int)i.Model.EffectivePriority);
+            ? byStar.ThenByDescending(i => (int)i.Model.EffectivePriority)
+                    .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
+            : byStar.ThenBy(i => i.Model.EffectiveDueAt)
+                    .ThenByDescending(i => (int)i.Model.EffectivePriority);
     }
 
     /// <summary>
-    /// 「作业」排序：已完成（含平台完成与本地勾选）的永远排在后面，未完成内部再按时间或有效优先级排。
+    /// 「作业」排序：已完成（含平台完成与本地勾选）的永远排在后面，未完成内部星标项优先置顶，再按时间或有效优先级排。
     /// </summary>
     private IEnumerable<TodoItemViewModel> OrderHomework(IEnumerable<TodoItemViewModel> items)
     {
-        var byStatus = items.OrderBy(i => i.IsEffectivelyCompleted ? 1 : 0);
+        var byStatus = items
+            .OrderBy(i => i.IsEffectivelyCompleted ? 1 : 0)
+            .ThenByDescending(i => !i.IsEffectivelyCompleted && i.IsStarred);
         return ListSortModeIndex == 1
             ? byStatus.ThenByDescending(i => (int)i.Model.EffectivePriority)
                       .ThenBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue)
@@ -5071,7 +5089,7 @@ public sealed partial class MainViewModel : ViewModelBase
         Synced?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>切换星标（本地标记，不影响平台数据）。</summary>
+    /// <summary>切换星标（本地标记，不影响平台数据；实时置顶并刷新星标筛选）。</summary>
     public async Task ToggleStarAsync(TodoItemViewModel item)
     {
         item.IsStarred = !item.IsStarred;
@@ -5079,6 +5097,7 @@ public sealed partial class MainViewModel : ViewModelBase
         else _localState.Starred.Remove(item.Id);
 
         _localStateVersion++;
+        ApplyFilter();
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
         EnqueueCloudLocalFlag("star", item.Id, item.IsStarred);
     }
@@ -5270,13 +5289,25 @@ public sealed partial class MainViewModel : ViewModelBase
         return true;
     }
 
-    private string ResolveSourceUrl(TodoItemViewModel item) =>
-        item.SourceUrl ?? YktUrls.CourseLog(item.ClassroomId, _session?.UniversityId ?? AppSettings.Current.UniversityId, _session?.BaseUrl);
+    /// <summary>尝试解析待办事项对应的源平台链接；自建事项返回 null，绝不误跳雨课堂。</summary>
+    private string? TryResolveSourceUrl(TodoItemViewModel item)
+    {
+        if (item.IsManual) return null;
+        if (!string.IsNullOrWhiteSpace(item.SourceUrl)) return item.SourceUrl;
+        if (!item.IsSourceYkt || item.ClassroomId <= 0) return null;
+        return YktUrls.CourseLog(item.ClassroomId, _session?.UniversityId ?? AppSettings.Current.UniversityId, _session?.BaseUrl);
+    }
 
     /// <summary>打开待办事项对应的平台原页面（桌面默认走应用内免登窗口，可在设置切换回外部浏览器）。</summary>
     public void OpenSource(TodoItemViewModel item)
     {
-        var url = ResolveSourceUrl(item);
+        var url = TryResolveSourceUrl(item);
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            // 自建事项无外部平台页面：直接在主界面选中展开右侧详情。
+            FocusItemInMain(item);
+            return;
+        }
 
         // Android：试卷类作业在应用内 WebView 打开移动答题页（cookie 全局共享、
         // 直接带着登录态），比拉起雨课堂 App 首页的体验好得多。
@@ -5302,10 +5333,24 @@ public sealed partial class MainViewModel : ViewModelBase
         }
     }
 
+    /// <summary>从桌面小组件或其他入口切回主界面待办列表并选中指定事项。</summary>
+    public void FocusItemInMain(TodoItemViewModel item)
+    {
+        SettingsOpen = false;
+        TimetableOpen = false;
+        ElectricityOpen = false;
+        ExamInfoOpen = false;
+        YktPptOpen = false;
+        JwImportOpen = false;
+        SelectedItem = item;
+    }
+
     /// <summary>强制使用系统默认浏览器打开待办原页面。</summary>
     public void OpenSourceExternal(TodoItemViewModel item)
     {
-        PlatformServices?.OpenUrl(ResolveSourceUrl(item));
+        var url = TryResolveSourceUrl(item);
+        if (string.IsNullOrWhiteSpace(url)) return;
+        PlatformServices?.OpenUrl(url);
     }
 
     /// <summary>

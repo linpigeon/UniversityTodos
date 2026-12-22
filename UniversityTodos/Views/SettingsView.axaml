@@ -212,19 +212,21 @@
                       MaxWidth="{Binding Bounds.Width, ElementName=SettingsTabScroller}">
 
             <!-- 校园环境与功能模块（全国高校通用 + 珠科一键预设） -->
-            <Border Classes="settings-card">
+            <Expander Classes="settings-expander" IsExpanded="True">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF19C;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="校园环境与功能模块" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="按学校选择雨课堂站点、门户与显示模块" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF19C;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Text="校园环境与功能模块" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="按学校选择雨课堂站点、门户与显示模块" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
 
               <!-- 校园预设 -->
               <StackPanel Spacing="6">
@@ -314,28 +316,30 @@
                               FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
               </StackPanel>
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 外观 -->
-            <Border Classes="settings-card">
+            <Expander Classes="settings-expander" IsExpanded="True">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF53F;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock x:Name="AppearanceTitleDesktop" Text="外观与材质" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock x:Name="AppearanceTitleMobile" Text="外观与壁纸" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" IsVisible="False" />
+                    <TextBlock x:Name="AppearanceSubtitleDesktop"
+                               Text="主题、Mica 材质与自定义壁纸" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                    <TextBlock x:Name="AppearanceSubtitleMobile"
+                               Text="主题模式与自定义背景壁纸" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" IsVisible="False" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF53F;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock x:Name="AppearanceTitleDesktop" Text="外观与材质" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock x:Name="AppearanceTitleMobile" Text="外观与壁纸" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" IsVisible="False" />
-                  <TextBlock x:Name="AppearanceSubtitleDesktop"
-                             Text="主题、Mica 材质与自定义壁纸" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                  <TextBlock x:Name="AppearanceSubtitleMobile"
-                             Text="主题模式与自定义背景壁纸" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" IsVisible="False" />
-                </StackPanel>
-              </Grid>
 
               <Grid x:Name="ThemeComboRow" ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="主题" FontSize="13" VerticalAlignment="Center"
@@ -397,22 +401,24 @@
                         Value="{Binding WallpaperOpacityPercent, Mode=TwoWay}" />
               </StackPanel>
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 同步 -->
-            <Border x:Name="SyncReminderCard" Classes="settings-card">
+            <Expander x:Name="SyncReminderCard" Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF021;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="同步与上课提醒" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="定时拉取作业并发送课前提醒" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF021;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Text="同步与上课提醒" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="定时拉取作业并发送课前提醒" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="自动同步" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource TodoTextSecondary}" />
@@ -469,22 +475,24 @@
                          Foreground="{DynamicResource TodoWarningBorder}"
                          Text="{Binding ClassReminderHint}" />
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 学期 -->
-            <Border Classes="settings-card">
+            <Expander Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF133;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="学期与教学周基准" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="用于课程过滤、周次换算与今日课表" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF133;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Text="学期与教学周基准" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="用于课程过滤、周次换算与今日课表" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
               <!-- 手机竖排：窄屏上一行放不下三个控件 -->
               <StackPanel Orientation="Horizontal" Spacing="8">
                 <NumericUpDown Minimum="2020" Maximum="2035" FormatString="0" Width="130"
@@ -520,22 +528,24 @@
                            Text="用于将课表周次换算为具体日期。" />
               </StackPanel>
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 关闭行为与内嵌浏览器（仅桌面） -->
-            <Border Classes="settings-card" IsVisible="{Binding ShowDesktopSettings}">
+            <Expander Classes="settings-expander" IsExpanded="False" IsVisible="{Binding ShowDesktopSettings}">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF2D0;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="窗口与链接行为" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="托盘常驻与内置浏览器设置" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF2D0;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Text="窗口与链接行为" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="托盘常驻与内置浏览器设置" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
               <ComboBox SelectedIndex="{Binding CloseBehaviorIndex, Mode=TwoWay}"
                         HorizontalAlignment="Left" MinWidth="240">
                 <ComboBoxItem>最小化到托盘，后台继续同步</ComboBoxItem>
@@ -551,13 +561,24 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="自动复用并续期登录态；关闭则改用系统浏览器。" />
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 开机自启与小组件（仅桌面 Windows） -->
-            <Border Classes="settings-card" IsVisible="{Binding ShowDesktopSettings}">
+            <Expander Classes="settings-expander" IsExpanded="False" IsVisible="{Binding ShowDesktopSettings}">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF135;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="启动与桌面小组件" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="开机自动启动与桌面浮窗开关" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <TextBlock Text="启动与桌面小组件" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
               <ToggleSwitch Content="随 Windows 登录自动启动"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding LaunchAtLogin, Mode=TwoWay}"
@@ -572,22 +593,24 @@
                             FontSize="13"
                             Foreground="{DynamicResource TodoTextSecondary}" />
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 通知 -->
-            <Border Classes="settings-card">
+            <Expander Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF0F3;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="通知中心" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="新作业、临近截止、逾期汇总与云推送" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF0F3;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Text="通知中心" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="新作业、临近截止、逾期汇总与云推送" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
               <ToggleSwitch Content="发现新作业时发送系统通知"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding NotifyOnNewHomework, Mode=TwoWay}"
@@ -663,22 +686,24 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="{Binding CloudPushBatteryStatusText}" />
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 宿舍水电费配置（从水电费页面迁入；按模块开关显隐） -->
-            <Border x:Name="UtilitySettingsCard" Classes="settings-card" IsVisible="{Binding ShowUtilityNav}">
+            <Expander x:Name="UtilitySettingsCard" Classes="settings-expander" IsExpanded="False" IsVisible="{Binding ShowUtilityNav}">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF0E7;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="{Binding UtilitySectionTitle}" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding UtilitySectionSubtitle}" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
             <StackPanel Spacing="12">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                <Border Grid.Column="0" Classes="sc-icon">
-                  <TextBlock Classes="icon" Text="&#xF0E7;" />
-                </Border>
-                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                  <TextBlock Text="{Binding UtilitySectionTitle}" FontSize="14" FontWeight="SemiBold"
-                             Foreground="{DynamicResource TodoTextPrimary}" />
-                  <TextBlock Text="{Binding UtilitySectionSubtitle}" FontSize="11.5"
-                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                </StackPanel>
-              </Grid>
 
               <StackPanel Spacing="6">
                 <TextBlock Text="完美校园学号" FontSize="12.5" FontWeight="SemiBold"
@@ -756,7 +781,7 @@
                         HorizontalAlignment="Left" Click="OnShowAccountTabClick" />
               </StackPanel>
             </StackPanel>
-            </Border>
+            </Expander>
 
           </StackPanel>
         </ScrollViewer>
@@ -1655,8 +1680,8 @@
             </Border>
 
             <!-- 教务适配资源独立热更新（课表 / 考试 / 成绩，与程序更新解耦） -->
-            <Border Classes="settings-card">
-              <StackPanel Spacing="10">
+            <Expander Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
                 <StackPanel Spacing="2">
                   <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
                     <TextBlock Text="教务适配资源更新" FontSize="14.5" FontWeight="SemiBold"
@@ -1668,10 +1693,12 @@
                   </WrapPanel>
                   <TextBlock Text="{Binding AcademicRulesVersionSummary}" FontSize="12" TextWrapping="Wrap"
                              Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Text="独立于软件本体更新，新增高校或解析规则后秒级热生效，免重装。"
-                             FontSize="11" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
+              </Expander.Header>
+              <StackPanel Spacing="10">
+                <TextBlock Text="独立于软件本体更新，新增高校或解析规则后秒级热生效，免重装。"
+                           FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                   <Button Classes="outline" Content="检查适配资源更新" Padding="10,5" FontSize="12"
                           Command="{Binding CheckAcademicRulesUpdateCommand}"
@@ -1685,13 +1712,12 @@
                            Foreground="{DynamicResource TodoAccent}"
                            IsVisible="{Binding AcademicRulesStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
               </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 自建事项云同步（Windows / Android / 鸿蒙三端互通） -->
-            <Border Classes="settings-card">
-            <StackPanel Spacing="10">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
-                <StackPanel Grid.Column="0" Spacing="4">
+            <Expander Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <StackPanel Spacing="4">
                   <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
                     <TextBlock Text="自建事项云同步" FontSize="14" FontWeight="SemiBold"
                                VerticalAlignment="Center"
@@ -1714,6 +1740,11 @@
                              FontSize="11.5" TextWrapping="Wrap"
                              Foreground="{DynamicResource TodoTextSecondary}" />
                 </StackPanel>
+              </Expander.Header>
+            <StackPanel Spacing="10">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <TextBlock Grid.Column="0" Text="启用云同步" FontSize="13" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
                 <ToggleSwitch Grid.Column="1" VerticalAlignment="Center"
                               OnContent="" OffContent=""
                               IsChecked="{Binding CloudSyncEnabled}" />
@@ -1833,13 +1864,19 @@
               <TextBlock Text="{Binding CloudSyncStatusText}" FontSize="11.5" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextSecondary}" />
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 数据备份（便携程序，数据只在本机） -->
-            <Border Classes="settings-card">
+            <Expander Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <StackPanel Spacing="1">
+                  <TextBlock Text="数据备份与存储目录" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="导出/恢复本地数据备份与打开存储位置" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Expander.Header>
             <StackPanel Spacing="8">
-              <TextBlock Text="数据" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
               <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                 <Button Classes="outline" Content="导出数据备份…" Padding="10,5" FontSize="12"
                         Click="OnExportBackupClick" />
@@ -1857,13 +1894,19 @@
                          Foreground="{DynamicResource TodoTextTertiary}"
                          Text="含设置、登录态、待办、课表与标记；登录态与当前系统用户绑定，换机需重登。" />
             </StackPanel>
-            </Border>
+            </Expander>
 
             <!-- 当前状态（原侧边栏底部的登录/同步信息） -->
-            <Border Classes="settings-card">
+            <Expander Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <StackPanel Spacing="1">
+                  <TextBlock Text="当前运行状态" FontSize="14" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="查看各平台登录态、同步日志与会话保活状态" FontSize="11.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </Expander.Header>
             <StackPanel Spacing="8">
-              <TextBlock Text="当前状态" FontSize="14" FontWeight="SemiBold"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
               <StackPanel Spacing="3">
                 <TextBlock Text="{Binding LoginStatusText}" FontSize="12"
                            Foreground="{DynamicResource TodoTextSecondary}"
@@ -1889,7 +1932,7 @@
                            TextWrapping="Wrap" />
               </StackPanel>
             </StackPanel>
-            </Border>
+            </Expander>
 
           </StackPanel>
         </ScrollViewer>

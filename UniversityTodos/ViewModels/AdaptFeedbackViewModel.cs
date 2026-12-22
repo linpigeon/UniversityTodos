@@ -127,6 +127,27 @@ public sealed partial class AdaptFeedbackViewModel : ViewModelBase
 
     public void Close() => IsOpen = false;
 
+    /// <summary>准备一键直传的脱敏样本（不弹表单覆盖层，供教务窗口「一键申请反馈」浮球直接发送）。</summary>
+    public void PrepareDirectCapture(
+        string? schoolName,
+        int categoryIndex,
+        string? rawUrl,
+        string rawHtml,
+        string? parserNote,
+        string? userNote = "通过教务窗口一键申请反馈浮球提交")
+    {
+        CategoryIndex = Math.Clamp(categoryIndex, 0, 3);
+        MaskNumericScores = CategoryIndex == 2;
+        if (!string.IsNullOrWhiteSpace(schoolName))
+            SchoolName = schoolName.Trim();
+        ParserNote = (parserNote ?? string.Empty).Trim();
+        if (!string.IsNullOrWhiteSpace(userNote))
+            UserNote = userNote.Trim();
+        ApplyCapturedPage(rawHtml, rawUrl);
+        if (string.IsNullOrWhiteSpace(SchoolName))
+            SchoolName = "未命名高校";
+    }
+
     /// <summary>载入原始抓取到的 HTML 与 URL，并立即执行本地隐私脱敏。</summary>
     public void ApplyCapturedPage(string rawHtml, string? rawUrl)
     {

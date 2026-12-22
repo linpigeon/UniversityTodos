@@ -68,10 +68,16 @@ public sealed class OverviewCardConfig
         _ => new OverviewCardConfig { Kind = KindCustom, Title = "自定义卡片" },
     };
 
-    public static OverviewCardConfig[] CreateDefaults() =>
-    [
-        CreatePreset(KindPending),
-        CreatePreset(KindNextClass),
-        CreatePreset(KindUtility),
-    ];
+    public static OverviewCardConfig[] CreateDefaults(bool includeUtility = false) =>
+        includeUtility
+            ? [
+                CreatePreset(KindPending),
+                CreatePreset(KindNextClass),
+                CreatePreset(KindUtility),
+              ]
+            : [
+                CreatePreset(KindPending),
+                CreatePreset(KindNextClass),
+                CreatePreset(KindExams),
+              ];
 }

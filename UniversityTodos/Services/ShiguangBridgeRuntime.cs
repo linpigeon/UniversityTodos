@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -387,8 +388,9 @@ public static class ShiguangBridgeRuntime
                 return new ShiguangRunResult(false, $"「{adapterLabel}」未导入到课程（{why}）。", 0, 0, 0);
             }
 
-            var hadNoCourses = current.Items.Count == 0;
-            if (parsed.Periods.Count > 0 && hadNoCourses)
+            var shouldApplyPeriods = parsed.Periods.Count > 0
+                && (current.Items.Count == 0 || parsed.Items.Any(i => i.EndPeriod > current.Periods.Count));
+            if (shouldApplyPeriods)
             {
                 current.Periods = Timetable.ClonePeriods(parsed.Periods);
                 var profiles = Timetable.NormalizePeriodSchedules(current.PeriodSchedules, current.Periods);
@@ -403,7 +405,7 @@ public static class ShiguangBridgeRuntime
             await saveAsync(current, result).ConfigureAwait(true);
 
             var extras = new List<string>();
-            if (parsed.Periods.Count > 0 && hadNoCourses) extras.Add($"同步了 {parsed.Periods.Count} 节作息");
+            if (shouldApplyPeriods) extras.Add($"同步了 {parsed.Periods.Count} 节作息");
             if (!string.IsNullOrWhiteSpace(parsed.TermStartDate)) extras.Add($"开学周一 {parsed.TermStartDate}");
             var extraNote = extras.Count > 0 ? $"（{string.Join("，", extras)}）" : string.Empty;
 

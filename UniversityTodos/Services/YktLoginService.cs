@@ -111,14 +111,19 @@ public sealed class YktLoginService
         var limit = timeout ?? TimeSpan.FromMinutes(5);
         var deadline = DateTimeOffset.Now + limit;
 
+        var activeBaseUrl = string.IsNullOrWhiteSpace(_options.BaseUrl)
+            ? YktUrls.CurrentBase
+            : YktUrls.NormalizeBaseUrl(_options.BaseUrl);
+        var editionName = YktUrls.GetEditionName(activeBaseUrl);
+
         progress?.Report(new LoginStatus(LoginPhase.LoadingPage,
-            navigate ? "正在打开长江雨课堂登录页…" : "正在等待雨课堂登录…"));
+            navigate ? $"正在打开{editionName}登录页…" : $"正在等待{editionName}登录…"));
         if (navigate)
         {
             try
             {
-                var loginUrl = YktUrls.LoginUrl(_options.BaseUrl);
-        webView.Navigate(new Uri(loginUrl));
+                var loginUrl = YktUrls.LoginUrl(activeBaseUrl);
+                webView.Navigate(new Uri(loginUrl));
             }
             catch (Exception ex)
             {
@@ -146,7 +151,7 @@ public sealed class YktLoginService
 
             if (status == "200")
             {
-                var session = await ReadSessionAsync(webView, _options.UniversityId, _options.Term, _options.BaseUrl)
+                var session = await ReadSessionAsync(webView, _options.UniversityId, _options.Term, activeBaseUrl)
                     .ConfigureAwait(true);
                 if (session is null)
                 {
@@ -446,7 +451,8 @@ public sealed class YktLoginService
 /// </summary>
 public sealed class YktSessionOptions
 {
-    public string BaseUrl { get; init; } = YktUrls.CurrentBase;
+    /// <summary>留空时每次登录实时读取 <see cref="YktUrls.CurrentBase"/>，切换雨课堂站点后立即生效。</summary>
+    public string? BaseUrl { get; init; }
     public int UniversityId { get; init; }
     public int Term { get; init; } = AppSettings.Current.Term;
 }

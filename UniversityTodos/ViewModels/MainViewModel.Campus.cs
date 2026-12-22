@@ -227,6 +227,7 @@ public partial class MainViewModel
             PortalKeepAlive.Stop();
 
         InitCampusFromSettings();
+        SyncOverviewUtilityVisibility();
         SchoolOaStatus = string.Empty;
         YktConfigStatus = IsCampusZcst
             ? "已切换为「珠海科技学院预设」：已自动配置长江雨课堂、门户与校内水电模块。"
@@ -363,6 +364,7 @@ public partial class MainViewModel
         AppSettings.Current.EnableUtilityModule = value;
         AppSettings.Current.Save();
         ApplyNavVisibility();
+        SyncOverviewUtilityVisibility();
         NotifyCampusComputed();
     }
 
@@ -378,6 +380,7 @@ public partial class MainViewModel
         AppSettings.Current.Save();
         if (!value) PortalKeepAlive.Stop();
         ApplyNavVisibility();
+        SyncOverviewUtilityVisibility();
         NotifyCampusComputed();
     }
 }

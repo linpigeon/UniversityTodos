@@ -20,8 +20,11 @@ public partial class MainWindow : Window
     /// <summary>主界面尺寸，与 MainWindow.axaml 中的声明保持一致。</summary>
     private const double MainWidth = 1180;
     private const double MainHeight = 760;
-    private const double MainMinWidth = 960;
-    private const double MainMinHeight = 580;
+    private const double MainMinWidth = 840;
+    private const double MainMinHeight = 520;
+
+    /// <summary>隐藏到托盘前记录窗口状态，恢复时保持最大化而不会被强制缩小。</summary>
+    private WindowState _stateBeforeHide = WindowState.Normal;
 
     /// <summary>托盘菜单「退出」等路径要求真正关闭时置位，跳过关闭行为拦截。</summary>
     private bool _allowRealClose;
@@ -37,10 +40,45 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Opened += OnWindowOpened;
         Closing += OnWindowClosing;
         KeyDown += OnWindowKeyDown;
         DataContextChanged += (_, _) => Attach(DataContext as MainViewModel);
         Attach(DataContext as MainViewModel);
+    }
+
+    private void OnWindowOpened(object? sender, EventArgs e)
+    {
+        ClampToWorkingArea();
+    }
+
+    /// <summary>
+    /// 在低分辨率或高 DPI 缩放屏幕上自动夹紧初始宽高与位置，
+    /// 保证顶部标题栏始终落在屏幕工作区内、绝不被顶出屏幕外导致点不到。
+    /// </summary>
+    private void ClampToWorkingArea()
+    {
+        if (WindowState == WindowState.Maximized) return;
+
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null) return;
+
+        var scaling = screen.Scaling > 0 ? screen.Scaling : 1.0;
+        var work = screen.WorkingArea;
+        var maxW = Math.Max(480, work.Width / scaling - 16);
+        var maxH = Math.Max(360, work.Height / scaling - 16);
+
+        if (MinWidth > maxW) MinWidth = maxW;
+        if (MinHeight > maxH) MinHeight = maxH;
+        if (Width > maxW) Width = maxW;
+        if (Height > maxH) Height = maxH;
+
+        var winPxW = (int)Math.Round(Width * scaling);
+        var winPxH = (int)Math.Round(Height * scaling);
+        var clampedX = Math.Clamp(Position.X, work.X, Math.Max(work.X, work.Right - winPxW));
+        var clampedY = Math.Clamp(Position.Y, work.Y, Math.Max(work.Y, work.Bottom - winPxH));
+        if (clampedX != Position.X || clampedY != Position.Y)
+            Position = new Avalonia.PixelPoint(clampedX, clampedY);
     }
 
     private void OnWindowKeyDown(object? sender, KeyEventArgs e)
@@ -81,11 +119,24 @@ public partial class MainWindow : Window
             Close();
     }
 
-    /// <summary>从托盘恢复窗口。</summary>
+    /// <summary>从托盘恢复窗口（保持最大化状态，仅在最小化时还原）。</summary>
     public void ShowFromTray()
     {
-        Show();
-        WindowState = WindowState.Normal;
+        var wasVisible = IsVisible;
+        if (!wasVisible)
+            Show();
+
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = _stateBeforeHide == WindowState.Maximized
+                ? WindowState.Maximized
+                : WindowState.Normal;
+        }
+        else if (!wasVisible && _stateBeforeHide == WindowState.Maximized)
+        {
+            WindowState = WindowState.Maximized;
+        }
+
         Activate();
     }
 
@@ -96,9 +147,15 @@ public partial class MainWindow : Window
         // 关闭行为由设置决定：最小化到托盘（默认）或直接退出。
         e.Cancel = true;
         if (AppSettings.Current.CloseBehaviorIndex == 1)
+        {
             QuitForReal();
+        }
         else
+        {
+            if (WindowState != WindowState.Minimized)
+                _stateBeforeHide = WindowState;
             Hide();
+        }
     }
 
     private void Attach(MainViewModel? vm)

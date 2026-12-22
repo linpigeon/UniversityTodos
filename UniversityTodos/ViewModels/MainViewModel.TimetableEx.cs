@@ -320,35 +320,73 @@ public partial class MainViewModel
         TimetableStatus = $"已加载「{adapter.SchoolName}」适配脚本并打开教务窗口。请登录后进入课表页，再点悬浮球或下方「执行高校适配脚本导入」。";
     }
 
-    /// <summary>手动输入教务网址兜底：保存网址并直接打开教务窗口（自动识别六大教务）。</summary>
-    public async Task StartManualUrlJwImportAsync()
+    /// <summary>校验教务主机名是否有效（拒绝无点号的单段乱码如 aaa，允许域名、IPv4/IPv6 与 localhost）。</summary>
+    public static bool IsValidJwHost(string? host)
+    {
+        if (string.IsNullOrWhiteSpace(host)) return false;
+        var h = host.Trim();
+        if (h.Equals("localhost", StringComparison.OrdinalIgnoreCase)) return true;
+        if (System.Net.IPAddress.TryParse(h.Trim('[', ']'), out _)) return true;
+        if (!h.Contains('.', StringComparison.Ordinal) || h.StartsWith('.') || h.EndsWith('.'))
+            return false;
+
+        var parts = h.Split('.');
+        if (parts.Length < 2) return false;
+        foreach (var part in parts)
+        {
+            if (part.Length == 0 || part.Length > 63 || part.StartsWith('-') || part.EndsWith('-'))
+                return false;
+            foreach (var ch in part)
+            {
+                if (!char.IsLetterOrDigit(ch) && ch != '-') return false;
+            }
+        }
+        return parts[^1].Length >= 2;
+    }
+
+    /// <summary>仅在页面加载成功或课表导入成功后，才将已验证可用的教务网址持久化，避免坏地址污染考试/成绩入口。</summary>
+    public async Task RememberVerifiedJwUrlAsync(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url)) return;
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri)) return;
+        if (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps) return;
+        if (!IsValidJwHost(uri.Host)) return;
+
+        var normalized = uri.AbsoluteUri;
+        if (string.Equals(_jwProfile.LoginUrl, normalized, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        JwLoginUrlInput = normalized;
+        _jwProfile.LoginUrl = normalized;
+        OnPropertyChanged(nameof(HasJwProfile));
+        OnPropertyChanged(nameof(JwEffectiveLoginUrl));
+        try { await _jwProfileStore.SaveAsync(_jwProfile).ConfigureAwait(true); } catch { }
+    }
+
+    /// <summary>手动输入教务网址兜底：先严格校验域名，待窗口成功加载后再记忆，避免坏地址污染考试/成绩功能。</summary>
+    public Task StartManualUrlJwImportAsync()
     {
         var url = NormalizeManualUrl(JwManualUrlInput, JwEffectiveLoginUrl);
         if (string.IsNullOrWhiteSpace(url))
         {
             TimetableStatus = "请输入你校教务系统的登录页网址（例如 https://jw.xxx.edu.cn/）。";
-            return;
+            return Task.CompletedTask;
         }
 
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)
-            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            || (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps)
+            || !IsValidJwHost(uri.Host))
         {
-            TimetableStatus = "网址格式无效，请输入完整的 http:// 或 https:// 教务地址。";
-            return;
+            TimetableStatus = "网址格式无效（缺少有效域名），请输入完整的 http:// 或 https:// 教务地址（例如 https://jw.xxx.edu.cn/）。";
+            return Task.CompletedTask;
         }
-
-        // 顺手记住该网址，便于下次预填及复用考试/成绩功能
-        JwLoginUrlInput = url;
-        _jwProfile.LoginUrl = url;
-        OnPropertyChanged(nameof(HasJwProfile));
-        OnPropertyChanged(nameof(JwEffectiveLoginUrl));
-        try { await _jwProfileStore.SaveAsync(_jwProfile).ConfigureAwait(true); } catch { }
 
         ActiveSchoolAdapter = null;
         ActiveSchoolAdapterScript = null;
         JwActiveTargetUrl = url;
         JwWebSessionActive = true;
-        TimetableStatus = "已打开教务窗口。登录后进入课表页，点悬浮球或下方按钮即可自动识别（正方/强智/树维/URP/青果/金智）。";
+        TimetableStatus = "正在打开教务窗口…登录后进入课表页，点悬浮球或下方按钮即可自动识别（正方/强智/树维/URP/青果/金智）。";
+        return Task.CompletedTask;
     }
 
     /// <summary>返回高校索引选择页（同时关闭当前教务弹窗）。</summary>

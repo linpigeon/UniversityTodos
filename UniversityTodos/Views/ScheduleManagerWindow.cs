@@ -6,6 +6,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
@@ -17,8 +18,8 @@ namespace UniversityTodos.Views;
 /// <summary>
 /// 课表管理对话框：手工增删改课程 + 从 CSV/TSV 模板导入。
 /// <para>
-/// 存在的理由：教务导入只支持正方网页。换学校、页面改版，或只想补几门课时，
-/// 用户至少还能手工维护；导入沿用「先解析预览、再整批提交」的口径。
+/// 支持调整窗口大小与最大化；左右分栏自适应伸缩，避免长课程名与时间控件被裁切；
+/// 「新增」与「编辑」模式有明确标题、按钮文案与焦点切换。
 /// </para>
 /// </summary>
 internal static class ScheduleManagerWindow
@@ -41,7 +42,20 @@ internal static class ScheduleManagerWindow
             PeriodSchedules = Timetable.NormalizePeriodSchedules(source.PeriodSchedules, source.Periods),
         };
 
-        var list = new ListBox { MinHeight = 220, MaxHeight = 320 };
+        var searchBox = new TextBox
+        {
+            PlaceholderText = "按课程名、星期或地点筛选…",
+            FontSize = 12,
+        };
+        var countLabel = new TextBlock
+        {
+            FontSize = 12,
+            Foreground = Res("TodoTextSecondary", "#5C5C5C"),
+        };
+        var list = new ListBox
+        {
+            MinHeight = 220,
+        };
         var error = new TextBlock
         {
             FontSize = 12,
@@ -49,57 +63,148 @@ internal static class ScheduleManagerWindow
             Foreground = Res("TodoOverdue", "#C42B1C"),
             IsVisible = false,
         };
+        var modeHint = new TextBlock
+        {
+            FontSize = 11.5,
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Res("TodoAccent", "#0067C0"),
+            Text = "当前为新建模式：填写课程信息后点击「添加课程」。",
+        };
+        var formHeader = new TextBlock
+        {
+            Text = "新建课程",
+            FontSize = 14,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = Res("TodoTextPrimary", "#1B1B1B"),
+        };
 
-        var name = new TextBox { PlaceholderText = "课程名" };
-        var teacher = new TextBox { PlaceholderText = "教师（可空）" };
-        var location = new TextBox { PlaceholderText = "地点（可空）" };
+        var name = new TextBox { PlaceholderText = "课程名（必填）" };
+        var teacher = new TextBox { PlaceholderText = "教师（可选）" };
+        var location = new TextBox { PlaceholderText = "上课地点（可选）" };
         var weekday = new ComboBox
         {
             ItemsSource = Timetable.WeekdayLabels.ToList(),
             SelectedIndex = 0,
-            MinWidth = 110,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var startPeriod = new NumericUpDown { Minimum = 1, Maximum = Timetable.MaxPeriod, Value = 1, FormatString = "0", Width = 90 };
-        var endPeriod = new NumericUpDown { Minimum = 1, Maximum = Timetable.MaxPeriod, Value = 2, FormatString = "0", Width = 90 };
-        var startWeek = new NumericUpDown { Minimum = 1, Maximum = Timetable.MaxWeek, Value = 1, FormatString = "0", Width = 90 };
-        var endWeek = new NumericUpDown { Minimum = 1, Maximum = Timetable.MaxWeek, Value = 16, FormatString = "0", Width = 90 };
         var parity = new ComboBox
         {
             ItemsSource = new List<string> { "每周", "单周", "双周" },
             SelectedIndex = 0,
-            MinWidth = 100,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var startTime = new TimePicker
+        var startPeriod = new NumericUpDown
         {
-            ClockIdentifier = "24HourClock", UseSeconds = false, MinuteIncrement = 1, Width = 170,
+            Minimum = 1,
+            Maximum = Timetable.MaxPeriod,
+            Value = 1,
+            FormatString = "0",
+            MinWidth = 108,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        var endTime = new TimePicker
+        var endPeriod = new NumericUpDown
         {
-            ClockIdentifier = "24HourClock", UseSeconds = false, MinuteIncrement = 1, Width = 170,
+            Minimum = 1,
+            Maximum = Timetable.MaxPeriod,
+            Value = 2,
+            FormatString = "0",
+            MinWidth = 108,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        ToolTip.SetTip(startTime, "留空则按开始节次推导");
-        ToolTip.SetTip(endTime, "留空则按结束节次推导");
+        var startWeek = new NumericUpDown
+        {
+            Minimum = 1,
+            Maximum = Timetable.MaxWeek,
+            Value = 1,
+            FormatString = "0",
+            MinWidth = 108,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var endWeek = new NumericUpDown
+        {
+            Minimum = 1,
+            Maximum = Timetable.MaxWeek,
+            Value = 16,
+            FormatString = "0",
+            MinWidth = 108,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+
+        // 使用紧凑 24 小时制文本输入替代 Avalonia 默认极宽的 TimePicker，防止小窗口/高 DPI 下溢出裁切。
+        var startTime = new TextBox
+        {
+            PlaceholderText = "如 08:00（可空）",
+            MaxLength = 5,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        var endTime = new TextBox
+        {
+            PlaceholderText = "如 09:35（可空）",
+            MaxLength = 5,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+        };
+        ToolTip.SetTip(startTime, "24 小时制 HH:mm；留空则按开始节次自动推导");
+        ToolTip.SetTip(endTime, "24 小时制 HH:mm；留空则按结束节次自动推导");
+
+        var saveRow = new Button { Content = "添加课程", Classes = { "primary" }, MinWidth = 96 };
+        var newRow = new Button { Content = "新建条目", Classes = { "outline" }, MinWidth = 88 };
+        var editRow = new Button { Content = "编辑选中", Classes = { "outline" }, MinWidth = 84 };
+        var deleteRow = new Button { Content = "删除", Classes = { "outline" }, MinWidth = 72 };
+        var import = new Button { Content = "从 CSV/TSV 导入…", Classes = { "outline" }, MinWidth = 136 };
+        var done = new Button { Content = "保存全部并关闭", Classes = { "primary" }, MinWidth = 124 };
+        var cancel = new Button { Content = "取消", Classes = { "outline" }, MinWidth = 88 };
 
         string? editingId = null;
+        var displayedItems = new List<ScheduleItem>();
+        var suppressSelectionLoad = false;
 
         void RefreshList(string? selectId = null)
         {
+            var kw = (searchBox.Text ?? string.Empty).Trim();
             var ordered = file.Items
                 .OrderBy(i => i.Weekday)
                 .ThenBy(i => i.StartPeriod)
+                .ThenBy(i => i.StartWeek)
                 .ThenBy(i => i.Name, StringComparer.CurrentCulture)
+                .Where(i => kw.Length == 0
+                    || i.Name.Contains(kw, StringComparison.OrdinalIgnoreCase)
+                    || (i.Location?.Contains(kw, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || (i.Teacher?.Contains(kw, StringComparison.OrdinalIgnoreCase) ?? false)
+                    || DisplayText(i).Contains(kw, StringComparison.OrdinalIgnoreCase))
                 .ToList();
-            list.ItemsSource = ordered.Select(DisplayText).ToList();
-            if (selectId is not null)
+
+            displayedItems = ordered;
+            countLabel.Text = kw.Length == 0
+                ? $"课程条目（共 {file.Items.Count} 条，点击可编辑）"
+                : $"筛选结果（{ordered.Count} / {file.Items.Count} 条）";
+
+            suppressSelectionLoad = true;
+            try
             {
-                var index = ordered.FindIndex(i => i.Id == selectId);
-                if (index >= 0) list.SelectedIndex = index;
+                list.ItemsSource = ordered.Select(DisplayText).ToList();
+                if (selectId is not null)
+                {
+                    var index = ordered.FindIndex(i => i.Id == selectId);
+                    list.SelectedIndex = index;
+                }
+                else
+                {
+                    list.SelectedIndex = -1;
+                }
+            }
+            finally
+            {
+                suppressSelectionLoad = false;
             }
         }
 
-        void ResetForm()
+        void ResetForm(bool focusName = false, string? customHint = null)
         {
             editingId = null;
+            suppressSelectionLoad = true;
+            try { list.SelectedIndex = -1; }
+            finally { suppressSelectionLoad = false; }
+
             name.Text = string.Empty;
             teacher.Text = string.Empty;
             location.Text = string.Empty;
@@ -109,9 +214,14 @@ internal static class ScheduleManagerWindow
             startWeek.Value = 1;
             endWeek.Value = 16;
             parity.SelectedIndex = 0;
-            startTime.SelectedTime = null;
-            endTime.SelectedTime = null;
+            startTime.Text = string.Empty;
+            endTime.Text = string.Empty;
             error.IsVisible = false;
+
+            formHeader.Text = "新建课程";
+            saveRow.Content = "添加课程";
+            modeHint.Text = customHint ?? "当前为新建模式：填写课程信息后点击「添加课程」。";
+            if (focusName) name.Focus();
         }
 
         void LoadForm(ScheduleItem item)
@@ -131,15 +241,37 @@ internal static class ScheduleManagerWindow
                 WeekParity.Even => 2,
                 _ => 0,
             };
-            startTime.SelectedTime = TimeSpan.TryParse(item.StartTime, out var start) ? start : null;
-            endTime.SelectedTime = TimeSpan.TryParse(item.EndTime, out var end) ? end : null;
+            startTime.Text = item.StartTime ?? string.Empty;
+            endTime.Text = item.EndTime ?? string.Empty;
             error.IsVisible = false;
+
+            formHeader.Text = $"编辑课程：{item.Name}";
+            saveRow.Content = "保存修改";
+            modeHint.Text = "修改完成后点「保存修改」；若要另增一门课请点「新建条目」。";
         }
 
         void ShowError(string message)
         {
             error.Text = message;
             error.IsVisible = true;
+        }
+
+        static bool TryParseHourMinute(string? raw, out string? formatted)
+        {
+            var text = (raw ?? string.Empty).Trim().Replace('：', ':');
+            if (text.Length == 0)
+            {
+                formatted = null;
+                return true;
+            }
+            if (TimeSpan.TryParseExact(text, ["h\\:mm", "hh\\:mm"], CultureInfo.InvariantCulture, out var ts)
+                && ts >= TimeSpan.Zero && ts < TimeSpan.FromDays(1))
+            {
+                formatted = $"{ts.Hours:00}:{ts.Minutes:00}";
+                return true;
+            }
+            formatted = null;
+            return false;
         }
 
         async Task<bool> SaveRowAsync()
@@ -149,6 +281,7 @@ internal static class ScheduleManagerWindow
             if (title.Length == 0)
             {
                 ShowError("课程名不能为空。");
+                name.Focus();
                 return false;
             }
 
@@ -157,21 +290,33 @@ internal static class ScheduleManagerWindow
             var sWeek = (int)(startWeek.Value ?? 1);
             var eWeek = (int)(endWeek.Value ?? 1);
 
-            string? startText = startTime.SelectedTime is { } start ? $"{start.Hours:00}:{start.Minutes:00}" : null;
-            string? endText = endTime.SelectedTime is { } end ? $"{end.Hours:00}:{end.Minutes:00}" : null;
+            if (!TryParseHourMinute(startTime.Text, out var startText))
+            {
+                ShowError("开始时间格式无效，请使用 24 小时制 HH:mm（例如 08:00），或留空按节次推导。");
+                startTime.Focus();
+                return false;
+            }
+            if (!TryParseHourMinute(endTime.Text, out var endText))
+            {
+                ShowError("结束时间格式无效，请使用 24 小时制 HH:mm（例如 09:35），或留空按节次推导。");
+                endTime.Focus();
+                return false;
+            }
+
             if (startText is null || endText is null)
             {
                 var fromPeriods = Timetable.ResolvePeriodTime(file.Periods, sPeriod);
                 var endFromPeriods = Timetable.ResolvePeriodTime(file.Periods, ePeriod);
                 if (fromPeriods is null || endFromPeriods is null)
                 {
-                    ShowError($"第 {sPeriod}-{ePeriod} 节不在节次时间表内，请选择开始/结束时间。");
+                    ShowError($"第 {sPeriod}-{ePeriod} 节不在节次时间表内，请填写开始/结束时间（HH:mm）。");
                     return false;
                 }
                 startText ??= fromPeriods.Value.StartTime;
                 endText ??= endFromPeriods.Value.EndTime;
             }
 
+            var isUpdate = editingId is not null;
             var item = new ScheduleItem
             {
                 Id = editingId ?? Guid.NewGuid().ToString("N"),
@@ -219,33 +364,38 @@ internal static class ScheduleManagerWindow
             else file.Items.Add(item);
 
             RefreshList(item.Id);
+            ResetForm(focusName: false, customHint: isUpdate
+                ? $"已更新「{item.Name}」，最后记得点右下角「保存全部并关闭」。"
+                : $"已添加「{item.Name}」，可继续新建，或点右下角「保存全部并关闭」。");
             return true;
         }
 
-        var saveRow = new Button { Content = "保存条目", Classes = { "primary" }, MinWidth = 96 };        var newRow = new Button { Content = "新增", Classes = { "outline" }, MinWidth = 80 };
-        var editRow = new Button { Content = "编辑", Classes = { "outline" }, MinWidth = 80 };
-        var deleteRow = new Button { Content = "删除", Classes = { "outline" }, MinWidth = 80 };
-        var import = new Button { Content = "从 CSV/TSV 导入…", Classes = { "outline" }, MinWidth = 150 };
-        var done = new Button { Content = "完成", Classes = { "primary" }, MinWidth = 96 };
-        var cancel = new Button { Content = "取消", Classes = { "outline" }, MinWidth = 96 };
+        searchBox.TextChanged += (_, _) => RefreshList(editingId);
+        list.SelectionChanged += (_, _) =>
+        {
+            if (suppressSelectionLoad) return;
+            if (list.SelectedIndex >= 0 && list.SelectedIndex < displayedItems.Count)
+                LoadForm(displayedItems[list.SelectedIndex]);
+        };
 
-        saveRow.Click += async (_, _) => { if (await SaveRowAsync()) ResetForm(); };
-        newRow.Click += (_, _) => ResetForm();
+        saveRow.Click += async (_, _) => await SaveRowAsync();
+        newRow.Click += (_, _) => ResetForm(
+            focusName: true,
+            customHint: "已切换到新建模式：请填写左侧光标处的课程名并点「添加课程」。");
         editRow.Click += (_, _) =>
         {
-            if (list.SelectedIndex < 0) return;
-            var ordered = file.Items
-                .OrderBy(i => i.Weekday).ThenBy(i => i.StartPeriod).ThenBy(i => i.Name, StringComparer.CurrentCulture)
-                .ToList();
-            LoadForm(ordered[list.SelectedIndex]);
+            if (list.SelectedIndex < 0 || list.SelectedIndex >= displayedItems.Count)
+            {
+                ShowError("请先在左侧列表中选中一条课程。");
+                return;
+            }
+            LoadForm(displayedItems[list.SelectedIndex]);
+            name.Focus();
         };
         deleteRow.Click += async (_, _) =>
         {
-            if (list.SelectedIndex < 0) return;
-            var ordered = file.Items
-                .OrderBy(i => i.Weekday).ThenBy(i => i.StartPeriod).ThenBy(i => i.Name, StringComparer.CurrentCulture)
-                .ToList();
-            var item = ordered[list.SelectedIndex];
+            if (list.SelectedIndex < 0 || list.SelectedIndex >= displayedItems.Count) return;
+            var item = displayedItems[list.SelectedIndex];
             if (!await MessageBox.ConfirmAsync(owner, "删除课程", $"确定删除「{item.Name}」吗？")) return;
             file.Items.RemoveAll(i => i.Id == item.Id);
             if (editingId == item.Id) ResetForm();
@@ -314,80 +464,58 @@ internal static class ScheduleManagerWindow
 
         var form = new StackPanel
         {
-            Spacing = 8,
+            Spacing = 10,
             Children =
             {
                 Row("课程名", name),
-                Row("教师 / 地点", new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { teacher, location },
-                }),
-                Row("星期 / 单双周", new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { weekday, parity },
-                }),
-                Row("节次", new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { startPeriod, new TextBlock { Text = "~", VerticalAlignment = VerticalAlignment.Center }, endPeriod },
-                }),
-                Row("周次", new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { startWeek, new TextBlock { Text = "~", VerticalAlignment = VerticalAlignment.Center }, endWeek },
-                }),
-                Row("时间", new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { startTime, new TextBlock { Text = "~", VerticalAlignment = VerticalAlignment.Center }, endTime },
-                }),
+                Row("教师 / 地点", PairGrid(teacher, location)),
+                Row("星期 / 单双周", PairGrid(weekday, parity)),
+                Row("节次（开始 ~ 结束）", RangeGrid(startPeriod, endPeriod)),
+                Row("周次（开始 ~ 结束；单次课起止周填相同数字）", RangeGrid(startWeek, endWeek)),
+                Row("时间（可选，24h HH:mm，留空按节次推导）", RangeGrid(startTime, endTime)),
                 error,
+                modeHint,
                 new StackPanel
                 {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 8,
                     Children = { newRow, saveRow },
                 },
             },
         };
 
-        var left = new StackPanel
+        var leftActions = new WrapPanel
         {
-            Spacing = 8,
-            Width = 330,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = "课程条目（每周次段一条）",
-                    FontSize = 12,
-                    Foreground = Res("TodoTextSecondary", "#5C5C5C"),
-                },
-                list,
-                new StackPanel
-                {
-                    Orientation = Orientation.Horizontal, Spacing = 8,
-                    Children = { editRow, deleteRow, import },
-                },
-            },
+            Orientation = Orientation.Horizontal,
+            ItemSpacing = 8,
+            LineSpacing = 6,
+            Children = { editRow, deleteRow, import },
         };
+        var left = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
+            RowSpacing = 8,
+        };
+        Grid.SetRow(countLabel, 0);
+        Grid.SetRow(searchBox, 1);
+        Grid.SetRow(list, 2);
+        Grid.SetRow(leftActions, 3);
+        left.Children.Add(countLabel);
+        left.Children.Add(searchBox);
+        left.Children.Add(list);
+        left.Children.Add(leftActions);
 
         var rightScroll = new ScrollViewer
         {
-            MaxHeight = 420,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Content = new StackPanel
             {
                 Spacing = 10,
+                Margin = new Thickness(0, 0, 10, 0),
                 Children =
                 {
-                    new TextBlock
-                    {
-                        Text = "编辑课程",
-                        FontSize = 13,
-                        FontWeight = FontWeight.SemiBold,
-                        Foreground = Res("TodoTextPrimary", "#1B1B1B"),
-                    },
+                    formHeader,
                     form,
                 },
             },
@@ -396,43 +524,50 @@ internal static class ScheduleManagerWindow
 
         var body = new Grid
         {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            ColumnDefinitions = new ColumnDefinitions("1.1*,*"),
             ColumnSpacing = 20,
             Children = { left, rightScroll },
+        };
+        Grid.SetRow(body, 1);
+
+        var titleBlock = new TextBlock
+        {
+            Text = "课表管理",
+            FontSize = 17,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = Res("TodoTextPrimary", "#1B1B1B"),
+        };
+        Grid.SetRow(titleBlock, 0);
+
+        var footerBar = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { cancel, done },
+        };
+        Grid.SetRow(footerBar, 2);
+
+        var rootGrid = new Grid
+        {
+            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+            RowSpacing = 14,
+            Margin = new Thickness(22),
+            Children = { titleBlock, body, footerBar },
         };
 
         var window = new Window
         {
             Title = "课表管理",
-            Width = 760,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
+            Width = 920,
+            Height = 600,
+            MinWidth = 820,
+            MinHeight = 520,
+            CanResize = true,
             WindowStartupLocation = WindowStartupLocation.CenterOwner,
             Background = Res("TodoDialogBackground", "#FFFFFF"),
             Icon = MessageBox.LoadIcon(),
-            Content = new StackPanel
-            {
-                Margin = new Thickness(22),
-                Spacing = 14,
-                Children =
-                {
-                    new TextBlock
-                    {
-                        Text = "课表管理",
-                        FontSize = 17,
-                        FontWeight = FontWeight.SemiBold,
-                        Foreground = Res("TodoTextPrimary", "#1B1B1B"),
-                    },
-                    body,
-                    new StackPanel
-                    {
-                        Orientation = Orientation.Horizontal,
-                        Spacing = 8,
-                        HorizontalAlignment = HorizontalAlignment.Right,
-                        Children = { cancel, done },
-                    },
-                },
-            },
+            Content = rootGrid,
         };
 
         RefreshList();
@@ -441,9 +576,46 @@ internal static class ScheduleManagerWindow
         return accepted ? file : null;
     }
 
+    private static Grid PairGrid(Control left, Control right)
+    {
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*"),
+            ColumnSpacing = 8,
+        };
+        Grid.SetColumn(left, 0);
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    private static Grid RangeGrid(Control start, Control end)
+    {
+        var tilde = new TextBlock
+        {
+            Text = "~",
+            VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Foreground = Res("TodoTextSecondary", "#5C5C5C"),
+        };
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,Auto,*"),
+            ColumnSpacing = 8,
+        };
+        Grid.SetColumn(start, 0);
+        Grid.SetColumn(tilde, 1);
+        Grid.SetColumn(end, 2);
+        grid.Children.Add(start);
+        grid.Children.Add(tilde);
+        grid.Children.Add(end);
+        return grid;
+    }
+
     private static Control Row(string label, Control input) => new StackPanel
     {
-        Spacing = 3,
+        Spacing = 4,
         Children =
         {
             new TextBlock
@@ -502,10 +674,14 @@ internal static class ScheduleManagerWindow
             WeekParity.Even => " 双周",
             _ => string.Empty,
         };
+        var weekPart = item.StartWeek == item.EndWeek
+            ? $"第 {item.StartWeek} 周"
+            : $"{item.StartWeek}-{item.EndWeek} 周{parity}";
+        var locPart = string.IsNullOrWhiteSpace(item.Location) ? string.Empty : $" · {item.Location}";
         return $"{item.Name}｜{item.Weekday switch
         {
             1 => "周一", 2 => "周二", 3 => "周三", 4 => "周四",
             5 => "周五", 6 => "周六", 7 => "周日", _ => "?",
-        }} 第 {item.StartPeriod}-{item.EndPeriod} 节 · {item.StartWeek}-{item.EndWeek} 周{parity}";
+        }} 第 {item.StartPeriod}-{item.EndPeriod} 节 · {weekPart}{locPart}";
     }
 }

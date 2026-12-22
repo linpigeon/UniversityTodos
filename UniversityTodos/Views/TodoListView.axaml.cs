@@ -266,35 +266,11 @@ public partial class TodoListView : UserControl
     private void OnDismissLowElectricityClick(object? sender, RoutedEventArgs e) =>
         Vm?.DismissMyDayLowElectricityBanner();
 
-    // ---------------- 内联快捷新建 & 来源筛选胶囊 ----------------
-
-    private void OnQuickAddGotFocus(object? sender, RoutedEventArgs e) =>
-        QuickAddFrame.Classes.Set("focused", true);
-
-    private void OnQuickAddLostFocus(object? sender, RoutedEventArgs e) =>
-        QuickAddFrame.Classes.Set("focused", false);
-
-    private async void OnQuickAddKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Enter) return;
-        e.Handled = true;
-        if (Vm is not { } vm) return;
-
-        var raw = QuickAddBox.Text ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(raw)) return;
-
-        try
-        {
-            if (await vm.QuickAddTodoAsync(raw))
-                QuickAddBox.Text = string.Empty;
-        }
-        catch (Exception ex)
-        {
-            SidebarView.ReportHandlerFailure(vm, "快捷新建待办", ex);
-        }
-    }
+    // ---------------- 来源与星标筛选胶囊 ----------------
 
     private void OnFilterAllClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("all");
+    private void OnFilterStarredClick(object? sender, RoutedEventArgs e) => Vm?.ToggleStarredQuickFilter();
+    private void OnToggleStarredFilterClick(object? sender, RoutedEventArgs e) => Vm?.ToggleStarredQuickFilter();
     private void OnFilterUrgentClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("urgent");
     private void OnFilterYktClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("ykt");
     private void OnFilterChaoxingClick(object? sender, RoutedEventArgs e) => Vm?.SetQuickSourceFilter("chaoxing");

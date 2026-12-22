@@ -1,285 +1,493 @@
-// 汕头大学医学院教务系统（jwgl.med.stu.edu.cn · 强智教学服务平台）课表适配脚本
-// 协议参考：csensicrigley-netizen/stu-assistant (MIT License)
-// 仅调用只读课表查询接口 POST /dev-api/appapi/Studentkb/index，不触碰任何写接口，不落盘密码。
+// 汕头大学医学院教务系统（jwgl.med.stu.edu.cn · 乘方新教务 NTSS / ENTSS）课表适配脚本
+// 仅调用只读课表与校历查询接口：
+//   - GET  /new/student/xsgrkb/week.page（读取可选学期、13 节作息 businessHours 与总周数）
+//   - POST /new/student/xsgrkb/getCalendarWeekDatas（整学期课表，含 jxcdmc2 分周多教室）
+//   - POST /new/xlxx/getDatesOfWeek（第 1 周周一开学日期）
+// 不触碰任何写接口，不落盘账号密码；若接口不可用自动回退解析已渲染的 FullCalendar lay-tips。
 
 (async function () {
   const bridge = window.shiguangBridge;
   const bridgePromise = window.shiguangBridgePromise;
 
-  function findToken() {
-    const directKeys = ['token', 'Token', 'Admin-Token', 'admin-token', 'X-Token', 'access_token', 'satoken'];
-
-    // 1. Cookies
-    try {
-      const cookies = (document.cookie || '').split(';');
-      for (const raw of cookies) {
-        const idx = raw.indexOf('=');
-        if (idx <= 0) continue;
-        const k = raw.slice(0, idx).trim();
-        const v = decodeURIComponent(raw.slice(idx + 1).trim());
-        if (v && directKeys.some(dk => dk.toLowerCase() === k.toLowerCase())) {
-          return v;
-        }
-      }
-    } catch (_) {}
-
-    // 2. localStorage / sessionStorage（直接键或 JSON 对象内的 token / user.token）
-    const storages = [];
-    try { if (window.localStorage) storages.push(window.localStorage); } catch (_) {}
-    try { if (window.sessionStorage) storages.push(window.sessionStorage); } catch (_) {}
-
-    for (const st of storages) {
-      for (const dk of directKeys) {
-        try {
-          const val = st.getItem(dk);
-          if (val && val.trim().length >= 8 && !val.trim().startsWith('{')) {
-            return val.trim().replace(/^"|"$/g, '');
-          }
-        } catch (_) {}
-      }
-      try {
-        for (let i = 0; i < st.length; i++) {
-          const k = st.key(i);
-          if (!k) continue;
-          const val = st.getItem(k);
-          if (!val) continue;
-          if (/token/i.test(k) && val.trim().length >= 8 && !val.trim().startsWith('{')) {
-            return val.trim().replace(/^"|"$/g, '');
-          }
-          if (val.trim().startsWith('{')) {
-            try {
-              const obj = JSON.parse(val);
-              const candidate = obj?.token || obj?.user?.token || obj?.data?.token;
-              if (typeof candidate === 'string' && candidate.trim().length >= 8) {
-                return candidate.trim();
-              }
-            } catch (_) {}
-          }
-        }
-      } catch (_) {}
-    }
-    return '';
-  }
-
-  function parsePeriods(row, bucket) {
-    const nums = [];
-    const jcdm2 = String(row.jcdm2 || '').trim();
-    if (jcdm2) {
-      for (const p of jcdm2.replace(/，/g, ',').split(',')) {
-        const n = parseInt(p.trim(), 10);
-        if (n >= 1 && n <= 20) nums.push(n);
-      }
-    }
-    if (nums.length === 0) {
-      const jcdm = String(row.jcdm || '').trim();
-      if (/^\d+$/.test(jcdm) && jcdm.length >= 2 && jcdm.length % 2 === 0) {
-        for (let i = 0; i < jcdm.length; i += 2) {
-          const n = parseInt(jcdm.slice(i, i + 2), 10);
-          if (n >= 1 && n <= 20) nums.push(n);
-        }
-      }
-    }
-    if (nums.length === 0) {
-      const b = parseInt(String(bucket || ''), 10);
-      if (b >= 1 && b <= 20) nums.push(b);
-    }
-    return [...new Set(nums)].sort((a, b) => a - b);
-  }
-
-  function parseWeeks(row) {
-    const raw = row.zc ?? row.zcmc ?? row.week ?? '';
-    const s = String(raw).trim();
+  function parseWeekNumbers(raw) {
+    const s = String(raw ?? '').trim();
     if (!s) return [];
-    if (/^\d+$/.test(s)) {
-      const n = parseInt(s, 10);
-      return n >= 1 && n <= 30 ? [n] : [];
-    }
-    const out = [];
-    for (const seg of s.replace(/周/g, '').split(/[,，、\s]+/)) {
-      const m = seg.match(/^(\d+)(?:-(\d+))?(?:\((单|双)\)|（(单|双)）)?$/);
+    const set = new Set();
+    const cleaned = s.replace(/第/g, '').replace(/周/g, '');
+    for (const seg of cleaned.split(/[,，、;\s]+/)) {
+      const token = seg.trim();
+      if (!token) continue;
+      const m = token.match(/^(\d+)(?:\s*[-~—至]\s*(\d+))?(?:\s*[（(]?(单|双)[）)]?)?$/);
       if (!m) continue;
       const a = parseInt(m[1], 10);
       const b = m[2] ? parseInt(m[2], 10) : a;
-      const parity = m[3] || m[4] || '';
-      for (let w = a; w <= b && w <= 30; w++) {
+      const parity = m[3] || '';
+      if (a < 1 || b < a) continue;
+      const maxW = Math.min(b, 30);
+      for (let w = a; w <= maxW; w++) {
         if (parity === '单' && w % 2 === 0) continue;
         if (parity === '双' && w % 2 === 1) continue;
-        if (w >= 1) out.push(w);
+        set.add(w);
       }
+    }
+    return Array.from(set).sort((x, y) => x - y);
+  }
+
+  function dedupeTeachers(raw, flfzmc) {
+    const s = String(raw ?? '').trim();
+    const seen = new Set();
+    const list = [];
+    for (const part of s.split(/[,，、;；]+/)) {
+      const name = part.trim();
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        list.push(name);
+      }
+    }
+    let joined = list.join(',');
+    const group = String(flfzmc ?? '').trim();
+    if (group && group !== 'undefined' && group !== 'null') {
+      joined = joined ? `${joined}[${group}]` : `[${group}]`;
+    }
+    return joined;
+  }
+
+  function cleanCourseName(raw) {
+    let s = String(raw ?? '').trim();
+    while (/^\[[^\]]+\]/.test(s)) {
+      s = s.replace(/^\[[^\]]+\]\s*/, '').trim();
+    }
+    return s;
+  }
+
+  function parseTimeSlotsFromHtml(html) {
+    const slots = [];
+    const m = String(html || '').match(/var\s+businessHours\s*=\s*\$\.parseJSON\s*\(\s*'([^']+)'\s*\)/);
+    if (!m) return slots;
+    try {
+      const arr = JSON.parse(m[1]);
+      if (!Array.isArray(arr)) return slots;
+      for (const item of arr) {
+        const num = parseInt(String(item.jcdm ?? ''), 10);
+        const st = String(item.qssj ?? item.start ?? '').trim().slice(0, 5);
+        const et = String(item.jssj ?? item.end ?? '').trim().slice(0, 5);
+        if (num >= 1 && num <= 20 && /^\d{2}:\d{2}$/.test(st) && /^\d{2}:\d{2}$/.test(et)) {
+          slots.push({ number: num, startTime: st, endTime: et });
+        }
+      }
+      slots.sort((a, b) => a.number - b.number);
+    } catch (_) {}
+    return slots;
+  }
+
+  function matchSectionByClock(slots, qssj, jssj) {
+    if (!Array.isArray(slots) || slots.length === 0) return [0, 0];
+    const st = String(qssj ?? '').trim().slice(0, 5);
+    const et = String(jssj ?? '').trim().slice(0, 5);
+    let sp = 0;
+    let ep = 0;
+    for (const s of slots) {
+      if (s.startTime === st) sp = s.number;
+      if (s.endTime === et) ep = s.number;
+    }
+    if (sp > 0 && ep >= sp) return [sp, ep];
+    return [0, 0];
+  }
+
+  function parseTotalWeeksFromHtml(html) {
+    const src = String(html || '');
+    let maxW = 0;
+    const zcSelect = src.match(/<select[^>]*id=["']zc["'][^>]*>([\s\S]*?)<\/select>/i);
+    if (zcSelect) {
+      const opts = zcSelect[1].matchAll(/<option[^>]*value=["'](\d+)["']/gi);
+      for (const opt of opts) {
+        const n = parseInt(opt[1], 10);
+        if (n > maxW && n <= 30) maxW = n;
+      }
+    }
+    if (maxW === 0) {
+      const loopMatch = src.match(/for\s*\(\s*var\s+i\s*=\s*0\s*;\s*i\s*<\s*(\d+)\s*;\s*i\+\+\s*\)/);
+      if (loopMatch) {
+        const n = parseInt(loopMatch[1], 10);
+        if (n >= 1 && n <= 30) maxW = n;
+      }
+    }
+    return maxW;
+  }
+
+  function parseSemesterOptionsFromHtml(html) {
+    const out = [];
+    const selMatch = String(html || '').match(/<select[^>]*id=["']xnxqdm["'][^>]*>([\s\S]*?)<\/select>/i);
+    if (!selMatch) return out;
+    const optRegex = /<option\b([^>]*)>([\s\S]*?)<\/option>/gi;
+    let m;
+    while ((m = optRegex.exec(selMatch[1])) !== null) {
+      const attrs = m[1] || '';
+      const valM = attrs.match(/value=["']([^"']+)["']/i);
+      if (!valM) continue;
+      const value = valM[1].trim();
+      if (!value) continue;
+      const text = m[2].replace(/<[^>]+>/g, '').trim();
+      const selected = /\bselected\b/i.test(attrs) || text.includes('(当前)') || text.includes('（当前）');
+      out.push({ value, text: text || value, selected });
     }
     return out;
   }
 
-  function buildLocation(row) {
-    const place = String(row.jxcdmc || '').trim();
-    if (place) return place;
-    const parts = [];
-    const building = String(row.jzwmc || '').trim();
-    const floor = String(row.lch || '').trim();
-    const campus = String(row.szxqmc || '').trim();
-    if (building) parts.push(building);
-    if (floor) parts.push(floor + '层');
-    if (campus && !parts.includes(campus)) parts.push(campus);
-    return parts.join(' ');
+  function collectAccessibleDocs(win, out, depth) {
+    if (!win || depth > 4) return;
+    try {
+      if (win.document) out.push(win.document);
+      const fs = win.frames;
+      for (let i = 0; i < fs.length; i++) {
+        collectAccessibleDocs(fs[i], out, depth + 1);
+      }
+    } catch (_) {}
   }
 
-  function decodeKbList(raw) {
-    let cur = raw;
-    for (let i = 0; i < 3 && typeof cur === 'string'; i++) {
-      const t = cur.trim();
-      if (!t) return [];
-      cur = JSON.parse(t);
-    }
-    return Array.isArray(cur) ? cur : [];
-  }
-
-  function collectRecords(days) {
-    const out = [];
-    const grouped7 = days.length === 7 && days.every(d => d && typeof d === 'object' && !Array.isArray(d));
-    for (let i = 0; i < days.length; i++) {
-      const entry = days[i];
-      if (!entry || typeof entry !== 'object') continue;
-      if (grouped7) {
-        for (const [bucket, rows] of Object.entries(entry)) {
-          if (!Array.isArray(rows)) continue;
-          for (const row of rows) {
-            if (row && typeof row === 'object') out.push({ hintDay: i + 1, bucket, row });
-          }
+  function findLiveWeekPageHtml() {
+    const docs = [];
+    collectAccessibleDocs(window, docs, 0);
+    for (const d of docs) {
+      try {
+        const html = d.documentElement ? d.documentElement.outerHTML : '';
+        if (html && (html.includes('getCalendarWeekDatas') || (d.getElementById && d.getElementById('xnxqdm')))) {
+          return { doc: d, html };
         }
-      } else if (Array.isArray(entry)) {
-        for (const row of entry) {
-          if (row && typeof row === 'object') out.push({ hintDay: i + 1, bucket: '', row });
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function expandMultiLocation(row, allWeeks) {
+    const fallbackRoom = String(row.jxcdmc ?? '').trim() || (String(row.bapjxcd ?? '') === '1' ? '不用场地' : '');
+    const rawMulti = String(row.jxcdmc2 ?? '').trim();
+    if (!rawMulti || !fallbackRoom.includes(',')) {
+      return [{ room: fallbackRoom, weeks: allWeeks }];
+    }
+
+    const roomWeeks = new Map();
+    const assigned = new Set();
+    for (const token of rawMulti.split(',')) {
+      const m = token.trim().match(/^(.*?)-(\d+)$/);
+      if (!m) continue;
+      const room = m[1].trim();
+      const week = parseInt(m[2], 10);
+      if (!room || week < 1 || week > 30) continue;
+      if (!roomWeeks.has(room)) roomWeeks.set(room, new Set());
+      roomWeeks.get(room).add(week);
+      assigned.add(week);
+    }
+
+    if (roomWeeks.size === 0) {
+      return [{ room: fallbackRoom, weeks: allWeeks }];
+    }
+
+    const result = [];
+    for (const [room, wSet] of roomWeeks.entries()) {
+      const weeks = Array.from(wSet).sort((a, b) => a - b);
+      if (weeks.length > 0) result.push({ room, weeks });
+    }
+    const leftover = allWeeks.filter(w => !assigned.has(w));
+    if (leftover.length > 0) {
+      result.push({ room: fallbackRoom, weeks: leftover });
+    }
+    return result;
+  }
+
+  function mergeAndBuildCourses(entries) {
+    const merged = new Map();
+    for (const e of entries) {
+      if (!e.name || e.day < 1 || e.day > 7 || e.startSection < 1 || e.endSection < e.startSection || e.weeks.length === 0) {
+        continue;
+      }
+      const key = [e.name, e.teacher, e.position, e.day, e.startSection, e.endSection, e.note].join('|');
+      if (!merged.has(key)) {
+        merged.set(key, {
+          name: e.name,
+          teacher: e.teacher,
+          position: e.position,
+          day: e.day,
+          startSection: e.startSection,
+          endSection: e.endSection,
+          weeks: new Set(e.weeks),
+          note: e.note
+        });
+      } else {
+        const cur = merged.get(key);
+        for (const w of e.weeks) cur.weeks.add(w);
+      }
+    }
+    return Array.from(merged.values()).map(c => ({
+      name: c.name,
+      teacher: c.teacher,
+      position: c.position,
+      day: c.day,
+      startSection: c.startSection,
+      endSection: c.endSection,
+      weeks: Array.from(c.weeks).sort((a, b) => a - b),
+      note: c.note || undefined
+    }));
+  }
+
+  function parseRecordsFromApiData(rows, timeSlots) {
+    const entries = [];
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const name = cleanCourseName(row.kcmc);
+      if (!name) continue;
+
+      const day = parseInt(String(row.xq ?? row.qsxq ?? ''), 10);
+      if (day < 1 || day > 7) continue;
+
+      let sp = parseInt(String(row.ps ?? ''), 10);
+      let ep = parseInt(String(row.pe ?? ''), 10);
+      if (!(sp >= 1 && ep >= sp && ep <= 20)) {
+        [sp, ep] = matchSectionByClock(timeSlots, row.qssj, row.jssj);
+      }
+      if (!(sp >= 1 && ep >= sp && ep <= 20)) continue;
+
+      const weeks = parseWeekNumbers(row.zc);
+      if (weeks.length === 0) continue;
+
+      const teacher = dedupeTeachers(row.teaxms, row.flfzmc);
+      const jxhj = String(row.jxhjmc ?? '').trim();
+      const note = jxhj && jxhj !== 'undefined' && jxhj !== 'null' ? jxhj : '';
+
+      const locGroups = expandMultiLocation(row, weeks);
+      for (const lg of locGroups) {
+        entries.push({
+          name,
+          teacher,
+          position: lg.room,
+          day,
+          startSection: sp,
+          endSection: ep,
+          weeks: lg.weeks,
+          note
+        });
+      }
+    }
+    return mergeAndBuildCourses(entries);
+  }
+
+  function parseRecordsFromDomFallback(doc) {
+    if (!doc) return [];
+    const nodes = doc.querySelectorAll('a.fc-time-grid-event[lay-tips]');
+    const entries = [];
+    const parser = new DOMParser();
+
+    for (const node of nodes) {
+      const tipsHtml = node.getAttribute('lay-tips') || '';
+      if (!tipsHtml.includes('kb-tips')) continue;
+      const tipsDoc = parser.parseFromString(tipsHtml, 'text/html');
+      const map = new Map();
+      const ths = tipsDoc.querySelectorAll('th');
+      for (const th of ths) {
+        const key = (th.textContent || '').replace(/[：:\s]+$/g, '').trim();
+        const td = th.nextElementSibling;
+        if (key && td) map.set(key, td);
+      }
+
+      const typeText = (map.get('类型')?.textContent || '').trim();
+      if (typeText && !typeText.includes('上课任务')) continue;
+      const typeM = typeText.match(/\[([^\]]+)\]/);
+      const note = typeM ? typeM[1].trim() : '';
+
+      const name = cleanCourseName(map.get('课程')?.textContent || '');
+      if (!name) continue;
+
+      const day = parseInt((map.get('星期')?.textContent || '').trim(), 10);
+      if (day < 1 || day > 7) continue;
+
+      const secText = (map.get('节次')?.textContent || '').trim();
+      const secM = secText.match(/(\d{1,2})\s*[-~—至]\s*(\d{1,2})/);
+      if (!secM) continue;
+      const sp = parseInt(secM[1], 10);
+      const ep = parseInt(secM[2], 10);
+      if (!(sp >= 1 && ep >= sp && ep <= 20)) continue;
+
+      const allWeeks = parseWeekNumbers(map.get('上课周次')?.textContent || '');
+      if (allWeeks.length === 0) continue;
+
+      const teacher = dedupeTeachers(map.get('授课教师')?.textContent || '', '');
+      const locTd = map.get('教学场地');
+      const locLines = locTd
+        ? locTd.innerHTML.split(/<br\s*\/?>/i).map(s => s.replace(/<[^>]+>/g, '').trim()).filter(Boolean)
+        : [];
+
+      const tagged = [];
+      const assigned = new Set();
+      for (const line of locLines) {
+        const lm = line.match(/^(.*?)\s*\[([^\]]+)周\]$/);
+        if (!lm) continue;
+        const room = lm[1].trim();
+        const ws = parseWeekNumbers(lm[2]);
+        if (ws.length > 0) {
+          tagged.push({ room, weeks: ws });
+          ws.forEach(w => assigned.add(w));
+        }
+      }
+
+      if (tagged.length > 0) {
+        for (const item of tagged) {
+          entries.push({ name, teacher, position: item.room, day, startSection: sp, endSection: ep, weeks: item.weeks, note });
+        }
+        const leftover = allWeeks.filter(w => !assigned.has(w));
+        if (leftover.length > 0) {
+          entries.push({ name, teacher, position: tagged[0].room, day, startSection: sp, endSection: ep, weeks: leftover, note });
         }
       } else {
-        out.push({ hintDay: 0, bucket: '', row: entry });
+        const room = locLines.join(' ').trim();
+        entries.push({ name, teacher, position: room, day, startSection: sp, endSection: ep, weeks: allWeeks, note });
       }
     }
-    return out;
+    return mergeAndBuildCourses(entries);
   }
 
-  const token = findToken();
-  if (!token) {
+  bridge.showToast('正在读取汕大医学院教务学期与作息…');
+
+  // 1. 获取 week.page HTML（优先从当前/iframe 读取，否则同源 fetch）
+  let liveWeek = findLiveWeekPageHtml();
+  let weekPageHtml = liveWeek ? liveWeek.html : '';
+  if (!weekPageHtml || !weekPageHtml.includes('xnxqdm')) {
+    try {
+      const wpResp = await fetch('/new/student/xsgrkb/week.page', {
+        method: 'GET',
+        credentials: 'include',
+        headers: { 'Accept': 'text/html,application/xhtml+xml,*/*;q=0.8' }
+      });
+      if (wpResp.ok) {
+        weekPageHtml = await wpResp.text();
+      }
+    } catch (_) {}
+  }
+
+  const semesters = parseSemesterOptionsFromHtml(weekPageHtml);
+  if (semesters.length === 0) {
     await bridgePromise.showAlert(
       '请先登录汕大医学院教务',
-      '尚未检测到医学院教务登录凭证（token）。\n请先在当前窗口完成账号登录，进入系统首页后再点击「一键获取课表」。',
+      '尚未检测到汕大医学院教务登录状态。\n请先在当前窗口完成账号登录进入教务首页后，再点击「一键获取课表」。',
       '知道了'
     );
     bridge.notifyTaskCompletion();
     return;
   }
 
-  bridge.showToast('正在读取汕大医学院整学期课表…');
+  // 2. 选择学期（展示最近 10 个学期，默认选中当前学期）
+  const recentSemesters = semesters.slice(0, 10);
+  let defaultIndex = recentSemesters.findIndex(s => s.selected);
+  if (defaultIndex < 0) defaultIndex = 0;
 
-  const resp = await fetch('/dev-api/appapi/Studentkb/index', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json, text/plain, */*',
-      'token': token
-    },
-    credentials: 'include',
-    body: JSON.stringify({ zc: 'all', jc: '', teadm: '' })
-  });
-
-  if (!resp.ok) {
-    throw new Error('医学院课表接口返回 HTTP ' + resp.status);
+  let chosen = recentSemesters[defaultIndex];
+  if (recentSemesters.length > 1) {
+    const pickedIdx = await bridgePromise.showSingleSelection(
+      '选择要导入的学期（汕大医学院）',
+      JSON.stringify(recentSemesters.map(s => s.text)),
+      defaultIndex
+    );
+    if (pickedIdx === null || pickedIdx === undefined || pickedIdx < 0 || pickedIdx >= recentSemesters.length) {
+      bridge.notifyTaskCompletion();
+      return;
+    }
+    chosen = recentSemesters[pickedIdx];
   }
 
-  const payload = await resp.json();
-  if (payload && (payload.code === 401 || payload.code === 501)) {
-    throw new Error('医学院教务登录已过期，请重新登录后再试');
-  }
+  const timeSlots = parseTimeSlotsFromHtml(weekPageHtml);
+  const totalWeeks = parseTotalWeeksFromHtml(weekPageHtml);
 
-  const days = decodeKbList(payload?.kbList ?? payload?.data?.kbList ?? payload?.data);
-  const records = collectRecords(days);
+  bridge.showToast(`正在抓取 ${chosen.text} 整学期课表…`);
 
-  const merged = new Map();
-  const slotTimes = new Map();
+  // 3. 调用乘方新教务整学期课表接口（zc 为空即返回全学期）
+  let courses = [];
+  let apiError = '';
+  try {
+    const form = new URLSearchParams();
+    form.set('xnxqdm', chosen.value);
+    form.set('zc', '');
+    form.set('szxqdm', '');
+    form.set('yxdm', '');
 
-  for (const { hintDay, bucket, row } of records) {
-    const name = String(row.kcmc || '').trim();
-    if (!name) continue;
-    const xqRaw = parseInt(String(row.xq || ''), 10);
-    const day = (xqRaw >= 1 && xqRaw <= 7) ? xqRaw : hintDay;
-    if (day < 1 || day > 7) continue;
+    const kbResp = await fetch('/new/student/xsgrkb/getCalendarWeekDatas', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: form.toString()
+    });
 
-    const periods = parsePeriods(row, bucket);
-    const weeks = parseWeeks(row);
-    if (periods.length === 0 || weeks.length === 0) continue;
-
-    const startSection = periods[0];
-    const endSection = periods[periods.length - 1];
-    const teacher = String(row.teaxms || row.jsxm || '').trim();
-    const position = buildLocation(row);
-    const note = String(row.tkbz || '').trim() === '2' ? '停课' : '';
-
-    // 若为单节且带 qssj/jssj，顺便采集作息时间
-    if (periods.length === 1 && row.qssj && row.jssj) {
-      const st = String(row.qssj).trim().slice(0, 5);
-      const et = String(row.jssj).trim().slice(0, 5);
-      if (/^\d{2}:\d{2}$/.test(st) && /^\d{2}:\d{2}$/.test(et) && !slotTimes.has(startSection)) {
-        slotTimes.set(startSection, { number: startSection, startTime: st, endTime: et });
+    if (!kbResp.ok) {
+      apiError = 'HTTP ' + kbResp.status;
+    } else {
+      const text = await kbResp.text();
+      if (text.trim().startsWith('{')) {
+        const resData = JSON.parse(text);
+        if (typeof resData.code === 'number' && resData.code < 0) {
+          apiError = resData.message || ('接口错误 code=' + resData.code);
+        } else if (Array.isArray(resData.data)) {
+          courses = parseRecordsFromApiData(resData.data, timeSlots);
+        }
+      } else {
+        apiError = '会话可能已过期（返回非 JSON）';
       }
     }
+  } catch (err) {
+    apiError = err && err.message ? err.message : String(err);
+  }
 
-    const key = [name, teacher, position, day, startSection, endSection, note].join('|');
-    if (!merged.has(key)) {
-      merged.set(key, {
-        name,
-        teacher,
-        position,
-        day,
-        startSection,
-        endSection,
-        weeks: new Set(weeks),
-        note
-      });
-    } else {
-      const existing = merged.get(key);
-      for (const w of weeks) existing.weeks.add(w);
+  // 4. 若接口异常且当前页面已打开对应学期的 week.page iframe，自动回退 DOM 解析
+  if (courses.length === 0 && liveWeek && liveWeek.doc) {
+    const domCourses = parseRecordsFromDomFallback(liveWeek.doc);
+    if (domCourses.length > 0) {
+      courses = domCourses;
     }
   }
 
-  const courses = Array.from(merged.values()).map(c => ({
-    name: c.name,
-    teacher: c.teacher,
-    position: c.position,
-    day: c.day,
-    startSection: c.startSection,
-    endSection: c.endSection,
-    weeks: Array.from(c.weeks).sort((a, b) => a - b),
-    note: c.note || undefined
-  }));
-
   if (courses.length === 0) {
-    bridge.showToast('当前学期未查到排课记录，请确认已切换到有课的学期。');
+    const tip = apiError ? `（${apiError}）` : '';
+    bridge.showToast(`未在「${chosen.text}」查询到排课记录${tip}。`);
     bridge.notifyTaskCompletion();
     return;
   }
 
+  // 5. 读取该学期第 1 周周一日期（准确计算开学日期）
+  const cfg = {};
+  if (totalWeeks >= 1 && totalWeeks <= 30) cfg.semesterTotalWeeks = totalWeeks;
+  try {
+    const dateForm = new URLSearchParams();
+    dateForm.set('xnxqdm', chosen.value);
+    dateForm.set('zc', '1');
+    const dateResp = await fetch('/new/xlxx/getDatesOfWeek', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8',
+        'Accept': 'application/json, text/javascript, */*; q=0.01',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: dateForm.toString()
+    });
+    if (dateResp.ok) {
+      const dates = await dateResp.json();
+      if (Array.isArray(dates) && dates.length > 0) {
+        const mon = dates.find(d => String(d?.xqmc ?? '') === '1') || dates[0];
+        const rq = String(mon?.rq ?? '').trim().slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(rq)) {
+          cfg.semesterStartDate = rq;
+        }
+      }
+    }
+  } catch (_) {}
+
   await bridgePromise.saveImportedCourses(JSON.stringify(courses));
 
-  if (slotTimes.size >= 4) {
-    const slots = Array.from(slotTimes.values()).sort((a, b) => a.number - b.number);
-    await bridgePromise.savePresetTimeSlots(JSON.stringify(slots));
+  if (timeSlots.length >= 4) {
+    await bridgePromise.savePresetTimeSlots(JSON.stringify(timeSlots));
   }
 
-  // 反推学期第一周周一与总周数
-  const cfg = {};
-  const maxZc = parseInt(String(payload?.maxzc || ''), 10);
-  if (maxZc >= 1 && maxZc <= 30) cfg.semesterTotalWeeks = maxZc;
-  const curZc = parseInt(String(payload?.zc || ''), 10);
-  const firstDay = String(payload?.firstDayOfWeek || '').trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(firstDay) && curZc >= 1 && curZc <= 30) {
-    const d = new Date(firstDay + 'T00:00:00');
-    if (!Number.isNaN(d.getTime())) {
-      d.setDate(d.getDate() - (curZc - 1) * 7);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const dayNum = String(d.getDate()).padStart(2, '0');
-      cfg.semesterStartDate = `${y}-${m}-${dayNum}`;
-    }
-  }
   if (Object.keys(cfg).length > 0) {
     await bridgePromise.saveCourseConfig(JSON.stringify(cfg));
   }

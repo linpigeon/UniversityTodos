@@ -9,7 +9,7 @@
         x:DataType="vm:MainViewModel"
         Icon="/Assets/app.ico"
         Width="1180" Height="760"
-        MinWidth="960" MinHeight="580"
+        MinWidth="840" MinHeight="520"
         WindowStartupLocation="CenterScreen"
         Title="大学事项综合待办"
         ExtendClientAreaToDecorationsHint="True"
@@ -41,6 +41,25 @@
       <Setter Property="MaxWidth" Value="0" />
       <Setter Property="Opacity" Value="0" />
       <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <!-- 统一三键高度贴合 48px 一体化标题栏并消除关闭键悬停红块浮空/错位问题 -->
+    <Style Selector="WindowDrawnDecorations /template/ Button#PART_MinimizeButton">
+      <Setter Property="Height" Value="48" />
+      <Setter Property="Width" Value="46" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="WindowDrawnDecorations /template/ Button#PART_MaximizeButton">
+      <Setter Property="Height" Value="48" />
+      <Setter Property="Width" Value="46" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="WindowDrawnDecorations /template/ Button#PART_CloseButton">
+      <Setter Property="Height" Value="48" />
+      <Setter Property="Width" Value="46" />
+      <Setter Property="VerticalAlignment" Value="Top" />
+      <Setter Property="CornerRadius" Value="0" />
     </Style>
   </Window.Styles>
 
