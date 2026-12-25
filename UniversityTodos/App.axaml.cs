@@ -3,6 +3,7 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Threading;
 using UniversityTodos.ViewModels;
 using UniversityTodos.Views;
@@ -35,10 +36,16 @@ public partial class App : Application
 
     /// <summary>
     /// 平台主题钩子：Android 头在启动时注入 Material 主题适配器。
-    /// null = 保留 App.axaml 里的 FluentTheme（桌面生产路径默认如此）。
+    /// null = 走桌面端 <see cref="DesktopThemeHook"/>（加载 FluentTheme + WidgetTheme）。
     /// 在 <see cref="Initialize"/> 加载完 App.axaml 之后调用，且只调用一次。
     /// </summary>
     public static Action<Application>? MobileThemeHook { get; set; }
+
+    /// <summary>
+    /// 桌面主题钩子：桌面头在启动时注入 <c>FluentTheme</c>，使共享库不再强依赖
+    /// <c>Avalonia.Themes.Fluent</c>（Android APK 从而彻底剔除 2.5MB 无用 Fluent AOT 库）。
+    /// </summary>
+    public static Action<Application>? DesktopThemeHook { get; set; }
 
     /// <summary>
     /// WebView 链路测试的窗口构建钩子。
@@ -61,8 +68,20 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        // 默认 null：桌面端保持 App.axaml 里的 FluentTheme 不变。
-        MobileThemeHook?.Invoke(this);
+        if (MobileThemeHook is not null)
+        {
+            // Android / 移动端审计：直接注入 MaterialTheme + MobileTheme，彻底跳过 FluentTheme 与桌面 WidgetTheme 解析。
+            MobileThemeHook.Invoke(this);
+        }
+        else
+        {
+            // 桌面端：由桌面头注入 FluentTheme 至首位（供 TodoTheme / WidgetTheme 覆盖）并加载桌面小组件样式。
+            DesktopThemeHook?.Invoke(this);
+            Styles.Add(new StyleInclude(new Uri("avares://UniversityTodos/App.axaml"))
+            {
+                Source = new Uri("avares://UniversityTodos/Styles/WidgetTheme.axaml"),
+            });
+        }
     }
 
     // ---------------- 系统托盘 ----------------

@@ -350,7 +350,7 @@ function validateRegistration(body, webhookOptions = {}) {
   const term = Number(body.term);
   const universityId = Number(body.universityId);
   if (!Number.isInteger(term) || term < 200001 || term > 210003 ||
-    !Number.isInteger(universityId) || universityId < 1) {
+    !Number.isInteger(universityId) || universityId < 0) {
     throw badRequest('学期或学校参数无效');
   }
   const hasV3Payload = channels !== undefined || pushProfile !== undefined || pushCategory !== undefined ||

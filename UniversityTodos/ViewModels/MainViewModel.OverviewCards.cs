@@ -14,6 +14,8 @@ namespace UniversityTodos.ViewModels;
 
 public sealed partial class MainViewModel
 {
+    private bool _overviewCardsDirty;
+
     /// <summary>「我的一天」顶部可自定义 Bento 摘要卡片集合。</summary>
     public ObservableCollection<OverviewCardViewModel> OverviewCards { get; } = [];
 
@@ -40,13 +42,13 @@ public sealed partial class MainViewModel
 
     // ---------------- 内联快捷新建待办 & 来源筛选胶囊 ----------------
 
-    public bool ShowQuickAddBar => !IsSearching && SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
+    public bool ShowQuickAddBar => !IsSearching && SelectedNav?.Key is "myday" or "planned";
 
     public string QuickAddPlaceholder => SelectedNav?.Key == "myday"
         ? "添加待办到「我的一天」…"
         : "快速添加自建待办…";
 
-    public bool ShowQuickFilterChips => IsSearching || SelectedNav?.Key is "myday" or "planned" or "homework" or "all";
+    public bool ShowQuickFilterChips => IsSearching || SelectedNav?.Key is "myday" or "planned";
 
     [ObservableProperty]
     private string _quickSourceFilter = "all";
@@ -232,16 +234,36 @@ public sealed partial class MainViewModel
         return result;
     }
 
-    /// <summary>根据最新待办、课表、水电、考试数据刷新全部顶部卡片数值。</summary>
-    public void RefreshOverviewCards()
+    /// <summary>根据最新待办、课表、水电、考试数据刷新全部顶部卡片数值（非「我的一天」页时记脏标记，切回时按需刷新）。</summary>
+    public void RefreshOverviewCards() => RefreshOverviewCards(force: false);
+
+    internal void RefreshOverviewCards(bool force)
     {
-        foreach (var card in OverviewCards)
-            PopulateOverviewCard(card);
+        var shouldPopulateNow = force
+            || ShowOverviewStrip
+            || Avalonia.Application.Current is null;
+
+        if (shouldPopulateNow)
+        {
+            _overviewCardsDirty = false;
+            foreach (var card in OverviewCards)
+                PopulateOverviewCard(card);
+        }
+        else
+        {
+            _overviewCardsDirty = true;
+        }
 
         OnPropertyChanged(nameof(HasOverviewCards));
         OnPropertyChanged(nameof(ShowOverviewStrip));
         OnPropertyChanged(nameof(ShowEmptyOverviewHint));
         OnPropertyChanged(nameof(ShowMyDayLowElectricityBanner));
+    }
+
+    internal void FlushOverviewCardsIfDirty()
+    {
+        if (_overviewCardsDirty && ShowOverviewStrip)
+            RefreshOverviewCards(force: true);
     }
 
     /// <summary>添加一张内置实时卡片（若已存在相同内置卡片则不重复添加，只提示）。</summary>
@@ -356,7 +378,9 @@ public sealed partial class MainViewModel
                 NavigateToKey("exam-info");
                 break;
             case OverviewCardConfig.KindAnnouncements:
-                NavigateToKey("announcement");
+                var hasYktUnread = _cache.Any(i => i.Model.Source == TodoSource.Ykt && i.Kind == TodoKind.Announcement && !i.IsDone);
+                var hasCxUnread = EnableChaoxing && _cache.Any(i => i.Model.Source == TodoSource.Chaoxing && i.Kind == TodoKind.Announcement && !i.IsDone);
+                NavigateToPlatform(!hasYktUnread && hasCxUnread ? NavKeyChaoxing : NavKeyYkt, SubTabAnnouncement);
                 break;
             case OverviewCardConfig.KindCustom:
                 if (PlatformUrlValidator.TryGetSafeWebUri(card.Config.TargetUrl, out var uri))

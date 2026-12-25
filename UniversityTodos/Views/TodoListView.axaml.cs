@@ -18,21 +18,18 @@ namespace UniversityTodos.Views;
 /// <summary>待办列表（桌面主工作区与移动端全屏列表共用）的交互。</summary>
 public partial class TodoListView : UserControl
 {
-    private readonly StackPanel? _overviewDesktopParent;
-    private readonly int _overviewDesktopIndex;
     private readonly ITemplate<Panel?> _overviewDesktopPanelTemplate;
     private static readonly ITemplate<Panel?> OverviewMobilePanelTemplate =
         new FuncTemplate<Panel?>(() => new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 });
 
     private bool _mobileSearchExpanded;
+    private YktPptView? _embeddedYktPptView;
     private MainViewModel? _hookedVm;
     private PropertyChangedEventHandler? _vmHandler;
 
     public TodoListView()
     {
         InitializeComponent();
-        _overviewDesktopParent = TodayOverviewPanel.Parent as StackPanel;
-        _overviewDesktopIndex = _overviewDesktopParent?.Children.IndexOf(TodayOverviewPanel) ?? -1;
         _overviewDesktopPanelTemplate = OverviewCardsItems.ItemsPanel;
         DataContextChanged += (_, _) => HookVm(DataContext as MainViewModel);
         UpdateScrollLayout();
@@ -51,44 +48,43 @@ public partial class TodoListView : UserControl
 
     private void UpdateScrollLayout()
     {
-        if (_overviewDesktopParent is null || _overviewDesktopIndex < 0) return;
-
-        if (DrawerMode)
-        {
-            _overviewDesktopParent.Children.Remove(TodayOverviewPanel);
-            TodoListHost.Children.Remove(TodoItemsControl);
-            ScrollViewer.SetVerticalScrollBarVisibility(TodoItemsControl, ScrollBarVisibility.Disabled);
-            if (!MobileMergedContent.Children.Contains(TodayOverviewPanel))
-                MobileMergedContent.Children.Add(TodayOverviewPanel);
-            if (!MobileMergedContent.Children.Contains(TodoItemsControl))
-                MobileMergedContent.Children.Add(TodoItemsControl);
-        }
-        else
-        {
-            MobileMergedContent.Children.Remove(TodayOverviewPanel);
-            MobileMergedContent.Children.Remove(TodoItemsControl);
-            ScrollViewer.SetVerticalScrollBarVisibility(TodoItemsControl, ScrollBarVisibility.Auto);
-            if (!ReferenceEquals(TodayOverviewPanel.Parent, _overviewDesktopParent))
-            {
-                _overviewDesktopParent.Children.Insert(
-                    Math.Min(_overviewDesktopIndex, _overviewDesktopParent.Children.Count), TodayOverviewPanel);
-            }
-            if (!TodoListHost.Children.Contains(TodoItemsControl))
-                TodoListHost.Children.Add(TodoItemsControl);
-        }
-
-        MobileMergedScrollViewer.IsVisible = DrawerMode;
-        TodoListHost.IsVisible = !DrawerMode;
+        // 桌面端与移动端统一让 TodoItemsControl 留在有限高度的 TodoListHost 中，
+        // 保证 VirtualizingStackPanel 在 Android 上也真正按视口虚拟化（仅实例化当前可见的 ~8-12 行）。
+        ScrollViewer.SetVerticalScrollBarVisibility(TodoItemsControl, ScrollBarVisibility.Auto);
+        UpdateScrollHostVisibility();
         OverviewCardsItems.ItemsPanel = DrawerMode
             ? OverviewMobilePanelTemplate
             : _overviewDesktopPanelTemplate;
+        if (_embeddedYktPptView is not null)
+            _embeddedYktPptView.CompactMode = DrawerMode;
         UpdateMobileSearchVisibility();
         UpdateResponsiveOverviewLayout();
     }
 
+    private void UpdateScrollHostVisibility()
+    {
+        var showPpt = Vm?.ShowEmbeddedYktPpt == true;
+        TodoListHost.IsVisible = !showPpt;
+        if (showPpt)
+            EnsureEmbeddedYktPptView();
+    }
+
+    private void EnsureEmbeddedYktPptView()
+    {
+        if (Vm?.ShowEmbeddedYktPpt != true) return;
+        _embeddedYktPptView ??= new YktPptView
+        {
+            EmbeddedMode = true,
+            CompactMode = DrawerMode,
+        };
+        _embeddedYktPptView.CompactMode = DrawerMode;
+        if (!ReferenceEquals(EmbeddedYktPptHost.Content, _embeddedYktPptView))
+            EmbeddedYktPptHost.Content = _embeddedYktPptView;
+    }
+
     private void UpdateResponsiveOverviewLayout()
     {
-        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(16, 2, 16, 6) : new Thickness(0, 2, 0, 2);
+        TodayOverviewPanel.Margin = DrawerMode ? new Thickness(0, 0, 0, 2) : new Thickness(0, 0, 0, 0);
 
         foreach (var scroller in TodayOverviewPanel.GetLogicalDescendants().OfType<ScrollViewer>())
         {
@@ -133,9 +129,12 @@ public partial class TodoListView : UserControl
         {
             if (e.PropertyName is nameof(MainViewModel.IsSearching) or nameof(MainViewModel.SearchText))
                 UpdateMobileSearchVisibility();
+            if (e.PropertyName is nameof(MainViewModel.ShowEmbeddedYktPpt) or nameof(MainViewModel.IsSearching))
+                UpdateScrollHostVisibility();
         };
         vm.PropertyChanged += _vmHandler;
         UpdateMobileSearchVisibility();
+        UpdateScrollHostVisibility();
     }
 
     private void UnhookVm()
@@ -469,4 +468,47 @@ public partial class TodoListView : UserControl
     {
         if (Vm is { } vm) vm.ListSortModeIndex = 1;
     }
+
+    private void OnPlatformSubTabClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { DataContext: PlatformSubTab tab })
+            vm.SelectPlatformSubTab(tab.Key);
+    }
+
+    private void OnAnnCatAllClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeyAll);
+
+    private void OnAnnCatScheduleClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeySchedule);
+
+    private void OnAnnCatExamClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeyExam);
+
+    private void OnAnnCatMaterialClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeyMaterial);
+
+    private void OnAnnCatCourseClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeyCourse);
+
+    private void OnAnnCatSystemClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeySystem);
+
+    private void OnAnnGroupNoneClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.AnnouncementGroupModeIndex = 0;
+    }
+
+    private void OnAnnGroupCourseClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.AnnouncementGroupModeIndex = 1;
+    }
+
+    private void OnAnnGroupCategoryClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is { } vm) vm.AnnouncementGroupModeIndex = 2;
+    }
+
+    private void OnToggleAnnUnreadOnlyClick(object? sender, RoutedEventArgs e) =>
+        Vm?.ToggleAnnouncementUnreadOnly();
 }

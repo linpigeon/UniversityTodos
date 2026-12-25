@@ -25,6 +25,15 @@ public interface IPlatformServices
     /// </summary>
     bool OpenInYktApp(string url) => false;
 
+    /// <summary>当前平台是否支持直接拉起雨课堂 / 学习通 / 批改网原生客户端 App（仅 Android 为 true）。</summary>
+    bool SupportsNativePlatformApps => false;
+
+    /// <summary>
+    /// 尝试直接跳转到对应来源的手机 App（雨课堂 / 学习通 / 批改网）。
+    /// 返回 true 表示已成功拉起对应 App；返回 false 表示未安装或无法拉起，调用方可回落到网页。
+    /// </summary>
+    bool OpenInPlatformApp(Models.TodoSource source, string? url = null) => false;
+
     /// <summary>
     /// 打开应用内答题页**之前**的会话铺开（把雨课堂主域的 cookie 复制到答题子域）。
     /// <para>
@@ -110,4 +119,31 @@ public interface IPlatformServices
         System.Collections.Generic.IReadOnlyList<LocalAlarmSpec> alarms,
         bool cloudPullEnabled,
         int pullIntervalMinutes) { }
+
+    /// <summary>当前平台是否支持原生系统桌面小组件（如 Android AppWidget）。</summary>
+    bool SupportsHomeScreenWidgets => false;
+
+    /// <summary>触发刷新所有已添加到系统桌面的原生小组件。</summary>
+    void RefreshHomeWidgets() { }
+
+    /// <summary>
+    /// 请求系统桌面将指定类型的原生小组件固定到主屏幕（<c>"schedule"</c> 或 <c>"todo"</c>）。
+    /// 返回 null 表示系统已受理弹窗请求，否则返回给用户看的原因或手工添加指引。
+    /// </summary>
+    string? RequestPinHomeWidget(string widgetKind) => "当前平台不支持系统桌面小组件";
+
+    /// <summary>当前平台是否支持「通用课程实况通知」（含 Android 16 Live Updates 自动升级胶囊，仅 Android 为 true）。</summary>
+    bool SupportsLiveClassNotification => false;
+
+    /// <summary>当前系统是否已授权 Android 16+ 原生实况胶囊（API 36 以下恒返回 true，按通用常驻进度实况展示）。</summary>
+    bool CanPostPromotedLiveUpdates => true;
+
+    /// <summary>是否运行在支持原生 Live Updates 胶囊升级的 Android 16（API 36）及以上系统。</summary>
+    bool IsAndroid16LiveUpdatesSupported => false;
+
+    /// <summary>跳转到 Android 16+ 实况通知权限页（或通用应用通知设置页）。</summary>
+    string? OpenLiveUpdatesPermissionSettings() => null;
+
+    /// <summary>同步启动、更新或停止安卓课程实况通知（及可选云推送保活前台服务）。</summary>
+    void SyncLiveClassNotification() { }
 }

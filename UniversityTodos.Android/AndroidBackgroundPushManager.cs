@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Android.App;
 using Android.App.Job;
 using Android.Content;
@@ -21,6 +23,7 @@ internal static class AndroidBackgroundPushManager
     private const int MaxAlarmSlots = LocalAlarmPlanner.MaxPlannedAlarms;
     private static readonly object SyncLock = new();
     private static int _scheduledPullMinutes = -1;
+    private static CancellationTokenSource? _syncDebounceCts;
 
     public static bool IsBatteryOptimizationIgnored(Context ctx)
     {
@@ -76,17 +79,36 @@ internal static class AndroidBackgroundPushManager
         bool cloudPullEnabled,
         int pullIntervalMinutes)
     {
-        lock (SyncLock)
+        var appCtx = ctx.ApplicationContext ?? ctx;
+        var snapshot = alarms is LocalAlarmSpec[] arr ? arr : [.. alarms];
+        var cts = new CancellationTokenSource();
+        var prev = Interlocked.Exchange(ref _syncDebounceCts, cts);
+        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+
+        // 切至后台防抖串行写入并调度系统闹钟，避免在 UI 线程同步写盘与循环跨 JNI 调用 AlarmManager。
+        _ = Task.Run(async () =>
         {
             try
             {
-                new LocalAlarmStore().Save(alarms);
-            }
-            catch (Exception) { }
+                await Task.Delay(250, cts.Token).ConfigureAwait(false);
+                if (cts.IsCancellationRequested) return;
 
-            ScheduleAlarms(ctx, alarms);
-            SyncPullJob(ctx, cloudPullEnabled, pullIntervalMinutes);
-        }
+                lock (SyncLock)
+                {
+                    if (cts.IsCancellationRequested) return;
+                    try
+                    {
+                        new LocalAlarmStore().Save(snapshot);
+                    }
+                    catch (Exception) { }
+
+                    ScheduleAlarms(appCtx, snapshot);
+                    SyncPullJob(appCtx, cloudPullEnabled, pullIntervalMinutes);
+                }
+            }
+            catch (System.OperationCanceledException) { }
+            catch (Exception) { }
+        });
     }
 
     public static void RestoreAfterBoot(Context ctx)

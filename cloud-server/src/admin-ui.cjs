@@ -1821,8 +1821,20 @@ function renderAdminHtml() {
       const cardCls = 'device-card' + (!isEnabled ? ' disabled-card' : (dev.isStale ? ' stale-card' : ''));
       const card = el('div', { className: cardCls });
       const top = el('div', { className: 'row between' });
-      const titleBox = el('div', { className: 'row', style: 'gap: 8px;' });
-      titleBox.appendChild(el('span', { className: 'mono', style: 'font-weight: 700;' }, dev.deviceId));
+      const titleBox = el('div', { className: 'row', style: 'gap: 8px; flex-wrap: wrap;' });
+      const platLabel = PLATFORM_NAMES[dev.platform] || '';
+      if (platLabel && dev.platform && dev.platform !== 'unknown') {
+        titleBox.appendChild(el('span', { className: 'badge b-muted' }, platLabel));
+      }
+      if (dev.deviceName) {
+        titleBox.appendChild(el('span', { style: 'font-weight: 700;' }, dev.deviceName));
+        titleBox.appendChild(el('span', { className: 'mono muted', style: 'font-size: 12px;' }, dev.deviceId));
+      } else {
+        titleBox.appendChild(el('span', { className: 'mono', style: 'font-weight: 700;' }, dev.deviceId));
+      }
+      if (dev.sseOnline) {
+        titleBox.appendChild(el('span', { className: 'badge b-ok' }, 'SSE 在线'));
+      }
 
       titleBox.appendChild(el('span', { className: 'badge ' + (isEnabled ? 'b-ok' : 'b-muted') },
         isEnabled ? '云推送已启用' : '已停用云推送'));

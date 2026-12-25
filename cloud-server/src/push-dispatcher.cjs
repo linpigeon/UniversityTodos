@@ -2,6 +2,7 @@
 
 const net = require('node:net');
 const { HuaweiPushClient, notificationContent } = require('./huawei-push.cjs');
+const { isDeviceScopedNotification } = require('./notification-store.cjs');
 
 const VALID_CHANNEL_TYPES = new Set(['webhook', 'bark', 'ntfy', 'gotify', 'dengdeng', 'wecom', 'feishu', 'dingtalk']);
 const VALID_PUSH_CATEGORIES = new Set(['auto', 'huawei_direct', 'huawei_relay', 'android_pull', 'webhook', 'sse_only']);
@@ -597,9 +598,18 @@ class PushDispatcher {
 
     let sseDelivered = 0;
     if ((androidPullPrimary || device.enableSseNotifications !== false) && this.onSseNotify) {
-      try {
-        sseDelivered = Number(this.onSseNotify(device.userId, device.id, ssePayloadItems)) || 0;
-      } catch (_) {}
+      const scopedItems = ssePayloadItems.filter((it) => isDeviceScopedNotification(it));
+      const sharedItems = ssePayloadItems.filter((it) => !isDeviceScopedNotification(it));
+      if (scopedItems.length > 0) {
+        try {
+          sseDelivered += Number(this.onSseNotify(device.userId, device.id, scopedItems, { targetDeviceId: device.id })) || 0;
+        } catch (_) {}
+      }
+      if (sharedItems.length > 0) {
+        try {
+          sseDelivered += Number(this.onSseNotify(device.userId, device.id, sharedItems)) || 0;
+        } catch (_) {}
+      }
     }
 
     // 安卓自适应模式：写入离线收件箱或在线 SSE 送达即视为投递成功（退后台由 JobScheduler 补拉）

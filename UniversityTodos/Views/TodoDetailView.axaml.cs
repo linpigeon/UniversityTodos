@@ -33,12 +33,18 @@ public partial class TodoDetailView : UserControl
     private void ApplyCompactMode()
     {
         var showDesktopChrome = !OperatingSystem.IsAndroid() && !CompactMode;
+        var showNativeAppBtn = MainViewModel.PlatformServices?.SupportsNativePlatformApps == true;
         CourseDetailDesktopHeader.IsVisible = showDesktopChrome;
         TodoDetailDesktopHeader.IsVisible = showDesktopChrome;
         ExternalOpenButton.IsVisible = showDesktopChrome;
         ExternalCourseOpenButton.IsVisible = showDesktopChrome;
         CloseTodoDetailButton.IsVisible = showDesktopChrome;
         CloseCourseDetailButton.IsVisible = showDesktopChrome;
+        OpenNativeAppButton.IsVisible = showNativeAppBtn;
+        OpenChaoxingAppButton.IsVisible = showNativeAppBtn;
+        // 移动端同时出现「直跳 App」和「网页查看」时，把网页按钮降为次级 M3 Tonal 胶囊，主次分明。
+        OpenSourceWebButton.Classes.Set("primary", !showNativeAppBtn);
+        OpenSourceWebButton.Classes.Set("m3-tonal-btn", showNativeAppBtn);
     }
 
     private void OnCloseDetailClick(object? sender, RoutedEventArgs e) => Vm?.CloseDetail();
@@ -125,6 +131,14 @@ public partial class TodoDetailView : UserControl
         }
     }
 
+    private void OnOpenInNativeAppClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+
+        var item = (sender as Control)?.DataContext as TodoItemViewModel ?? vm.SelectedItem;
+        if (item is not null) vm.OpenInNativePlatformApp(item);
+    }
+
     private void OnOpenSourceClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
@@ -139,6 +153,15 @@ public partial class TodoDetailView : UserControl
 
         var item = (sender as Control)?.DataContext as TodoItemViewModel ?? vm.SelectedItem;
         if (item is not null) vm.OpenSourceExternal(item);
+    }
+
+    private void OnOpenChaoxingAppClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+
+        var course = (sender as Control)?.DataContext as ChaoxingCourseViewModel
+                     ?? vm.List.SelectedCourse;
+        if (course is not null) vm.OpenChaoxingCourseInApp(course);
     }
 
     private void OnOpenChaoxingCourseClick(object? sender, RoutedEventArgs e)

@@ -683,3 +683,152 @@ test('android_pull allocates offline notification inbox + SSE and supports incre
     await instance.close();
   }
 });
+
+test('Multi-device push isolation: Android test-push and sessionExpired never bleed to Windows SSE or inbox, and /v1/status attaches platform metadata', async () => {
+  const config = loadConfig({
+    DB_PATH: ':memory:',
+    ENABLE_PUSH: 'true',
+    DATA_ENCRYPTION_KEY: crypto.randomBytes(32).toString('base64'),
+  });
+  const instance = bootstrapServer(config, {
+    platforms: {
+      fetch: async (source) => {
+        if (source === 'ykt') {
+          const err = new Error('平台登录态已失效，请在客户端重新登录');
+          err.code = 'SESSION_EXPIRED';
+          throw err;
+        }
+        return [];
+      },
+      fetchElectricity: async () => [],
+      fetchWaterBills: async () => [],
+    },
+  });
+  await new Promise((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${instance.server.address().port}`;
+  const ac = new AbortController();
+
+  try {
+    // 1. 同一账号分别在 Windows 与 Android 登录
+    const winLogin = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'multiuser',
+        password: 'MultiPassword!123',
+        deviceId: 'win-pc-01',
+        deviceName: 'LIN-PC',
+        platform: 'windows',
+      }),
+    }).then((r) => r.json());
+    const androidLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'multiuser',
+        password: 'MultiPassword!123',
+        deviceId: 'android-mate40',
+        deviceName: 'Mate 40 Pro',
+        platform: 'android',
+      }),
+    }).then((r) => r.json());
+
+    // 2. 两端各自按正确平台类别注册推送设备
+    const putWin = await fetch(`${baseUrl}/v1/devices/win-pc-01`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${winLogin.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contractVersion: 3,
+        pushCategory: 'sse_only',
+        pushEnabled: true,
+        pushToken: '',
+        sessions: {},
+        term: 202601,
+        universityId: 0,
+      }),
+    }).then((r) => r.json());
+    assert.equal(putWin.ok, true);
+    assert.equal(putWin.allocatedService, 'sse_only');
+
+    const putAndroid = await fetch(`${baseUrl}/v1/devices/android-mate40`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${androidLogin.token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contractVersion: 3,
+        pushCategory: 'android_pull',
+        pushEnabled: true,
+        pushToken: '',
+        sessions: { ykt: 'sessionid=EXPIRED_ANDROID' },
+        term: 202601,
+        universityId: 3214,
+      }),
+    }).then((r) => r.json());
+    assert.equal(putAndroid.ok, true);
+    assert.equal(putAndroid.allocatedService, 'android_pull');
+
+    // 3. Windows 建立 SSE 连接；Android 处于离线状态
+    const winSse = await fetch(`${baseUrl}/v1/events`, {
+      headers: { Authorization: `Bearer ${winLogin.token}`, Accept: 'text/event-stream' },
+      signal: ac.signal,
+    });
+    const winReader = winSse.body.getReader();
+    const decoder = new TextDecoder();
+    assert.match(decoder.decode((await winReader.read()).value), /event: connected/);
+
+    // 4. Android 触发测试推送与会话过期轮询
+    const androidTest = await fetch(`${baseUrl}/v1/devices/android-mate40/test-push`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${androidLogin.token}` },
+      body: '{}',
+    }).then((r) => r.json());
+    assert.equal(androidTest.ok, true);
+
+    await fetch(`${baseUrl}/v1/devices/android-mate40/poll`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${androidLogin.token}` },
+      body: '{}',
+    });
+
+    // 5. Android 拉取收件箱可以看到自己的测试推送和会话过期提醒
+    const androidInbox = await fetch(`${baseUrl}/v1/notifications?since=0`, {
+      headers: { Authorization: `Bearer ${androidLogin.token}` },
+    }).then((r) => r.json());
+    assert.equal(androidInbox.items.length, 2);
+    assert.ok(androidInbox.items.some((i) => i.id.startsWith('test-push:android-mate40:')));
+    assert.ok(androidInbox.items.some((i) => i.kind === 'sessionExpired'));
+
+    // 6. Windows 拉取收件箱绝不应收到 Android 的测试推送与会话过期提醒
+    const winInbox = await fetch(`${baseUrl}/v1/notifications?since=0`, {
+      headers: { Authorization: `Bearer ${winLogin.token}` },
+    }).then((r) => r.json());
+    assert.equal(winInbox.items.length, 0);
+
+    // 7. 给 Windows 发测试推送，Windows SSE 应立即收到且第一条就是自己的测试推送（前面没有收到 Android 的）
+    const winTest = await fetch(`${baseUrl}/v1/devices/win-pc-01/test-push`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${winLogin.token}` },
+      body: '{}',
+    }).then((r) => r.json());
+    assert.equal(winTest.ok, true);
+    const winChunk = decoder.decode((await winReader.read()).value);
+    assert.match(winChunk, /event: notification/);
+    assert.match(winChunk, /test-push:win-pc-01:/);
+    assert.equal(winChunk.includes('android-mate40'), false);
+
+    // 8. /v1/status 应正确为每台推送设备附带 platform、deviceName 和 sseOnline
+    const status = await fetch(`${baseUrl}/v1/status`, {
+      headers: { Authorization: `Bearer ${winLogin.token}` },
+    }).then((r) => r.json());
+    const winCard = status.push.devices.find((d) => d.deviceId === 'win-pc-01');
+    const androidCard = status.push.devices.find((d) => d.deviceId === 'android-mate40');
+    assert.equal(winCard.platform, 'windows');
+    assert.equal(winCard.deviceName, 'LIN-PC');
+    assert.equal(winCard.sseOnline, true);
+    assert.equal(androidCard.platform, 'android');
+    assert.equal(androidCard.deviceName, 'Mate 40 Pro');
+    assert.equal(androidCard.sseOnline, false);
+  } finally {
+    ac.abort();
+    await instance.close();
+  }
+});

@@ -1,4 +1,5 @@
 using System;
+using System.ComponentModel;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -11,6 +12,8 @@ public partial class ExamInfoView : UserControl
 {
     private readonly PageReadyGate _backgroundGate = new();
     private NativeWebDialog? _backgroundDialog;
+    private GradeInfoView? _gradeInfoView;
+    private MainViewModel? _attachedVm;
     private bool _adapterCreated;
     private bool _dialogShown;
     private bool _navigationStarted;
@@ -19,9 +22,41 @@ public partial class ExamInfoView : UserControl
     public ExamInfoView()
     {
         InitializeComponent();
+        DataContextChanged += (_, _) => AttachVm();
+        AttachVm();
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;
+
+    private void AttachVm()
+    {
+        DetachVm();
+        if (Vm is not { } vm) return;
+        _attachedVm = vm;
+        vm.PropertyChanged += OnVmPropertyChanged;
+        EnsureGradeViewIfActive();
+    }
+
+    private void DetachVm()
+    {
+        if (_attachedVm is null) return;
+        _attachedVm.PropertyChanged -= OnVmPropertyChanged;
+        _attachedVm = null;
+    }
+
+    private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(MainViewModel.ExamSectionIndex) or nameof(MainViewModel.GradeActive))
+            EnsureGradeViewIfActive();
+    }
+
+    private void EnsureGradeViewIfActive()
+    {
+        if (Vm?.GradeActive != true) return;
+        _gradeInfoView ??= new GradeInfoView();
+        if (!ReferenceEquals(GradeInfoContentHost.Content, _gradeInfoView))
+            GradeInfoContentHost.Content = _gradeInfoView;
+    }
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseExamInfo();
 
@@ -270,9 +305,16 @@ public partial class ExamInfoView : UserControl
         }
     }
 
+    protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        AttachVm();
+    }
+
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        DetachVm();
         if (_backgroundDialog is not null) Vm?.CloseJwImport();
         CloseBackgroundDialog();
     }

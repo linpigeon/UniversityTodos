@@ -262,6 +262,9 @@ public sealed class AppSettings
     /// </summary>
     public bool IncludePrereleaseUpdates { get; set; }
 
+    /// <summary>手动选择的程序更新源偏好：auto（双源自动切换）/ gitea（仅 Gitea 镜像）/ github（仅 GitHub 官方）。</summary>
+    public string UpdateSource { get; set; } = UpdateService.SourceAuto;
+
     // ---------------- 个人信息（设置页手动填写，不再从雨课堂拉取） ----------------
 
     /// <summary>用户自定义姓名。null/空 = 显示「未登录」占位。</summary>
@@ -346,8 +349,38 @@ public sealed class AppSettings
     /// <summary>安卓后台离线收件箱拉取间隔（分钟，默认 15，受系统 JobScheduler 最小 15 分钟限制）。</summary>
     public int CloudPushBackgroundIntervalMinutes { get; set; } = 15;
 
+    /// <summary>
+    /// 可选外部高可靠推送通道类型（留空表示不启用外部通道，仅用内建 SSE + 离线收件箱）：
+    /// 支持 ntfy / bark / gotify / dengdeng / wecom / feishu / dingtalk / webhook。
+    /// </summary>
+    public string CloudPushExternalChannelType { get; set; } = string.Empty;
+
+    /// <summary>外部推送通道完整 https:// 地址（如 https://ntfy.sh/my-topic 或飞书/企微/钉钉机器人 Webhook）。</summary>
+    public string CloudPushExternalChannelUrl { get; set; } = string.Empty;
+
+    /// <summary>外部推送通道可选令牌 / DeviceKey（部分通道不需要可留空）。</summary>
+    public string CloudPushExternalChannelToken { get; set; } = string.Empty;
+
+    /// <summary>安卓通用课程实况通知总开关（默认关闭，用户开启后在锁屏与通知栏顶置实时课程进度/倒计时）。</summary>
+    public bool AndroidLiveClassNotificationEnabled { get; set; }
+
+    /// <summary>课程实况通知课前提前展示分钟数（默认 45 分钟，范围 10..180）。</summary>
+    public int AndroidLiveClassLeadMinutes { get; set; } = LiveClassNotificationPlanner.DefaultLeadMinutes;
+
+    /// <summary>开启课程实况通知时，是否同时作为轻量前台服务维持云推送 SSE 长连接保活（默认开启）。</summary>
+    public bool AndroidLiveClassKeepAliveSse { get; set; } = true;
+
     /// <summary>是否已完成（或跳过）首次启动的新手向导；随时可在设置 → 关于或顶栏帮助按钮重看。</summary>
     public bool OnboardingCompleted { get; set; }
+
+    /// <summary>归一化外部推送通道类型（空串或合法通道类型之一）。</summary>
+    public static string NormalizeExternalPushChannelType(string? raw) =>
+        (raw ?? string.Empty).Trim().ToLowerInvariant() switch
+        {
+            "ntfy" or "bark" or "gotify" or "dengdeng" or "wecom" or "feishu" or "dingtalk" or "webhook" =>
+                raw!.Trim().ToLowerInvariant(),
+            _ => string.Empty,
+        };
 
     /// <summary>归一化安卓后台拉取间隔：夹在 15..120 分钟。</summary>
     public static int NormalizeCloudPushBackgroundIntervalMinutes(int minutes) =>
@@ -430,6 +463,9 @@ public sealed class AppSettings
     // UI 线程的直接保存与线程池的防抖保存会并发写同一文件，串行化写盘。
     private static readonly object SaveLock = new();
 
+    /// <summary>设置写盘完成后触发（供配置云同步精准 diff 并自动防抖推送）。</summary>
+    public static event Action? Saved;
+
     /// <summary>写回磁盘。主题/透明度由界面防抖后调用，壁纸与小组件开关直接调用。</summary>
     public void Save()
     {
@@ -445,5 +481,6 @@ public sealed class AppSettings
             File.WriteAllText(temp, json);
             File.Move(temp, Location, overwrite: true);
         }
+        Saved?.Invoke();
     }
 }

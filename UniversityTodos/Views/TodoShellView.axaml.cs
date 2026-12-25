@@ -280,19 +280,6 @@ public partial class TodoShellView : UserControl
         }
     }
 
-    private async void OnRefreshClick(object? sender, RoutedEventArgs e)
-    {
-        if (_vm is not { } vm) return;
-        try
-        {
-            await vm.RefreshCommand.ExecuteAsync(null);
-        }
-        catch (Exception ex)
-        {
-            SidebarView.ReportHandlerFailure(vm, "同步", ex);
-        }
-    }
-
     private void OnCloseDetailClick(object? sender, RoutedEventArgs e) => _vm?.CloseDetail();
 
     private void OnLoginBackClick(object? sender, RoutedEventArgs e) => _vm?.CloseLoginPage();

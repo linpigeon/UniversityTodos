@@ -9,18 +9,33 @@ using UniversityTodos.Models;
 
 namespace UniversityTodos.Services;
 
+/// <summary>学习通课程筛选与并发控制选项。</summary>
+public sealed record ChaoxingSyncOptions(
+    IReadOnlyCollection<string>? TimetableCourseNames = null,
+    IReadOnlySet<string>? TrackedCourseIds = null,
+    IReadOnlySet<string>? ExcludedCourseIds = null,
+    bool IncludeAllActive = false,
+    int MaxConcurrency = ChaoxingSyncService.MaxConcurrentCourseFetches);
+
 /// <summary>
 /// 学习通统一同步：
 /// <list type="bullet">
-///   <item>并发拉取全局作业（<c>stu-work</c>）、考试（<c>examcode</c>）、通知中心（<c>getNoticeList</c>）与课程列表（<c>backclazzdata</c>）；</item>
-///   <item>以 4 路受控并发拉取课程页 <c>stucoursemiddle</c> 统计未完成任务点，并顺手提取带签名的 <c>work/getAllWork</c> 链接；</item>
-///   <item>对活跃课程及近期有作业的课程拉取 <c>work/getAllWork</c>，结合通知中心数据反哺精确开始/截止时间、分数、真实考试课程名，并补齐 <c>stu-work</c> 遗漏的作业；</item>
+///   <item>拉取全局作业（<c>stu-work</c>）、考试（<c>examcode</c>）、通知中心（<c>getNoticeList</c>）与课程列表（<c>backclazzdata</c>）；</item>
+///   <item>按 7 级智能优先级筛选活跃课程（跳过 <c>state == 1</c> 已结课及历史无关课，无显式锚点时 15 门兜底），
+///   以 3 路受控并发 + 认证失效熔断拉取课程页 <c>stucoursemiddle</c>（任务点 + <c>work/getAllWork</c> 链接）
+///   以及课程「任务」页互动待办（分组任务 <c>activeType=35</c> 与主题讨论 <c>activeType=5</c>）；</item>
+///   <item>对活跃课程补拉 <c>work/getAllWork</c>，结合通知中心与课程列表反哺精确开始/截止时间、分数、真实考试课程名，并补齐 <c>stu-work</c> 遗漏的作业；</item>
 ///   <item>将非作业/考试类的老师与课程公告收入「公告」视图。</item>
 /// </list>
 /// </summary>
-public static class ChaoxingSyncService
+public static partial class ChaoxingSyncService
 {
-    private const int CourseConcurrency = 4;
+    /// <summary>课程任务点、单课作业与互动活动并发抓取上限。</summary>
+    public const int MaxConcurrentCourseFetches = 3;
+
+    /// <summary>找不到任何课表/任务/钉选锚点时的安全兜底上限，避免 70+ 门历史课程全量轮询。</summary>
+    public const int FallbackCourseLimit = 15;
+
     private const int MaxCourseWorkFetches = 10;
 
     /// <summary>单次全量学习通同步结果。</summary>
@@ -31,17 +46,161 @@ public static class ChaoxingSyncService
         IReadOnlyList<ChaoxingCourse> Courses,
         IReadOnlyList<string> Warnings);
 
+    // ---------------- 活跃课程智能筛选 ----------------
+
     /// <summary>
-    /// 统一入口：复用同一个 <see cref="ChaoxingApiClient"/> 连接池，一次完成作业、考试、公告与课程任务点同步。
+    /// 归一化课程名：去学年学期前缀、去中英文括号标注、去标点空白，以及尾部（保留 ≥2 字符前缀）的分级后缀。
     /// </summary>
-    public static async Task<FullSyncResult> SyncAllAsync(
+    public static string NormalizeCourseName(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var text = raw.Trim().ToLowerInvariant();
+        text = SemesterPrefixRegex().Replace(text, string.Empty);
+        text = BracketAnnotationRegex().Replace(text, string.Empty);
+        text = PunctuationAndSpaceRegex().Replace(text, string.Empty);
+
+        var match = TrailingLevelRegex().Match(text);
+        if (match.Success && match.Index >= 2)
+            text = text[..match.Index];
+
+        return text;
+    }
+
+    /// <summary>判断学习通课程名是否与当前学期课表课程名集合匹配。</summary>
+    public static bool MatchesTimetable(string courseName, IReadOnlySet<string> normalizedTimetableNames)
+    {
+        var norm = NormalizeCourseName(courseName);
+        if (string.IsNullOrEmpty(norm)) return false;
+        if (normalizedTimetableNames.Contains(norm)) return true;
+        if (norm.Length < 3) return false;
+
+        return normalizedTimetableNames.Any(candidate =>
+            candidate.Length >= 3
+            && (norm.Contains(candidate, StringComparison.Ordinal) || candidate.Contains(norm, StringComparison.Ordinal)));
+    }
+
+    /// <summary>提取本次作业/考试中未完成或带剩余时间的课程 id。</summary>
+    public static IReadOnlySet<long> GetActiveTaskCourseIds(IEnumerable<ChaoxingApiClient.ChaoxingTask> tasks)
+    {
+        var result = new HashSet<long>();
+        foreach (var task in tasks)
+        {
+            if (task.CourseId <= 0) continue;
+            var status = MapStatus(task.Status);
+            if (status != TodoStatus.Completed || task.Remaining is not null)
+                result.Add(task.CourseId);
+        }
+        return result;
+    }
+
+    /// <summary>生成课程稳定键（<c>{courseId}-{clazzId}</c>）。</summary>
+    public static string CourseKey(long courseId, long clazzId) => $"{courseId}-{clazzId}";
+
+    /// <summary>
+    /// 按 7 级优先级对全部课程分类，决定哪些课程需要请求任务点与课程互动活动：
+    /// Excluded → Pinned → ActiveTask → Retired(<c>content.state == 1</c>) → IncludeAllActive → CurrentTimetable → InactiveHistory。
+    /// 若非全量扫描且不存在任何显式锚点，则将前 <see cref="FallbackCourseLimit"/> 门未结课课程提升为 <see cref="ChaoxingCourseSyncReason.FallbackRecent"/>。
+    /// </summary>
+    public static IReadOnlyDictionary<string, ChaoxingCourseSyncReason> ClassifyCourses(
+        IReadOnlyList<ChaoxingApiClient.ChaoxingCourse> courses,
+        IReadOnlySet<long> activeTaskCourseIds,
+        IReadOnlyCollection<string>? timetableCourseNames = null,
+        IReadOnlySet<string>? trackedCourseIds = null,
+        IReadOnlySet<string>? excludedCourseIds = null,
+        bool includeAllActive = false)
+    {
+        var normalizedTimetable = (timetableCourseNames ?? [])
+            .Select(NormalizeCourseName)
+            .Where(s => !string.IsNullOrEmpty(s))
+            .ToHashSet(StringComparer.Ordinal);
+
+        var tracked = trackedCourseIds ?? new HashSet<string>(StringComparer.Ordinal);
+        var excluded = excludedCourseIds ?? new HashSet<string>(StringComparer.Ordinal);
+
+        var reasons = new Dictionary<string, ChaoxingCourseSyncReason>(courses.Count, StringComparer.Ordinal);
+        var hasExplicitAnchor = false;
+
+        foreach (var course in courses)
+        {
+            var key = CourseKey(course.CourseId, course.ClazzId);
+            ChaoxingCourseSyncReason reason;
+            if (excluded.Contains(key))
+            {
+                reason = ChaoxingCourseSyncReason.Excluded;
+            }
+            else if (tracked.Contains(key))
+            {
+                reason = ChaoxingCourseSyncReason.Pinned;
+                hasExplicitAnchor = true;
+            }
+            else if (activeTaskCourseIds.Contains(course.CourseId))
+            {
+                reason = ChaoxingCourseSyncReason.ActiveTask;
+                hasExplicitAnchor = true;
+            }
+            else if (course.IsRetired)
+            {
+                reason = ChaoxingCourseSyncReason.Retired;
+            }
+            else if (includeAllActive)
+            {
+                reason = ChaoxingCourseSyncReason.FallbackRecent;
+            }
+            else if (MatchesTimetable(course.CourseName, normalizedTimetable))
+            {
+                reason = ChaoxingCourseSyncReason.CurrentTimetable;
+                hasExplicitAnchor = true;
+            }
+            else
+            {
+                reason = ChaoxingCourseSyncReason.InactiveHistory;
+            }
+
+            reasons[key] = reason;
+        }
+
+        if (!includeAllActive && !hasExplicitAnchor)
+        {
+            var promoted = 0;
+            foreach (var course in courses)
+            {
+                var key = CourseKey(course.CourseId, course.ClazzId);
+                if (reasons[key] != ChaoxingCourseSyncReason.InactiveHistory) continue;
+                if (promoted >= FallbackCourseLimit) break;
+
+                reasons[key] = ChaoxingCourseSyncReason.FallbackRecent;
+                promoted++;
+            }
+        }
+
+        return reasons;
+    }
+
+    // ---------------- 同步入口 ----------------
+
+    /// <summary>兼容旧签名：使用默认智能筛选执行全量学习通同步。</summary>
+    public static Task<FullSyncResult> SyncAllAsync(
         string cookieHeader,
         DateTimeOffset syncedAt,
         IReadOnlyList<ChaoxingCourse>? previousCourses = null,
         IProgress<string>? progress = null,
+        CancellationToken ct = default) =>
+        SyncAllAsync(cookieHeader, syncedAt, previousCourses, options: null, progress, ct);
+
+    /// <summary>
+    /// 统一入口：复用同一个 <see cref="ChaoxingApiClient"/> 连接池，一次完成作业、考试、公告、
+    /// 智能筛选活跃课程的任务点及课程「任务」页分组任务/主题讨论同步。
+    /// </summary>
+    public static async Task<FullSyncResult> SyncAllAsync(
+        string cookieHeader,
+        DateTimeOffset syncedAt,
+        IReadOnlyList<ChaoxingCourse>? previousCourses,
+        ChaoxingSyncOptions? options,
+        IProgress<string>? progress = null,
         CancellationToken ct = default)
     {
         using var api = new ChaoxingApiClient(cookieHeader);
+        var opts = options ?? new ChaoxingSyncOptions();
         var warnings = new List<string>();
 
         var homeworkTask = api.GetHomeworkAsync(ct);
@@ -57,28 +216,41 @@ public static class ChaoxingSyncService
         var rawCourses = coursesTask.Result;
         var notices = noticesTask.Result;
 
-        // 4 路受控并发拉取课程页（同时拿到任务点 + work/getAllWork 签名链接）
-        var (courses, workListUrls) = await FetchCoursePagesConcurrentAsync(
-            api, rawCourses, previousCourses, warnings, progress, ct).ConfigureAwait(false);
+        // 计算活跃课程集合（包含 stu-work / examcode / 通知中心涉及的课程 + 当前课表匹配 + 未结课兜底）
+        var activeTaskIds = new HashSet<long>(GetActiveTaskCourseIds(homeworks.Concat(exams)));
+        foreach (var n in notices)
+        {
+            if (n.CourseId > 0) activeTaskIds.Add(n.CourseId);
+        }
 
-        // 对未结课课程以及出现在 stu-work / 通知里的课程并发补拉 work/getAllWork（获取精确截止时间、分数与漏掉的往期作业）
-        var relevantCourseIds = new HashSet<long>(
-            homeworks.Select(h => h.CourseId)
-                .Concat(notices.Where(n => n.CourseId > 0).Select(n => n.CourseId))
-                .Where(id => id > 0));
+        var reasons = ClassifyCourses(
+            rawCourses,
+            activeTaskIds,
+            opts.TimetableCourseNames,
+            opts.TrackedCourseIds,
+            opts.ExcludedCourseIds,
+            opts.IncludeAllActive);
 
+        // 3 路受控并发 + 认证失效熔断拉取活跃课程页（任务点 + work/getAllWork 签名链接）与互动活动（分组任务 / 主题讨论）
+        var (courses, workListUrls, activities) = await FetchCourseDetailsConcurrentAsync(
+            api, cookieHeader, rawCourses, reasons, previousCourses, opts.MaxConcurrency, warnings, progress, ct,
+            fetchActivities: true).ConfigureAwait(false);
+
+        // 对已选出的活跃课程补拉 work/getAllWork（获取精确截止时间、分数与漏掉的往期作业）
         var workFetchTargets = rawCourses
             .Where(c => workListUrls.ContainsKey((c.CourseId, c.ClazzId)))
-            .Where(c => !c.IsRetired || relevantCourseIds.Contains(c.CourseId))
+            .OrderBy(c => activeTaskIds.Contains(c.CourseId) ? 0 : 1)
+            .ThenBy(c => c.IsRetired ? 1 : 0)
             .Take(MaxCourseWorkFetches)
             .ToList();
 
         var courseWorks = await FetchCourseWorksConcurrentAsync(
-            api, workFetchTargets, workListUrls, ct).ConfigureAwait(false);
+            api, workFetchTargets, workListUrls, opts.MaxConcurrency, ct).ConfigureAwait(false);
 
         var courseWorkListUrls = BuildCourseWorkListUrlMap(rawCourses, workListUrls);
         var (items, forCache, announcements) = MergeAll(
-            homeworks, exams, courseWorks, notices, measuredAt, syncedAt, courseWorkListUrls);
+            homeworks, exams, courseWorks, notices, measuredAt, syncedAt,
+            courseWorkListUrls, rawCourses, activities);
 
         return new FullSyncResult(items, forCache, announcements, courses, warnings);
     }
@@ -99,10 +271,20 @@ public static class ChaoxingSyncService
         return (items, forCache);
     }
 
-    /// <summary>兼容旧接口：以 4 路受控并发同步课程维度的未完成任务点。</summary>
+    /// <summary>兼容旧接口：同步课程维度的未完成任务点（默认扫描全部未结课课程）。</summary>
+    public static Task<(IReadOnlyList<ChaoxingCourse> Courses, IReadOnlyList<string> Warnings)>
+        SyncCoursesAsync(
+            string cookieHeader,
+            IProgress<string>? progress = null,
+            IReadOnlyList<ChaoxingCourse>? previous = null,
+            CancellationToken ct = default) =>
+        SyncCoursesAsync(cookieHeader, new ChaoxingSyncOptions(IncludeAllActive: true), progress, previous, ct);
+
+    /// <summary>带筛选与并发选项的课程任务点同步。</summary>
     public static async Task<(IReadOnlyList<ChaoxingCourse> Courses, IReadOnlyList<string> Warnings)>
         SyncCoursesAsync(
             string cookieHeader,
+            ChaoxingSyncOptions options,
             IProgress<string>? progress = null,
             IReadOnlyList<ChaoxingCourse>? previous = null,
             CancellationToken ct = default)
@@ -110,8 +292,16 @@ public static class ChaoxingSyncService
         using var api = new ChaoxingApiClient(cookieHeader);
         var warnings = new List<string>();
         var rawCourses = await api.GetCoursesAsync(ct).ConfigureAwait(false);
-        var (courses, _) = await FetchCoursePagesConcurrentAsync(
-            api, rawCourses, previous, warnings, progress, ct).ConfigureAwait(false);
+        var reasons = ClassifyCourses(
+            rawCourses,
+            activeTaskCourseIds: new HashSet<long>(),
+            options.TimetableCourseNames,
+            options.TrackedCourseIds,
+            options.ExcludedCourseIds,
+            options.IncludeAllActive);
+        var (courses, _, _) = await FetchCourseDetailsConcurrentAsync(
+            api, cookieHeader, rawCourses, reasons, previous, options.MaxConcurrency, warnings, progress, ct,
+            fetchActivities: false).ConfigureAwait(false);
         return (courses, warnings);
     }
 
@@ -134,27 +324,101 @@ public static class ChaoxingSyncService
         }
     }
 
-    private static async Task<(IReadOnlyList<ChaoxingCourse> Courses, Dictionary<(long CourseId, long ClazzId), string> WorkListUrls)>
-        FetchCoursePagesConcurrentAsync(
+    private static async Task<(
+        IReadOnlyList<ChaoxingCourse> Courses,
+        Dictionary<(long CourseId, long ClazzId), string> WorkListUrls,
+        IReadOnlyList<ChaoxingApiClient.ChaoxingActivity> Activities)>
+        FetchCourseDetailsConcurrentAsync(
             ChaoxingApiClient api,
+            string cookieHeader,
             IReadOnlyList<ChaoxingApiClient.ChaoxingCourse> rawCourses,
+            IReadOnlyDictionary<string, ChaoxingCourseSyncReason> reasons,
             IReadOnlyList<ChaoxingCourse>? previous,
+            int maxConcurrency,
             List<string> warnings,
             IProgress<string>? progress,
-            CancellationToken ct)
+            CancellationToken ct,
+            bool fetchActivities)
     {
         var results = new ChaoxingCourse?[rawCourses.Count];
         var workUrls = new Dictionary<(long CourseId, long ClazzId), string>();
-        using var gate = new SemaphoreSlim(CourseConcurrency, CourseConcurrency);
-        var completed = 0;
-
-        var tasks = rawCourses.Select(async (c, idx) =>
+        var activities = new List<ChaoxingApiClient.ChaoxingActivity>();
+        var previousMap = new Dictionary<(long CourseId, long ClazzId), ChaoxingCourse>();
+        if (previous is not null)
         {
-            await gate.WaitAsync(ct).ConfigureAwait(false);
+            foreach (var p in previous)
+                previousMap.TryAdd((p.CourseId, p.ClazzId), p);
+        }
+
+        var fetchIndices = new List<int>();
+        for (var i = 0; i < rawCourses.Count; i++)
+        {
+            var c = rawCourses[i];
+            var key = CourseKey(c.CourseId, c.ClazzId);
+            var reason = reasons.TryGetValue(key, out var r) ? r : ChaoxingCourseSyncReason.InactiveHistory;
+
+            if (reason.ShouldFetch())
+            {
+                fetchIndices.Add(i);
+            }
+            else if (previousMap.TryGetValue((c.CourseId, c.ClazzId), out var cached))
+            {
+                // 未命中本轮抓取（如已结课或历史课）：复用旧缓存并同步最新的元数据与结课标记
+                results[i] = new ChaoxingCourse
+                {
+                    CourseId = c.CourseId,
+                    ClazzId = c.ClazzId,
+                    PersonId = c.PersonId > 0 ? c.PersonId : cached.PersonId,
+                    CourseName = c.CourseName,
+                    ClazzName = c.ClazzName,
+                    IsRetired = c.IsRetired,
+                    EndDate = c.EndDate ?? cached.EndDate,
+                    LastCheckedAt = cached.LastCheckedAt,
+                    PendingTaskPoints = c.IsRetired ? 0 : cached.PendingTaskPoints,
+                    Leaves = c.IsRetired ? [] : cached.Leaves,
+                };
+            }
+            else
+            {
+                results[i] = new ChaoxingCourse
+                {
+                    CourseId = c.CourseId,
+                    ClazzId = c.ClazzId,
+                    PersonId = c.PersonId,
+                    CourseName = c.CourseName,
+                    ClazzName = c.ClazzName,
+                    IsRetired = c.IsRetired,
+                    EndDate = c.EndDate,
+                    PendingTaskPoints = 0,
+                    Leaves = [],
+                };
+            }
+        }
+
+        if (fetchIndices.Count == 0)
+            return (results.Where(r => r is not null).Cast<ChaoxingCourse>().ToList(), workUrls, activities);
+
+        var concurrency = Math.Clamp(maxConcurrency, 1, 6);
+        var fid = ChaoxingCookieHelper.GetCookieValue(cookieHeader, "fid") ?? "0";
+        var uid = ChaoxingCookieHelper.GetCookieValue(cookieHeader, "_uid");
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var gate = new SemaphoreSlim(concurrency, concurrency);
+        ChaoxingAuthExpiredException? authFailure = null;
+        var completed = 0;
+        var totalToFetch = fetchIndices.Count;
+
+        var tasks = fetchIndices.Select(async idx =>
+        {
+            var c = rawCourses[idx];
+            var acquired = false;
             try
             {
-                ct.ThrowIfCancellationRequested();
-                var page = await api.GetCoursePageInfoAsync(c.CourseId, c.ClazzId, c.PersonId, ct)
+                await gate.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+                acquired = true;
+                linkedCts.Token.ThrowIfCancellationRequested();
+
+                var page = await api.GetCoursePageInfoAsync(c.CourseId, c.ClazzId, c.PersonId, linkedCts.Token)
                     .ConfigureAwait(false);
 
                 if (!string.IsNullOrWhiteSpace(page.WorkListUrl))
@@ -171,6 +435,8 @@ public static class ChaoxingSyncService
                     CourseName = c.CourseName,
                     ClazzName = c.ClazzName,
                     IsRetired = c.IsRetired,
+                    EndDate = c.EndDate,
+                    LastCheckedAt = DateTimeOffset.Now,
                     PendingTaskPoints = page.TaskPoints.PendingTotal,
                     Leaves = page.TaskPoints.Leaves
                         .Select(l => new ChaoxingTaskPoint
@@ -181,91 +447,139 @@ public static class ChaoxingSyncService
                         })
                         .ToList(),
                 };
+
+                // 顺手抓取该活跃课程「任务」页里的分组任务（35）与主题讨论（5）
+                if (fetchActivities)
+                {
+                    try
+                    {
+                        var courseActivities = await api.GetCourseActivitiesAsync(
+                            c.CourseId, c.ClazzId, c.PersonId, c.CourseName, fid, uid, linkedCts.Token)
+                            .ConfigureAwait(false);
+                        if (courseActivities.Count > 0)
+                        {
+                            lock (activities)
+                                activities.AddRange(courseActivities);
+                        }
+                    }
+                    catch (ChaoxingAuthExpiredException)
+                    {
+                        throw;
+                    }
+                    catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception)
+                    {
+                        // 单课互动活动接口失败时静默降级，不影响作业与任务点主数据
+                    }
+                }
             }
-            catch (ChaoxingAuthExpiredException)
+            catch (ChaoxingAuthExpiredException ex)
             {
-                throw;
+                Interlocked.CompareExchange(ref authFailure, ex, null);
+                try { linkedCts.Cancel(); } catch (ObjectDisposedException) { }
+            }
+            catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
+            {
+                // 由外部取消或兄弟任务认证失效熔断触发
             }
             catch (ChaoxingApiException ex)
             {
                 lock (warnings)
                     warnings.Add($"{c.CourseName}：任务点读取失败（{ex.Message}）");
-                var cached = previous?.FirstOrDefault(old =>
-                    old.CourseId == c.CourseId && old.ClazzId == c.ClazzId);
-                if (cached is not null)
+                if (previousMap.TryGetValue((c.CourseId, c.ClazzId), out var cached))
                 {
-                    results[idx] = cached.PersonId > 0
-                        ? cached
-                        : new ChaoxingCourse
-                        {
-                            CourseId = cached.CourseId,
-                            ClazzId = cached.ClazzId,
-                            PersonId = c.PersonId,
-                            CourseName = cached.CourseName,
-                            ClazzName = cached.ClazzName,
-                            IsRetired = cached.IsRetired,
-                            PendingTaskPoints = cached.PendingTaskPoints,
-                            Leaves = cached.Leaves,
-                        };
+                    results[idx] = new ChaoxingCourse
+                    {
+                        CourseId = cached.CourseId,
+                        ClazzId = cached.ClazzId,
+                        PersonId = c.PersonId > 0 ? c.PersonId : cached.PersonId,
+                        CourseName = c.CourseName,
+                        ClazzName = c.ClazzName,
+                        IsRetired = c.IsRetired,
+                        EndDate = c.EndDate ?? cached.EndDate,
+                        LastCheckedAt = cached.LastCheckedAt,
+                        PendingTaskPoints = cached.PendingTaskPoints,
+                        Leaves = cached.Leaves,
+                    };
                 }
             }
             finally
             {
                 var done = Interlocked.Increment(ref completed);
-                progress?.Report($"正在读取学习通课程任务点 {done}/{rawCourses.Count}：{c.CourseName}");
-                gate.Release();
+                progress?.Report($"正在读取学习通活跃课程 {done}/{totalToFetch}：{c.CourseName}");
+                if (acquired) gate.Release();
             }
         }).ToArray();
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
-        return (results.Where(r => r is not null).Cast<ChaoxingCourse>().ToList(), workUrls);
+        if (authFailure is not null) throw authFailure;
+        ct.ThrowIfCancellationRequested();
+
+        return (results.Where(r => r is not null).Cast<ChaoxingCourse>().ToList(), workUrls, activities);
     }
 
     private static async Task<IReadOnlyList<ChaoxingApiClient.ChaoxingCourseWork>> FetchCourseWorksConcurrentAsync(
         ChaoxingApiClient api,
         IReadOnlyList<ChaoxingApiClient.ChaoxingCourse> targets,
         Dictionary<(long CourseId, long ClazzId), string> workUrls,
+        int maxConcurrency,
         CancellationToken ct)
     {
         if (targets.Count == 0) return [];
 
         var all = new List<ChaoxingApiClient.ChaoxingCourseWork>();
-        using var gate = new SemaphoreSlim(CourseConcurrency, CourseConcurrency);
+        var concurrency = Math.Clamp(maxConcurrency, 1, 6);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        using var gate = new SemaphoreSlim(concurrency, concurrency);
+        ChaoxingAuthExpiredException? authFailure = null;
 
         var tasks = targets.Select(async c =>
         {
             if (!workUrls.TryGetValue((c.CourseId, c.ClazzId), out var url)) return;
-            await gate.WaitAsync(ct).ConfigureAwait(false);
+            var acquired = false;
             try
             {
-                ct.ThrowIfCancellationRequested();
-                var works = await api.GetCourseWorksAsync(url, c.CourseId, c.ClazzId, c.CourseName, ct)
+                await gate.WaitAsync(linkedCts.Token).ConfigureAwait(false);
+                acquired = true;
+                linkedCts.Token.ThrowIfCancellationRequested();
+                var works = await api.GetCourseWorksAsync(url, c.CourseId, c.ClazzId, c.CourseName, linkedCts.Token)
                     .ConfigureAwait(false);
                 if (works.Count > 0)
                 {
                     lock (all) all.AddRange(works);
                 }
             }
-            catch (ChaoxingAuthExpiredException)
+            catch (ChaoxingAuthExpiredException ex)
             {
-                throw;
+                Interlocked.CompareExchange(ref authFailure, ex, null);
+                try { linkedCts.Cancel(); } catch (ObjectDisposedException) { }
             }
-            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            catch (OperationCanceledException) when (linkedCts.IsCancellationRequested)
+            {
+                // 熔断或外部取消
+            }
+            catch (Exception)
             {
                 // 单课作业页增强失败静默降级，不影响全局 stu-work 主数据
             }
             finally
             {
-                gate.Release();
+                if (acquired) gate.Release();
             }
         }).ToArray();
 
         await Task.WhenAll(tasks).ConfigureAwait(false);
+        if (authFailure is not null) throw authFailure;
+        ct.ThrowIfCancellationRequested();
         return all;
     }
 
     /// <summary>
-    /// 纯函数合并与反哺：便于离线单元测试完整断言状态映射、精确时间反哺、漏项补齐与公告过滤。
+    /// 纯函数合并与反哺：便于离线单元测试完整断言状态映射、精确时间反哺、
+    /// 漏项补齐、课程列表回填考试课程名、互动活动合并与公告过滤。
     /// </summary>
     internal static (IReadOnlyList<TodoItem> Items, IReadOnlyList<TodoItem> ForCache, IReadOnlyList<TodoItem> Announcements)
         MergeAll(
@@ -275,7 +589,9 @@ public static class ChaoxingSyncService
             IReadOnlyList<ChaoxingApiClient.ChaoxingNotice> notices,
             DateTimeOffset measuredAt,
             DateTimeOffset syncedAt,
-            IReadOnlyDictionary<long, string>? courseWorkListUrls = null)
+            IReadOnlyDictionary<long, string>? courseWorkListUrls = null,
+            IReadOnlyList<ChaoxingApiClient.ChaoxingCourse>? rawCourses = null,
+            IReadOnlyList<ChaoxingApiClient.ChaoxingActivity>? activities = null)
     {
         var noticeByWorkId = new Dictionary<long, ChaoxingApiClient.ChaoxingNotice>();
         var noticeByExamId = new Dictionary<long, ChaoxingApiClient.ChaoxingNotice>();
@@ -301,6 +617,16 @@ public static class ChaoxingSyncService
             }
         }
 
+        var courseNameById = new Dictionary<long, string>();
+        if (rawCourses is not null)
+        {
+            foreach (var c in rawCourses.OrderBy(x => x.IsRetired ? 1 : 0))
+            {
+                if (c.CourseId > 0 && !string.IsNullOrWhiteSpace(c.CourseName))
+                    courseNameById.TryAdd(c.CourseId, c.CourseName);
+            }
+        }
+
         var courseWorkById = new Dictionary<long, ChaoxingApiClient.ChaoxingCourseWork>();
         foreach (var cw in courseWorks)
             courseWorkById.TryAdd(cw.WorkId, cw);
@@ -321,11 +647,15 @@ public static class ChaoxingSyncService
             var exactDue = cw?.DueAt ?? notice?.TaskEndAt;
             var publishedAt = cw?.StartAt ?? notice?.TaskStartAt ?? notice?.SendTime;
             var rawStatus = PickBetterStatus(t.Status, cw?.Status);
+            var resolvedCourseId = t.CourseId > 0 ? t.CourseId : (cw?.CourseId ?? 0);
             var courseName = !string.IsNullOrWhiteSpace(t.CourseName)
                 ? t.CourseName
-                : (!string.IsNullOrWhiteSpace(cw?.CourseName) ? cw.CourseName : notice?.CourseName ?? string.Empty);
+                : (!string.IsNullOrWhiteSpace(cw?.CourseName)
+                    ? cw.CourseName
+                    : (!string.IsNullOrWhiteSpace(notice?.CourseName)
+                        ? notice.CourseName
+                        : (courseNameById.TryGetValue(resolvedCourseId, out var cn) ? cn : string.Empty)));
 
-            var resolvedCourseId = t.CourseId > 0 ? t.CourseId : (cw?.CourseId ?? 0);
             var (displayItem, cacheItem) = CreateHomeworkPair(
                 id: id,
                 title: t.Title,
@@ -374,7 +704,7 @@ public static class ChaoxingSyncService
             forCache.Add(cacheItem);
         }
 
-        // 3. examcode 考试 + 通知中心反哺真实课程名与精确考试时间
+        // 3. examcode 考试 + 通知中心 / 课程列表反哺真实课程名与精确考试时间
         foreach (var e in exams)
         {
             var id = $"hw-cx-exam-{e.TaskRefId}";
@@ -383,17 +713,20 @@ public static class ChaoxingSyncService
             if (!noticeByExamId.TryGetValue(e.TaskRefId, out var notice))
                 noticeByExamTitle.TryGetValue(e.Title, out notice);
 
+            var resolvedCourseId = e.CourseId > 0 ? e.CourseId : (notice?.CourseId ?? 0);
             var exactDue = notice?.TaskEndAt;
             var publishedAt = notice?.TaskStartAt ?? notice?.SendTime;
             var courseName = !string.IsNullOrWhiteSpace(notice?.CourseName)
                 ? notice.CourseName
-                : e.CourseName;
+                : (resolvedCourseId > 0 && courseNameById.TryGetValue(resolvedCourseId, out var mappedCourse)
+                    ? mappedCourse
+                    : e.CourseName);
 
             var (displayItem, cacheItem) = CreateHomeworkPair(
                 id: id,
                 title: e.Title,
                 courseName: courseName,
-                courseId: e.CourseId > 0 ? e.CourseId : (notice?.CourseId ?? 0),
+                courseId: resolvedCourseId,
                 rawStatus: e.Status,
                 exactDue: exactDue,
                 relativeRemaining: e.Remaining,
@@ -408,7 +741,27 @@ public static class ChaoxingSyncService
             forCache.Add(cacheItem);
         }
 
-        // 4. 非作业/考试类的老师与课程公告 → 进入「公告」视图
+        // 4. 课程「任务」页互动待办：分组任务（activeType=35）与主题讨论（activeType=5）
+        // 过滤已结束且结束时间早于 7 天前（或无结束时间）的历史活动，避免往期活动刷屏。
+        if (activities is { Count: > 0 })
+        {
+            var recentEndedCutoff = measuredAt.AddDays(-7);
+            foreach (var act in activities)
+            {
+                var id = $"hw-cx-{act.Kind.IdPrefix()}-{act.ActiveId}";
+                if (!seenIds.Add(id)) continue;
+
+                if (act.Status == TodoStatus.Completed
+                    && (act.EndDate is not { } end || end < recentEndedCutoff))
+                    continue;
+
+                var (displayItem, cacheItem) = CreateActivityPair(id, act, measuredAt, syncedAt);
+                items.Add(displayItem);
+                forCache.Add(cacheItem);
+            }
+        }
+
+        // 5. 非作业/考试类的老师与课程公告 → 进入「公告」视图
         var announcements = notices
             .Where(n => !n.IsWorkOrExam)
             .Select(MapAnnouncement)
@@ -417,6 +770,52 @@ public static class ChaoxingSyncService
             .ToList();
 
         return (items, forCache, announcements);
+    }
+
+    private static (TodoItem Display, TodoItem ForCache) CreateActivityPair(
+        string id,
+        ChaoxingApiClient.ChaoxingActivity act,
+        DateTimeOffset measuredAt,
+        DateTimeOffset anchor)
+    {
+        var exactDue = act.EndDate;
+        var relativeRemaining = exactDue is null ? act.Remaining : null;
+
+        var cacheItem = new TodoItem
+        {
+            Id = id,
+            Kind = TodoKind.Homework,
+            Title = act.Title,
+            CourseName = act.CourseName,
+            Subject = act.CourseName,
+            ClassroomId = act.CourseId,
+            DueAt = exactDue,
+            DeadlineAnchor = exactDue is null && relativeRemaining is not null ? anchor : null,
+            RemainingAtSync = relativeRemaining,
+            PublishedAt = act.StartDate,
+            Status = act.Status,
+            PlatformStatusText = act.RawStatus,
+            SourceUrl = act.SourceUrl,
+        };
+
+        var displayItem = new TodoItem
+        {
+            Id = id,
+            Kind = TodoKind.Homework,
+            Title = act.Title,
+            CourseName = act.CourseName,
+            Subject = act.CourseName,
+            ClassroomId = act.CourseId,
+            DueAt = exactDue ?? (relativeRemaining is { } r ? measuredAt + r : null),
+            DeadlineAnchor = exactDue is null && relativeRemaining is not null ? measuredAt : null,
+            RemainingAtSync = relativeRemaining,
+            PublishedAt = act.StartDate,
+            Status = act.Status,
+            PlatformStatusText = act.RawStatus,
+            SourceUrl = act.SourceUrl,
+        };
+
+        return (displayItem, cacheItem);
     }
 
     private static Dictionary<long, string> BuildCourseWorkListUrlMap(
@@ -653,4 +1052,16 @@ public static class ChaoxingSyncService
 
         return label;
     }
+
+    [GeneratedRegex(@"^(?:20\d{2}\s*[-—~]\s*20\d{2}\s*[-—~]?\s*[123]?\s*|20\d{2}\s*[春夏秋冬]\s*|\d{2}\s*[春夏秋冬]\s*)")]
+    private static partial Regex SemesterPrefixRegex();
+
+    [GeneratedRegex(@"[（(【\[][^）)\]】]*[）)\]】]")]
+    private static partial Regex BracketAnnotationRegex();
+
+    [GeneratedRegex(@"[\s\-_—·.,，。:：/\\]+")]
+    private static partial Regex PunctuationAndSpaceRegex();
+
+    [GeneratedRegex(@"(?:iii|iv|ii|[a-d]|[1-4]|i|Ⅰ|Ⅱ|Ⅲ|Ⅳ|一|二|三|四)$")]
+    private static partial Regex TrailingLevelRegex();
 }

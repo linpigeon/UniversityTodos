@@ -1,6 +1,42 @@
+using System;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace UniversityTodos.Models;
+
+/// <summary>学习通课程智能筛选归因（决定是否请求课程首页任务点、单课作业与互动活动）。</summary>
+public enum ChaoxingCourseSyncReason
+{
+    /// <summary>用户手动排除，跳过抓取。</summary>
+    Excluded,
+
+    /// <summary>用户手动钉选，强制抓取。</summary>
+    Pinned,
+
+    /// <summary>本次作业/考试/通知中存在活跃任务的课程，抓取。</summary>
+    ActiveTask,
+
+    /// <summary>归一化名称匹配当前学期课表，抓取。</summary>
+    CurrentTimetable,
+
+    /// <summary>无显式锚点或全量扫描时兜底纳入的未结课课程，抓取。</summary>
+    FallbackRecent,
+
+    /// <summary>已结课（<c>content.state == 1</c>），跳过抓取。</summary>
+    Retired,
+
+    /// <summary>历史未结课但无近期任务与课表命中的课程，默认跳过。</summary>
+    InactiveHistory,
+}
+
+public static class ChaoxingCourseSyncReasonExtensions
+{
+    public static bool ShouldFetch(this ChaoxingCourseSyncReason reason) => reason is
+        ChaoxingCourseSyncReason.Pinned
+        or ChaoxingCourseSyncReason.ActiveTask
+        or ChaoxingCourseSyncReason.CurrentTimetable
+        or ChaoxingCourseSyncReason.FallbackRecent;
+}
 
 /// <summary>
 /// 一门学习通课程的「未完成任务点」汇总。
@@ -33,8 +69,16 @@ public sealed class ChaoxingCourse
     /// <summary>班级名（如「2026-2027-1-通信」），用于区分同一门课的多个班。</summary>
     public string ClazzName { get; init; } = string.Empty;
 
-    /// <summary>该课是否已结课。</summary>
+    /// <summary>该课是否已结课（<c>content.state == 1</c>）。</summary>
     public bool IsRetired { get; init; }
+
+    /// <summary>可选课程结束时间元数据（不用于判定结课）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? EndDate { get; init; }
+
+    /// <summary>最近一次拉取该课任务点的时间。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? LastCheckedAt { get; set; }
 
     /// <summary>未完成任务点总数（只统计叶子章节，已排除父层汇总值）。</summary>
     public int PendingTaskPoints { get; set; }

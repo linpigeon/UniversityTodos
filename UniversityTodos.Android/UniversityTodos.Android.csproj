@@ -22,15 +22,22 @@
     <RuntimeIdentifiers Condition="'$(Configuration)' == 'Release'">android-arm64</RuntimeIdentifiers>
     <RuntimeIdentifier Condition="'$(Configuration)' == 'Debug' and '$(RuntimeIdentifier)' == '' and '$(RuntimeIdentifiers)' == ''">android-arm64</RuntimeIdentifier>
     <EmbedAssembliesIntoApk Condition="'$(Configuration)' == 'Debug' and '$(BuildingInsideVisualStudio)' != 'true'">true</EmbedAssembliesIntoApk>
-    <!-- 仅 Release 启用 Profiled AOT：预编译启动热路径，兼顾冷启动速度、包体大小与构建耗时；Debug 关闭以保持秒级增量编译。 -->
-    <AndroidEnableProfiledAot Condition="'$(Configuration)' == 'Release'">true</AndroidEnableProfiledAot>
-    <AndroidEnableProfiledAot Condition="'$(Configuration)' != 'Release'">false</AndroidEnableProfiledAot>
+    <!-- Release 启用完整 ARM64 原生 AOT（关闭仅覆盖 MAUI 默启动路径的 Profiled AOT）：
+         将 Avalonia 布局/渲染、Skia、Material 与应用 UI 代码全部预编译为 ARM64 原生机器码，
+         彻底消除 Mono 解释器带来的滑动与切页卡顿；AndroidStripILAfterAOT 剔除冗余 IL 控制包体。 -->
+    <RunAOTCompilation Condition="'$(Configuration)' == 'Release'">true</RunAOTCompilation>
+    <AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+    <AndroidStripILAfterAOT Condition="'$(Configuration)' == 'Release'">true</AndroidStripILAfterAOT>
   </PropertyGroup>
 
   <ItemGroup>
     <AndroidResource Include="Icon.png">
       <Link>Resources\drawable\Icon.png</Link>
     </AndroidResource>
+    <!-- 仅在 Android 端嵌入子集化后的思源黑体（3.39 MB，覆盖完整 GB2312 与应用全部字符），桌面端零负担；
+         同时从默认 AndroidAsset 中排除，避免在 APK 的 assets/ 目录里重复打包一份 3.39 MB 副本。 -->
+    <AndroidAsset Remove="Assets\Fonts\NotoSansCJKsc-Regular.otf" />
+    <AvaloniaResource Include="Assets\Fonts\NotoSansCJKsc-Regular.otf" />
   </ItemGroup>
 
   <ItemGroup>

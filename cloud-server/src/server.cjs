@@ -85,7 +85,7 @@ function bootstrapServer(config, overrides = {}) {
     pushClient = overrides.pushClient || new PushDispatcher({
       huaweiRouter,
       webhookSender,
-      onSseNotify: (userId, deviceId, items) => sseHooks.notify(userId, deviceId, items),
+      onSseNotify: (userId, deviceId, items, options) => sseHooks.notify(userId, deviceId, items, options),
       onInboxSave: (userId, deviceId, items) => notificationStore.append(userId, deviceId, items, now()),
       onInvalidToken: (userId, deviceId, reason) => sseHooks.tokenInvalid(userId, deviceId, reason),
     });

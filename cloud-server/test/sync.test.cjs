@@ -304,3 +304,154 @@ test('SSE /v1/events broadcasts sync_update to peer devices and reports online d
     await srv.close();
   }
 });
+
+test('schedule 完整课表条目/配色/调休/多课表与 overview_cards.appConfig 跨端同步保留完整字段', () => {
+  const store = new SyncStore(':memory:');
+  try {
+    const now = 1_798_100_000_000;
+    const pushRes = store.sync('lin', 'win-1', 0, [
+      {
+        kind: 'schedule',
+        id: 'periods-bundle',
+        baseRev: 0,
+        updatedAtMs: now,
+        deleted: false,
+        payload: {
+          termStartDate: '2026-09-01',
+          periods: [
+            { period: 1, startTime: '08:00', endTime: '08:45' },
+            { period: 2, startTime: '08:55', endTime: '09:40' },
+          ],
+          periodSchedules: [
+            {
+              id: 'default',
+              name: '标准作息',
+              activeWeeks: '',
+              activeWeekdays: '',
+              locationKeywords: '',
+              periods: [
+                { period: 1, startTime: '08:00', endTime: '08:45' },
+                { period: 2, startTime: '08:55', endTime: '09:40' },
+              ],
+            },
+          ],
+          totalWeeks: 18,
+          activeTimetableId: 'default',
+          items: [
+            {
+              id: 'manual-c1',
+              name: '高等数学',
+              teacher: '王老师',
+              location: '明德楼 302',
+              weekday: 2,
+              startPeriod: 1,
+              endPeriod: 2,
+              startWeek: 1,
+              endWeek: 16,
+              weekParity: 'Every',
+              startTime: '08:00',
+              endTime: '09:40',
+              term: 202601,
+              customColor: '#3B82F6',
+              credit: 4,
+              note: '带习题册',
+            },
+          ],
+          overrides: [
+            {
+              id: 'ov-1',
+              date: '2026-10-01',
+              kind: 'SwapWeekday',
+              substituteWeekday: 0,
+              note: '国庆放假',
+            },
+            {
+              id: 'ov-2',
+              date: '2026-09-15',
+              kind: 'CancelCourse',
+              scheduleItemId: 'manual-c1',
+              substituteWeekday: 0,
+              note: '单次停课',
+            },
+          ],
+          timetables: [
+            {
+              id: 'default',
+              name: '主课表',
+              term: 202601,
+              termStartDate: '2026-09-01',
+              totalWeeks: 18,
+              items: [
+                {
+                  id: 'manual-c1',
+                  name: '高等数学',
+                  weekday: 2,
+                  startPeriod: 1,
+                  endPeriod: 2,
+                  startWeek: 1,
+                  endWeek: 16,
+                  weekParity: 'Every',
+                  startTime: '08:00',
+                  endTime: '09:40',
+                  term: 202601,
+                  customColor: '#3B82F6',
+                },
+              ],
+              overrides: [],
+            },
+            {
+              id: 'tt-minor',
+              name: '辅修课表',
+              term: 202601,
+              totalWeeks: 16,
+              items: [],
+              overrides: [],
+            },
+          ],
+        },
+      },
+      {
+        kind: 'overview_cards',
+        id: 'default',
+        baseRev: 0,
+        updatedAtMs: now,
+        deleted: false,
+        payload: {
+          cards: [{ id: 'c1', kind: 'next-class', title: '下节课', value: '', unit: '', subtitle: '', tagText: '', accentKind: 'accent' }],
+          widgetMiniCards: ['next-class', 'pending'],
+          appConfig: {
+            campusProfile: 'zcst',
+            themeModeIndex: 1,
+            autoRefreshMinutes: 15,
+            electricityLowThreshold: 25,
+          },
+        },
+      },
+    ], now);
+
+    assert.equal(pushRes.acks.every((a) => a.accepted), true);
+
+    const pullRes = store.sync('lin', 'android-1', 0, [], now + 1000);
+    const schedChange = pullRes.changes.find((c) => c.kind === 'schedule');
+    assert.ok(schedChange);
+    assert.equal(schedChange.payload.totalWeeks, 18);
+    assert.equal(schedChange.payload.activeTimetableId, 'default');
+    assert.equal(schedChange.payload.items.length, 1);
+    assert.equal(schedChange.payload.items[0].name, '高等数学');
+    assert.equal(schedChange.payload.items[0].customColor, '#3B82F6');
+    assert.equal(schedChange.payload.items[0].credit, 4);
+    assert.equal(schedChange.payload.overrides.length, 2);
+    assert.equal(schedChange.payload.overrides[0].kind, 'SwapWeekday');
+    assert.equal(schedChange.payload.timetables.length, 2);
+    assert.equal(schedChange.payload.timetables[1].name, '辅修课表');
+
+    const cfgChange = pullRes.changes.find((c) => c.kind === 'overview_cards');
+    assert.ok(cfgChange);
+    assert.deepEqual(cfgChange.payload.widgetMiniCards, ['next-class', 'pending']);
+    assert.equal(cfgChange.payload.appConfig.campusProfile, 'zcst');
+    assert.equal(cfgChange.payload.appConfig.themeModeIndex, 1);
+    assert.equal(cfgChange.payload.appConfig.electricityLowThreshold, 25);
+  } finally {
+    store.close();
+  }
+});

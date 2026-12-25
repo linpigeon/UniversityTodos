@@ -23,19 +23,7 @@ public partial class ElectricityView : UserControl
     {
         InitializeComponent();
         SizeChanged += (_, _) => UpdateResponsiveLayout();
-        ApplyCompactMode();
         UpdateResponsiveLayout();
-    }
-
-    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
-    {
-        base.OnPropertyChanged(change);
-        if (change.Property == CompactModeProperty) ApplyCompactMode();
-    }
-
-    private void ApplyCompactMode()
-    {
-        CloseElectricityButton.IsVisible = !CompactMode;
     }
 
     private MainViewModel? Vm => DataContext as MainViewModel;

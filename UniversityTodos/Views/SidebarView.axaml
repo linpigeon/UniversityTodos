@@ -221,8 +221,9 @@
                 </Grid>
               </Button>
               <Button Classes="tool" Click="OnRefreshClick"
-                      Padding="6" ToolTip.Tip="立即同步（再次点击可取消）">
-                <TextBlock Classes="icon" Text="&#xF021;" FontSize="12" />
+                      Padding="6" ToolTip.Tip="{Binding SyncStatus}">
+                <TextBlock Classes="icon" Classes.spinning="{Binding IsSyncing}"
+                           Text="&#xF021;" FontSize="12" />
               </Button>
             </StackPanel>
           </Grid>

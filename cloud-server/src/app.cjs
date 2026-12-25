@@ -311,9 +311,12 @@ function createCloudApp({
     }
   }
 
-  function broadcastNotification(userId, sourceDeviceId, items) {
+  function broadcastNotification(userId, sourceDeviceId, items, options = {}) {
     const set = sseClients.get(userId);
     if (!set || set.size === 0 || !Array.isArray(items) || items.length === 0) return 0;
+    const targetDeviceId = options && typeof options.targetDeviceId === 'string'
+      ? options.targetDeviceId.trim()
+      : '';
     const payload = {
       sourceDeviceId: sourceDeviceId || '',
       items,
@@ -321,6 +324,7 @@ function createCloudApp({
     };
     let delivered = 0;
     for (const client of Array.from(set)) {
+      if (targetDeviceId && client.deviceId !== targetDeviceId) continue;
       try {
         writeSseEvent(client.res, 'notification', payload);
         delivered += 1;
@@ -414,13 +418,39 @@ function createCloudApp({
 
   const STALE_DEVICE_MS = 3 * 24 * 3600 * 1000;
 
-  function enrichPushDeviceSummary(dev, nowMs) {
+  function inferPlatformFromDeviceId(deviceId) {
+    const lower = String(deviceId || '').trim().toLowerCase();
+    if (lower.startsWith('win-')) return 'windows';
+    if (lower.startsWith('android-')) return 'android';
+    if (lower.startsWith('harmony-') || lower.startsWith('ohos-') || lower.startsWith('hm-') || lower.startsWith('device-')) {
+      return 'harmonyos';
+    }
+    if (lower.startsWith('mac-')) return 'macos';
+    if (lower.startsWith('ios-')) return 'ios';
+    if (lower.startsWith('linux-')) return 'linux';
+    if (lower.startsWith('web-')) return 'web';
+    return 'unknown';
+  }
+
+  function enrichPushDeviceSummary(dev, nowMs, sessionMap = null, onlineSet = null) {
     const allocation = resolveServiceAllocation(dev, effectivePushCapabilities);
     const snapshotTs = Number(dev.snapshotUpdatedAt) || Number(dev.updatedAt) || 0;
     const staleMs = snapshotTs > 0 ? Math.max(0, nowMs - snapshotTs) : 0;
+    const session = sessionMap instanceof Map ? sessionMap.get(dev.deviceId) : null;
+    const inferredPlatform = inferPlatformFromDeviceId(dev.deviceId);
+    const platform = (session && session.platform && session.platform !== 'unknown')
+      ? session.platform
+      : (inferredPlatform !== 'unknown'
+          ? inferredPlatform
+          : (dev.hasPushToken ? 'harmonyos' : (dev.pushCategory === 'android_pull' ? 'android' : 'unknown')));
     return {
       ...dev,
       ...allocation,
+      deviceName: (session && session.deviceName) || '',
+      platform,
+      osInfo: (session && session.osInfo) || '',
+      appVersion: (session && session.appVersion) || '',
+      sseOnline: onlineSet instanceof Set ? onlineSet.has(dev.deviceId) : false,
       staleDays: snapshotTs > 0 ? Math.floor(staleMs / 86400000) : 0,
       isStale: snapshotTs > 0 && staleMs >= STALE_DEVICE_MS,
     };
@@ -1281,20 +1311,20 @@ function createCloudApp({
         const userId = auth.userId;
         const nowMs = now();
         const syncSummary = modules.sync ? syncStore.getUserSummary(userId) : null;
-        const pushDevices = modules.push
-          ? pushStore.listSummariesForUser(userId).map((d) => enrichPushDeviceSummary(d, nowMs))
-          : [];
-        const serviceAllocation = modules.push ? buildServiceAllocationSummary(pushDevices) : null;
         const sseList = listSseClientsForUser(userId);
         const onlineSet = new Set(sseList.map((c) => c.deviceId));
-        const pushSet = new Set(pushDevices.map((d) => d.deviceId));
-        const sessions = modules.auth
-          ? userStore.listActiveSessions(userId, auth.tokenHash).map((s) => ({
-              ...s,
-              sseOnline: onlineSet.has(s.deviceId),
-              hasPushRegistration: pushSet.has(s.deviceId),
-            }))
+        const rawSessions = modules.auth ? userStore.listActiveSessions(userId, auth.tokenHash) : [];
+        const sessionMap = new Map(rawSessions.map((s) => [s.deviceId, s]));
+        const pushDevices = modules.push
+          ? pushStore.listSummariesForUser(userId).map((d) => enrichPushDeviceSummary(d, nowMs, sessionMap, onlineSet))
           : [];
+        const serviceAllocation = modules.push ? buildServiceAllocationSummary(pushDevices) : null;
+        const pushSet = new Set(pushDevices.map((d) => d.deviceId));
+        const sessions = rawSessions.map((s) => ({
+          ...s,
+          sseOnline: onlineSet.has(s.deviceId),
+          hasPushRegistration: pushSet.has(s.deviceId),
+        }));
         const pendingUserCount =
           modules.auth && auth.role === 'admin'
             ? userStore.listAllUsers().filter((u) => u.status === 'pending').length
@@ -1468,10 +1498,16 @@ function createCloudApp({
         const sinceSeq = sinceRaw ? Number.parseInt(sinceRaw, 10) : 0;
         const limitRaw = url.searchParams.get('limit');
         const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 50;
+        const callerDeviceId = String(
+          (auth.authType === 'session' && auth.deviceId)
+            ? auth.deviceId
+            : (req.headers['x-device-id'] || url.searchParams.get('deviceId') || '')
+        ).trim();
         const result = notificationStore.listSince(
           auth.userId,
           Number.isFinite(sinceSeq) && sinceSeq > 0 ? sinceSeq : 0,
-          Number.isFinite(limit) && limit > 0 ? limit : 50
+          Number.isFinite(limit) && limit > 0 ? limit : 50,
+          { deviceId: callerDeviceId }
         );
         sendJson(res, 200, {
           ok: true,
@@ -1642,7 +1678,17 @@ function createCloudApp({
             sendJson(res, 404, { error: '设备不存在' });
             return;
           }
-          sendJson(res, 200, status);
+          const fullDev = pushStore.getDevice(userId, deviceId);
+          const allocation = fullDev ? resolveServiceAllocation(fullDev, effectivePushCapabilities) : null;
+          const activeChannelCount = fullDev && Array.isArray(fullDev.channels)
+            ? fullDev.channels.filter((c) => c && c.enabled !== false).length
+            : 0;
+          sendJson(res, 200, {
+            ...status,
+            ...(allocation || {}),
+            activeChannelCount,
+            lastPushError: status.pushError || '',
+          });
           return;
         }
         if (req.method === 'DELETE' && !suffix) {

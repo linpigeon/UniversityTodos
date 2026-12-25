@@ -13,62 +13,54 @@ namespace UniversityTodos.Services;
 /// </summary>
 public static class ChaoxingLoginService
 {
-    /// <summary>超星统一登录页（新版，含扫码与账号密码两种入口）。</summary>
-    public const string LoginUrl =
-        "https://passport2.chaoxing.com/login?loginType=4&newversion=true&refer=http://i.chaoxing.com";
+    /// <summary>超星统一登录页（新版，含扫码与账号密码两种入口；refer 使用 HTTPS 避免移动端明文跳转报错）。</summary>
+    public const string LoginUrl = ChaoxingUrls.LoginPage;
 
-    /// <summary>Android 注入的原生 Cookie 读取（返回 chaoxing.com 域的整条 Cookie）。</summary>
+    /// <summary>Android 注入的原生 Cookie 读取（返回 chaoxing.com 域按优先级去重后的 Cookie）。</summary>
     public static Func<Task<string?>>? CookieReaderOverride { get; set; }
 
     /// <summary>Android 注入的原生 Cookie 清理。</summary>
     public static Func<Task>? CookieClearOverride { get; set; }
 
-    private static bool IsChaoxingDomain(string domain) =>
-        domain.EndsWith("chaoxing.com", StringComparison.OrdinalIgnoreCase);
-
     /// <summary>
-    /// 尝试从 WebView 捕获学习通会话：chaoxing.com 域里有 _uid cookie 即视为已登录。
-    /// 未登录返回 null。
+    /// 尝试从 WebView 捕获学习通会话：chaoxing.com 域里有有效 <c>_uid</c> cookie 即视为已登录。
+    /// 桌面端按业务域名优先级去重并跳过过期 Cookie，防止 <c>passport2</c> 同名 Cookie 覆盖业务域。
     /// </summary>
     public static async Task<ChaoxingSessionFile?> CaptureAsync(NativeWebView webView)
     {
-        string? cookieHeader;
         if (CookieReaderOverride is not null)
         {
-            cookieHeader = await CookieReaderOverride().ConfigureAwait(true);
-        }
-        else
-        {
-            var manager = webView.TryGetCookieManager();
-            if (manager is null) return null;
-
-            var cookies = await manager.GetCookiesAsync().ConfigureAwait(true);
-            if (cookies is null) return null;
-
-            cookieHeader = string.Join("; ", cookies.Cast<Cookie>()
-                .Where(c => IsChaoxingDomain(c.Domain))
-                .Select(c => $"{c.Name}={c.Value}"));
+            var raw = await CookieReaderOverride().ConfigureAwait(true);
+            var parsed = ChaoxingCookieHelper.ParsePastedCookieHeader(raw);
+            return parsed is not { } p
+                ? null
+                : new ChaoxingSessionFile
+                {
+                    CookieHeader = p.CookieHeader,
+                    Uid = p.Uid,
+                    SavedAt = DateTimeOffset.Now,
+                };
         }
 
-        if (string.IsNullOrWhiteSpace(cookieHeader)) return null;
+        var manager = webView.TryGetCookieManager();
+        if (manager is null) return null;
 
-        string? uid = null;
-        foreach (var part in cookieHeader.Split(';'))
-        {
-            var kv = part.Split('=', 2);
-            if (kv.Length == 2 && kv[0].Trim() == "_uid")
-            {
-                uid = kv[1].Trim();
-                break;
-            }
-        }
+        var cookies = await manager.GetCookiesAsync().ConfigureAwait(true);
+        if (cookies is null) return null;
 
-        return uid is null
+        var extracted = ChaoxingCookieHelper.ExtractSession(
+            cookies.Cast<Cookie>().Select(c => (
+                c.Name,
+                c.Value,
+                c.Domain,
+                c.Expires == DateTime.MinValue ? (DateTimeOffset?)null : new DateTimeOffset(c.Expires))));
+
+        return extracted is not { } session
             ? null
             : new ChaoxingSessionFile
             {
-                CookieHeader = cookieHeader,
-                Uid = uid,
+                CookieHeader = session.CookieHeader,
+                Uid = session.Uid,
                 SavedAt = DateTimeOffset.Now,
             };
     }
@@ -88,7 +80,9 @@ public static class ChaoxingLoginService
             if (manager is null) return;
             var cookies = await manager.GetCookiesAsync().ConfigureAwait(true);
             if (cookies is null) return;
-            foreach (var c in cookies.Cast<Cookie>().Where(c => IsChaoxingDomain(c.Domain)).ToList())
+            foreach (var c in cookies.Cast<Cookie>()
+                         .Where(c => ChaoxingCookieHelper.IsChaoxingDomain(c.Domain))
+                         .ToList())
             {
                 try { manager.DeleteCookie(c); }
                 catch (Exception) { /* 单个删除失败继续删其它的 */ }

@@ -175,19 +175,28 @@ public class WidgetWindow : Window
         return null;
     }
 
-    /// <summary>悬停到窗口边缘时把光标换成对应的缩放光标，否则用户发现不了可以缩放。</summary>
+    private static readonly Cursor CursorSizeNS = new(StandardCursorType.SizeNorthSouth);
+    private static readonly Cursor CursorSizeWE = new(StandardCursorType.SizeWestEast);
+    private static readonly Cursor CursorTopLeft = new(StandardCursorType.TopLeftCorner);
+    private static readonly Cursor CursorBottomRight = new(StandardCursorType.BottomRightCorner);
+    private static readonly Cursor CursorTopRight = new(StandardCursorType.TopRightCorner);
+    private static readonly Cursor CursorBottomLeft = new(StandardCursorType.BottomLeftCorner);
+
+    /// <summary>悬停到窗口边缘时把光标换成对应的缩放光标，复用静态实例避免每帧 PointerMoved 分配原生对象。</summary>
     private void OnHoverMoved(object? sender, PointerEventArgs e)
     {
-        Cursor = HitTestResizeEdge(e.GetPosition(this)) switch
+        var target = HitTestResizeEdge(e.GetPosition(this)) switch
         {
-            WindowEdge.North or WindowEdge.South => new Cursor(StandardCursorType.SizeNorthSouth),
-            WindowEdge.West or WindowEdge.East => new Cursor(StandardCursorType.SizeWestEast),
-            WindowEdge.NorthWest => new Cursor(StandardCursorType.TopLeftCorner),
-            WindowEdge.SouthEast => new Cursor(StandardCursorType.BottomRightCorner),
-            WindowEdge.NorthEast => new Cursor(StandardCursorType.TopRightCorner),
-            WindowEdge.SouthWest => new Cursor(StandardCursorType.BottomLeftCorner),
+            WindowEdge.North or WindowEdge.South => CursorSizeNS,
+            WindowEdge.West or WindowEdge.East => CursorSizeWE,
+            WindowEdge.NorthWest => CursorTopLeft,
+            WindowEdge.SouthEast => CursorBottomRight,
+            WindowEdge.NorthEast => CursorTopRight,
+            WindowEdge.SouthWest => CursorBottomLeft,
             _ => Cursor.Default,
         };
+        if (!ReferenceEquals(Cursor, target))
+            Cursor = target;
     }
 
     /// <summary>位置/尺寸变化即视为拖动或缩放中；静止片刻后认为结束，持久化几何信息。</summary>
@@ -203,17 +212,20 @@ public class WidgetWindow : Window
     private void OnDragEndTimerTick(object? sender, EventArgs e)
     {
         _dragEndTimer.Stop();
-        PersistGeometry();
+        PersistGeometry(asyncSave: true);
     }
 
-    private void PersistGeometry()
+    private void PersistGeometry(bool asyncSave = false)
     {
         var settings = AppSettings.Current;
         settings.WidgetX = Position.X;
         settings.WidgetY = Position.Y;
         settings.WidgetW = Width;
         settings.WidgetH = Height;
-        settings.Save();
+        if (asyncSave)
+            _ = System.Threading.Tasks.Task.Run(() => { try { settings.Save(); } catch { } });
+        else
+            settings.Save();
     }
 
     /// <summary>显示并激活（托盘菜单或主界面调用）。</summary>

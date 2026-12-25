@@ -1,0 +1,382 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:background="@drawable/widget_card_bg"
+    android:padding="12dp">
+
+  <!-- Header -->
+  <LinearLayout
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:orientation="horizontal"
+      android:gravity="center_vertical">
+
+    <TextView
+        android:id="@+id/widget_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="待办清单"
+        android:textColor="@color/widget_text_primary"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_summary_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_pill_bg"
+        android:paddingLeft="7dp"
+        android:paddingRight="7dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:text="2 项"
+        android:textColor="@color/widget_pill_text"
+        android:textSize="10.5sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_overdue_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="4dp"
+        android:background="@drawable/widget_danger_pill_bg"
+        android:paddingLeft="7dp"
+        android:paddingRight="7dp"
+        android:paddingTop="2dp"
+        android:paddingBottom="2dp"
+        android:text="1 逾期"
+        android:textColor="@color/widget_danger_text"
+        android:textSize="10.5sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <TextView
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:layout_weight="1" />
+
+    <TextView
+        android:id="@+id/widget_quick_add"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@drawable/widget_pill_bg"
+        android:paddingLeft="9dp"
+        android:paddingRight="9dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:text="+"
+        android:textColor="@color/widget_pill_text"
+        android:textSize="13sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_refresh"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="6dp"
+        android:background="@drawable/widget_pill_bg"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp"
+        android:paddingTop="3dp"
+        android:paddingBottom="3dp"
+        android:text="↻"
+        android:textColor="@color/widget_pill_text"
+        android:textSize="12sp"
+        android:textStyle="bold" />
+  </LinearLayout>
+
+  <!-- 4 static todo rows -->
+  <LinearLayout
+      android:id="@+id/widget_rows_container"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1"
+      android:layout_marginTop="8dp"
+      android:orientation="vertical">
+
+    <!-- Row 0 -->
+    <LinearLayout
+        android:id="@+id/widget_todo_row_0"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="5dp"
+        android:background="@drawable/widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="4dp"
+        android:paddingRight="8dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp">
+
+      <ImageView
+          android:id="@+id/widget_todo_check_0"
+          android:layout_width="30dp"
+          android:layout_height="30dp"
+          android:padding="6dp"
+          android:src="@drawable/widget_check_ring"
+          android:contentDescription="勾选完成" />
+
+      <ImageView
+          android:id="@+id/widget_todo_bar_0"
+          android:layout_width="3dp"
+          android:layout_height="24dp"
+          android:layout_marginStart="2dp"
+          android:src="@drawable/widget_accent_bar"
+          android:contentDescription="" />
+
+      <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:layout_marginStart="8dp"
+          android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_todo_title_0"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="高等数学第 4 章习题"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/widget_todo_meta_0"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="雨课堂 · 今天 23:59"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10.5sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+      </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 1 -->
+    <LinearLayout
+        android:id="@+id/widget_todo_row_1"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="5dp"
+        android:background="@drawable/widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="4dp"
+        android:paddingRight="8dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp">
+
+      <ImageView
+          android:id="@+id/widget_todo_check_1"
+          android:layout_width="30dp"
+          android:layout_height="30dp"
+          android:padding="6dp"
+          android:src="@drawable/widget_check_ring"
+          android:contentDescription="勾选完成" />
+
+      <ImageView
+          android:id="@+id/widget_todo_bar_1"
+          android:layout_width="3dp"
+          android:layout_height="24dp"
+          android:layout_marginStart="2dp"
+          android:src="@drawable/widget_accent_bar"
+          android:contentDescription="" />
+
+      <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:layout_marginStart="8dp"
+          android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_todo_title_1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="英语作文 Unit 3"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/widget_todo_meta_1"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="批改网 · 明天 22:00"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10.5sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+      </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 2 -->
+    <LinearLayout
+        android:id="@+id/widget_todo_row_2"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="5dp"
+        android:background="@drawable/widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="4dp"
+        android:paddingRight="8dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp"
+        android:visibility="gone">
+
+      <ImageView
+          android:id="@+id/widget_todo_check_2"
+          android:layout_width="30dp"
+          android:layout_height="30dp"
+          android:padding="6dp"
+          android:src="@drawable/widget_check_ring"
+          android:contentDescription="勾选完成" />
+
+      <ImageView
+          android:id="@+id/widget_todo_bar_2"
+          android:layout_width="3dp"
+          android:layout_height="24dp"
+          android:layout_marginStart="2dp"
+          android:src="@drawable/widget_accent_bar"
+          android:contentDescription="" />
+
+      <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:layout_marginStart="8dp"
+          android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_todo_title_2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/widget_todo_meta_2"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10.5sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+      </LinearLayout>
+    </LinearLayout>
+
+    <!-- Row 3 -->
+    <LinearLayout
+        android:id="@+id/widget_todo_row_3"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@drawable/widget_row_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="4dp"
+        android:paddingRight="8dp"
+        android:paddingTop="5dp"
+        android:paddingBottom="5dp"
+        android:visibility="gone">
+
+      <ImageView
+          android:id="@+id/widget_todo_check_3"
+          android:layout_width="30dp"
+          android:layout_height="30dp"
+          android:padding="6dp"
+          android:src="@drawable/widget_check_ring"
+          android:contentDescription="勾选完成" />
+
+      <ImageView
+          android:id="@+id/widget_todo_bar_3"
+          android:layout_width="3dp"
+          android:layout_height="24dp"
+          android:layout_marginStart="2dp"
+          android:src="@drawable/widget_accent_bar"
+          android:contentDescription="" />
+
+      <LinearLayout
+          android:layout_width="0dp"
+          android:layout_height="wrap_content"
+          android:layout_weight="1"
+          android:layout_marginStart="8dp"
+          android:orientation="vertical">
+
+        <TextView
+            android:id="@+id/widget_todo_title_3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/widget_text_primary"
+            android:textSize="12.5sp"
+            android:textStyle="bold"
+            android:maxLines="1"
+            android:ellipsize="end" />
+
+        <TextView
+            android:id="@+id/widget_todo_meta_3"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:textColor="@color/widget_text_secondary"
+            android:textSize="10.5sp"
+            android:maxLines="1"
+            android:ellipsize="end" />
+      </LinearLayout>
+    </LinearLayout>
+  </LinearLayout>
+
+  <!-- Empty state -->
+  <LinearLayout
+      android:id="@+id/widget_empty_container"
+      android:layout_width="match_parent"
+      android:layout_height="0dp"
+      android:layout_weight="1"
+      android:gravity="center"
+      android:orientation="vertical"
+      android:visibility="gone">
+
+    <TextView
+        android:id="@+id/widget_empty_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="全部搞定啦"
+        android:textColor="@color/widget_text_primary"
+        android:textSize="14sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/widget_empty_subtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:gravity="center"
+        android:text="暂无未完成作业或待办事项"
+        android:textColor="@color/widget_text_secondary"
+        android:textSize="11.5sp"
+        android:maxLines="2"
+        android:ellipsize="end" />
+  </LinearLayout>
+
+  <!-- Footer -->
+  <TextView
+      android:id="@+id/widget_footer"
+      android:layout_width="match_parent"
+      android:layout_height="wrap_content"
+      android:layout_marginTop="2dp"
+      android:text="点左侧圆圈直接勾选完成"
+      android:textColor="@color/widget_text_secondary"
+      android:textSize="10.5sp"
+      android:maxLines="1"
+      android:ellipsize="end" />
+</LinearLayout>

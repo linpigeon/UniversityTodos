@@ -1,4 +1,22 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <resources>
   <color name="splash_background">#212121</color>
+  <color name="widget_surface">#1A1D24</color>
+  <color name="widget_row_bg">#242833</color>
+  <color name="widget_row_stroke">#333A4A</color>
+  <color name="widget_pill_bg">#26334A</color>
+  <color name="widget_pill_text">#93C5FD</color>
+  <color name="widget_text_primary">#F1F5F9</color>
+  <color name="widget_text_secondary">#94A3B8</color>
+  <color name="widget_text_muted">#64748B</color>
+  <color name="widget_accent">#60A5FA</color>
+  <color name="widget_danger_bg">#451A1A</color>
+  <color name="widget_danger_text">#FCA5A5</color>
+  <color name="widget_check_ring">#64748B</color>
+  <color name="widget_badge_ongoing_bg">#1E3A5F</color>
+  <color name="widget_badge_ongoing_text">#93C5FD</color>
+  <color name="widget_badge_next_bg">#14532D</color>
+  <color name="widget_badge_next_text">#86EFAC</color>
+  <color name="widget_badge_done_bg">#334155</color>
+  <color name="widget_badge_done_text">#94A3B8</color>
 </resources>

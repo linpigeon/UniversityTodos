@@ -5,6 +5,19 @@ const DEFAULT_MAX_PER_USER = 200;
 const DEDUP_WINDOW_MS = 10 * 60 * 1000; // 10 分钟内同 item_id 不重复入箱
 
 /**
+ * 判断通知是否属于单设备专属提醒（测试推送、平台 Cookie 过期提醒）。
+ * 这类通知只应投递给触发它的设备，不应跨设备串台展示。
+ */
+function isDeviceScopedNotification(item) {
+  if (!item || typeof item !== 'object') return false;
+  const kind = String(item.kind || '').trim().toLowerCase();
+  if (kind === 'sessionexpired') return true;
+  const id = String(item.id || item.item_id || '').trim().toLowerCase();
+  if (id.startsWith('test-push:')) return true;
+  return false;
+}
+
+/**
  * 离线通知收件箱（SQLite 持久化）：
  * - 供安卓后台 JobScheduler / WorkManager 定时轻量拉取（GET /v1/notifications?since=<seq>）
  * - 也供桌面端/移动端重连补拉错过的云端通知
@@ -24,6 +37,13 @@ class NotificationStore {
       SELECT seq, item_id, kind, title, body, source_device_id, created_at
       FROM notification_inbox
       WHERE user_id = ? AND item_id = ? AND created_at >= ?
+      ORDER BY seq DESC
+      LIMIT 1
+    `);
+    this.stmtFindRecentForDevice = this.db.prepare(`
+      SELECT seq, item_id, kind, title, body, source_device_id, created_at
+      FROM notification_inbox
+      WHERE user_id = ? AND source_device_id = ? AND item_id = ? AND created_at >= ?
       ORDER BY seq DESC
       LIMIT 1
     `);
@@ -75,7 +95,10 @@ class NotificationStore {
         const body = String(raw.body || '').slice(0, 500);
         if (!title && !body) continue;
 
-        const existing = this.stmtFindRecent.get(userId, itemId, dedupCutoff);
+        const scoped = isDeviceScopedNotification({ id: itemId, kind });
+        const existing = scoped && srcDev
+          ? this.stmtFindRecentForDevice.get(userId, srcDev, itemId, dedupCutoff)
+          : this.stmtFindRecent.get(userId, itemId, dedupCutoff);
         if (existing) {
           saved.push({
             seq: Number(existing.seq),
@@ -113,22 +136,31 @@ class NotificationStore {
 
   /**
    * 增量拉取用户收件箱中 seq > sinceSeq 的通知。
+   * 当传入 options.deviceId 时，自动过滤掉归属其他设备的专属通知（测试推送 / 会话过期）。
    */
-  listSince(userId, sinceSeq = 0, limit = 50) {
+  listSince(userId, sinceSeq = 0, limit = 50, options = {}) {
     const cleanSince = Number.isInteger(sinceSeq) && sinceSeq > 0 ? sinceSeq : 0;
     const cleanLimit = Number.isInteger(limit) ? Math.min(100, Math.max(1, limit)) : 50;
+    const targetDeviceId = typeof options.deviceId === 'string' ? options.deviceId.trim() : '';
     const latestRow = this.stmtLatestSeq.get(userId);
     const latestSeq = Number(latestRow && latestRow.latest_seq) || 0;
     const rows = this.stmtListSince.all(userId, cleanSince, cleanLimit);
-    const items = rows.map((row) => ({
-      seq: Number(row.seq),
-      id: String(row.item_id),
-      kind: String(row.kind || 'homework'),
-      title: String(row.title || ''),
-      body: String(row.body || ''),
-      sourceDeviceId: String(row.source_device_id || ''),
-      createdAt: Number(row.created_at) || 0,
-    }));
+    const items = rows
+      .filter((row) => {
+        if (!targetDeviceId) return true;
+        if (!isDeviceScopedNotification(row)) return true;
+        const srcDev = String(row.source_device_id || '').trim();
+        return !srcDev || srcDev === targetDeviceId;
+      })
+      .map((row) => ({
+        seq: Number(row.seq),
+        id: String(row.item_id),
+        kind: String(row.kind || 'homework'),
+        title: String(row.title || ''),
+        body: String(row.body || ''),
+        sourceDeviceId: String(row.source_device_id || ''),
+        createdAt: Number(row.created_at) || 0,
+      }));
     return { latestSeq, items };
   }
 
@@ -139,4 +171,4 @@ class NotificationStore {
   }
 }
 
-module.exports = { NotificationStore };
+module.exports = { NotificationStore, isDeviceScopedNotification };

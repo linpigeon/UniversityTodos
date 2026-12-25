@@ -147,16 +147,18 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(HasSchoolOaStatus));
         OnPropertyChanged(nameof(UtilitySectionTitle));
         OnPropertyChanged(nameof(UtilitySectionSubtitle));
+        OnPropertyChanged(nameof(SettingsCampusSummary));
     }
 
-    /// <summary>根据模块开关动态刷新侧边栏显示项与「校园工具」分组小标题。</summary>
+    /// <summary>根据模块开关动态刷新侧边栏显示项与「学习平台 / 校园工具」分组小标题。</summary>
     internal void ApplyNavVisibility()
     {
         foreach (var nav in NavItems)
         {
             nav.IsVisible = nav.Key switch
             {
-                "course" => EnableChaoxing,
+                NavKeyChaoxing => EnableChaoxing,
+                NavKeyPigai => EnablePigai,
                 "timetable" => EnableJwAcademic,
                 "exam-info" => EnableJwAcademic,
                 "electricity" => EnableUtilityModule,
@@ -164,23 +166,9 @@ public partial class MainViewModel
             };
         }
 
-        // 「校园工具」分组标题挂在该组第一个可见项上，避免首个项隐藏后分组标题一起消失。
-        var campusToolKeys = new[] { "timetable", "exam-info", "ykt-ppt", "electricity" };
-        var assignedCampusHeader = false;
-        foreach (var key in campusToolKeys)
-        {
-            var nav = NavItems.FirstOrDefault(n => n.Key == key);
-            if (nav is null) continue;
-            if (nav.IsVisible && !assignedCampusHeader)
-            {
-                nav.GroupHeader = "校园工具";
-                assignedCampusHeader = true;
-            }
-            else
-            {
-                nav.GroupHeader = string.Empty;
-            }
-        }
+        // 动态把分组标题挂在每组第一个可见项上，避免首个项隐藏后分组标题一起消失。
+        AssignGroupHeader([NavKeyYkt, NavKeyChaoxing, NavKeyPigai], "学习平台");
+        AssignGroupHeader(["timetable", "exam-info", "electricity"], "校园工具");
 
         // 若当前打开的页面被用户关闭，自动退回默认任务列表。
         if (!EnableUtilityModule && ElectricityOpen)
@@ -191,7 +179,29 @@ public partial class MainViewModel
             ExamInfoOpen = false;
         }
         if (SelectedNav is not null && !SelectedNav.IsVisible)
+        {
             SelectedNav = NavItems[0];
+            OnNavChanged();
+        }
+    }
+
+    private void AssignGroupHeader(string[] keys, string header)
+    {
+        var assigned = false;
+        foreach (var key in keys)
+        {
+            var nav = NavItems.FirstOrDefault(n => n.Key == key);
+            if (nav is null) continue;
+            if (nav.IsVisible && !assigned)
+            {
+                nav.GroupHeader = header;
+                assigned = true;
+            }
+            else
+            {
+                nav.GroupHeader = string.Empty;
+            }
+        }
     }
 
     /// <summary>仅在内存调整模块可见性（供 --androidcheck 等无副作用自检使用，不写盘）。</summary>

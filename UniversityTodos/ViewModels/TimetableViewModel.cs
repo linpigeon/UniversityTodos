@@ -238,20 +238,36 @@ public sealed partial class TimetableDayHeaderViewModel : ViewModelBase
         : DayName;
 
     /// <summary>日期文案（未配置学期基准时为空）。</summary>
-    public string DateText { get; }
+    [ObservableProperty]
+    private string _dateText = string.Empty;
 
     /// <summary>该列完整 ISO 日期（yyyy-MM-dd）。</summary>
-    public string DateIso { get; }
+    [ObservableProperty]
+    private string _dateIso = string.Empty;
 
     /// <summary>按日调休/放假角标（如「调休·周二」「放假」）。</summary>
-    public string OverrideBadge { get; }
+    [ObservableProperty]
+    private string _overrideBadge = string.Empty;
 
     public bool HasOverrideBadge => OverrideBadge.Length > 0;
 
     /// <summary>是否今天（列头高亮）。</summary>
-    public bool IsToday { get; }
+    [ObservableProperty]
+    private bool _isToday;
 
     public bool HasDate => DateText.Length > 0;
+
+    partial void OnDateTextChanged(string value) => OnPropertyChanged(nameof(HasDate));
+
+    partial void OnOverrideBadgeChanged(string value) => OnPropertyChanged(nameof(HasOverrideBadge));
+
+    public void Update(string dateText, string dateIso, bool isToday, string overrideBadge)
+    {
+        DateText = dateText;
+        DateIso = dateIso;
+        IsToday = isToday;
+        OverrideBadge = overrideBadge;
+    }
 }
 
 /// <summary>课表左侧的节次刻度（第 N 节 + 时间）。</summary>
@@ -491,9 +507,13 @@ public sealed partial class TimetableViewModels : ViewModelBase
 
     private double _daysWidth = 900;
 
-    /// <summary>本周是否一节课都没有（空状态提示）。</summary>
+    /// <summary>本周是否一节课都没有。</summary>
     [ObservableProperty]
     private bool _hasBlocks;
+
+    /// <summary>画布中是否完全没有任何可见课块（含非本周课程）：仅全空时才展示空态提示卡片。</summary>
+    [ObservableProperty]
+    private bool _showEmptyState = true;
 
     /// <summary>学期第一周未配置时的提示。</summary>
     public bool ShowTermHint => !HasTermAnchor;
@@ -665,9 +685,13 @@ public sealed partial class TimetableViewModels : ViewModelBase
         }
 
         var maxUsed = TimetableLayout.MaxPeriodOf(drawable.Select(d => (d.Start, d.End)));
+        // 整学期保持一致的网格行数：避免有晚课的周（12 行）与无晚课的周（10 行）在左右切周时
+        // 来回跳变 rowCount / rowHeight，进而触发左侧时间表重建与整页闪动。
+        var termMaxUsed = TimetableLayout.MaxPeriodOf(items.Select(i => (i.StartPeriod, i.EndPeriod)));
 
         var rowCount = TimetableLayout.VisibleRowCount(
-            maxUsed, periods.Count, p => p <= periods.Count && Services.Timetable.IsPeriodDisabled(periods[p - 1]));
+            Math.Max(maxUsed, termMaxUsed), periods.Count,
+            p => p <= periods.Count && Services.Timetable.IsPeriodDisabled(periods[p - 1]));
         _lastMaxUsedPeriod = maxUsed;
 
         var rowHeight = TimetableLayout.ComputeAdaptiveRowHeight(
@@ -707,11 +731,15 @@ public sealed partial class TimetableViewModels : ViewModelBase
         }
 
         var maxColumns = perDayColumns.Count == 0 ? 1 : perDayColumns.Max(d => d.Columns);
-        _daysWidth = TimetableLayout.RequiredDaysWidth(
+        var nextDaysWidth = TimetableLayout.RequiredDaysWidth(
             Math.Max(0, GridWidth - VisiblePeriodColumnWidth), dayCount, maxColumns,
             CompactMode ? CompactMinDayWidth : DesktopMinDayWidth,
             CompactMode ? CompactMinColumnWidth : DesktopMinColumnWidth);
-        OnPropertyChanged(nameof(DaysWidth));
+        if (Math.Abs(_daysWidth - nextDaysWidth) > 0.1)
+        {
+            _daysWidth = nextDaysWidth;
+            OnPropertyChanged(nameof(DaysWidth));
+        }
 
         var spanIndex = 0;
         foreach (var day in drawable.GroupBy(d => d.DisplayDay).ToList())
@@ -765,16 +793,21 @@ public sealed partial class TimetableViewModels : ViewModelBase
         UpdateCurrentTimeLine(weekStart, periods, rowCount, dayCount, rowHeight);
 
         // 所有计算完成后再一次性通知视图，避免 Clear/Add 触发多轮中间布局。
+        // 左侧节次刻度与水平参考线在切周时通常完全不变，相同则复用原集合；
+        // 星期表头在列数与紧凑模式一致时原地更新日期/高亮，避免销毁重建导致闪烁。
+        var periodsUnchanged = PeriodsEquivalent(Periods, nextPeriods);
         Blocks = nextBlocks;
-        Periods = nextPeriods;
-        DayHeaders = nextDayHeaders;
+        if (!periodsUnchanged) Periods = nextPeriods;
+        var headersReused = TryUpdateDayHeadersInPlace(DayHeaders, nextDayHeaders);
+        if (!headersReused) DayHeaders = nextDayHeaders;
         OnPropertyChanged(nameof(Blocks));
-        OnPropertyChanged(nameof(Periods));
-        OnPropertyChanged(nameof(DayHeaders));
+        if (!periodsUnchanged) OnPropertyChanged(nameof(Periods));
+        if (!headersReused) OnPropertyChanged(nameof(DayHeaders));
 
         // 本周真实要上的课数（不含淡化显示的其它周次课）。
         BlockCount = Blocks.Count(b => b.IsCurrentWeek);
         HasBlocks = BlockCount > 0;
+        ShowEmptyState = Blocks.Count == 0;
         NextClassText = BuildNextClassText(Blocks, weekStart, weekNumber);
 
         // 恢复选中（课块是新实例，按稳定键找回）；这一周没有它了就清掉。
@@ -844,6 +877,41 @@ public sealed partial class TimetableViewModels : ViewModelBase
         CurrentTimeLineY = y;
         CurrentTimeLineWidth = dayRect.Width;
         ShowCurrentTimeLine = true;
+    }
+
+    private static bool TryUpdateDayHeadersInPlace(
+        IReadOnlyList<TimetableDayHeaderViewModel> existing,
+        IReadOnlyList<TimetableDayHeaderViewModel> next)
+    {
+        if (existing.Count == 0 || existing.Count != next.Count) return false;
+        for (var i = 0; i < existing.Count; i++)
+        {
+            if (existing[i].Weekday != next[i].Weekday
+                || existing[i].CompactMode != next[i].CompactMode)
+                return false;
+        }
+        for (var i = 0; i < existing.Count; i++)
+            existing[i].Update(next[i].DateText, next[i].DateIso, next[i].IsToday, next[i].OverrideBadge);
+        return true;
+    }
+
+    private static bool PeriodsEquivalent(
+        IReadOnlyList<TimetablePeriodViewModel> a,
+        IReadOnlyList<TimetablePeriodViewModel> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (x.Period != y.Period
+                || x.ShowFullTime != y.ShowFullTime
+                || !string.Equals(x.TimeText, y.TimeText, StringComparison.Ordinal)
+                || Math.Abs(x.Top - y.Top) > 0.05
+                || Math.Abs(x.Height - y.Height) > 0.05)
+                return false;
+        }
+        return true;
     }
 
     private static bool TryParseClockMinutes(string? hhmm, out int minutes)

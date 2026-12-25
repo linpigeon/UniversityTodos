@@ -94,6 +94,16 @@ public sealed partial class PeriodRowViewModel : ViewModelBase
     }
 }
 
+/// <summary>周次 / 星期多选切换芯片项。</summary>
+public sealed partial class SelectableSlotChip(int value, string label) : ViewModelBase
+{
+    public int Value { get; } = value;
+    public string Label { get; } = label;
+
+    [ObservableProperty]
+    private bool _isSelected;
+}
+
 /// <summary>时间表选择器中的单套方案项。</summary>
 public sealed partial class PeriodProfileItemViewModel : ViewModelBase
 {
@@ -196,6 +206,30 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
     /// <summary>当前编辑方案的节次行。</summary>
     public ObservableCollection<PeriodRowViewModel> Rows { get; } = [];
 
+    /// <summary>1~20 周可选芯片（供「启用周次」弹出面板勾选）。</summary>
+    public ObservableCollection<SelectableSlotChip> WeekChoices { get; } =
+        new(Enumerable.Range(1, 20).Select(w => new SelectableSlotChip(w, w.ToString())));
+
+    /// <summary>周一~周日可选芯片（供「启用星期」直接点选）。</summary>
+    public ObservableCollection<SelectableSlotChip> WeekdayChoices { get; } =
+    [
+        new(1, "一"), new(2, "二"), new(3, "三"), new(4, "四"),
+        new(5, "五"), new(6, "六"), new(7, "日"),
+    ];
+
+    /// <summary>「启用周次」按钮摘要文案（如「全部周」「第 1-8 周」「第 1-16(单) 周」）。</summary>
+    public string ActiveWeeksSummary => Timetable.FormatActiveWeeksLabel(ActiveWeeksInput);
+
+    /// <summary>「启用星期」当前状态摘要（如「每天」「周一至周五」「周末」）。</summary>
+    public string ActiveWeekdaysSummary => Timetable.IsDefaultAllWeekdays(ActiveWeekdaysInput)
+        ? "每天"
+        : Timetable.FormatActiveWeekdaysLabel(ActiveWeekdaysInput);
+
+    public bool IsAllWeeksSelected => Timetable.IsDefaultAllWeeks(ActiveWeeksInput);
+    public bool IsAllWeekdaysSelected => Timetable.IsDefaultAllWeekdays(ActiveWeekdaysInput);
+    public bool IsWorkdaysSelected => ActiveWeekdaysInput.Trim() == "1-5";
+    public bool IsWeekendSelected => ActiveWeekdaysInput.Trim() == "6-7";
+
     [ObservableProperty]
     private bool _compactMode;
 
@@ -249,13 +283,19 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         ]);
     }
 
-    /// <summary>加载多套命名时间表进入编辑区。</summary>
+    /// <summary>加载多套命名时间表进入编辑区（无变更时直接短路复用，避免每次进入页面销毁重建全部节次行）。</summary>
     public void LoadProfiles(
         IReadOnlyList<PeriodScheduleProfile>? profiles,
         IReadOnlyList<PeriodSlot>? fallback = null,
         string? preferredProfileId = null)
     {
         var normalized = Timetable.NormalizePeriodSchedules(profiles, fallback);
+
+        if (!IsDirty && ProfilesEquivalent(normalized, preferredProfileId))
+        {
+            SetStatus(string.Empty, isError: false);
+            return;
+        }
 
         _suppressSelectionSync = true;
         try
@@ -280,6 +320,36 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         SetStatus(string.Empty, isError: false);
     }
 
+    private bool ProfilesEquivalent(IReadOnlyList<PeriodScheduleProfile> incoming, string? preferredProfileId)
+    {
+        if (Profiles.Count != incoming.Count || Profiles.Count == 0) return false;
+        if (!string.IsNullOrWhiteSpace(preferredProfileId)
+            && !string.Equals(SelectedProfile?.Id, preferredProfileId, StringComparison.Ordinal))
+            return false;
+
+        for (var i = 0; i < incoming.Count; i++)
+        {
+            var cur = Profiles[i];
+            var next = incoming[i];
+            if (!string.Equals(cur.Id, next.Id, StringComparison.Ordinal)
+                || !string.Equals(cur.Name, next.Name, StringComparison.Ordinal)
+                || !string.Equals(cur.ActiveWeeks, next.ActiveWeeks, StringComparison.Ordinal)
+                || !string.Equals(cur.ActiveWeekdays, next.ActiveWeekdays, StringComparison.Ordinal)
+                || !string.Equals(cur.LocationKeywords, next.LocationKeywords, StringComparison.Ordinal)
+                || cur.Periods.Count != next.Periods.Count)
+                return false;
+
+            for (var j = 0; j < next.Periods.Count; j++)
+            {
+                if (cur.Periods[j].Period != next.Periods[j].Period
+                    || !string.Equals(cur.Periods[j].StartTime, next.Periods[j].StartTime, StringComparison.Ordinal)
+                    || !string.Equals(cur.Periods[j].EndTime, next.Periods[j].EndTime, StringComparison.Ordinal))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     partial void OnSelectedProfileChanged(PeriodProfileItemViewModel? value)
     {
         if (_suppressSelectionSync) return;
@@ -299,6 +369,9 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
 
     partial void OnActiveWeeksInputChanged(string value)
     {
+        OnPropertyChanged(nameof(ActiveWeeksSummary));
+        OnPropertyChanged(nameof(IsAllWeeksSelected));
+        if (!_suppressChipSync) SyncWeekChipsFromInput();
         if (_suppressSelectionSync || _activeProfile is null) return;
         _activeProfile.ActiveWeeks = value;
         IsDirty = true;
@@ -307,10 +380,195 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
 
     partial void OnActiveWeekdaysInputChanged(string value)
     {
+        OnPropertyChanged(nameof(ActiveWeekdaysSummary));
+        OnPropertyChanged(nameof(IsAllWeekdaysSelected));
+        OnPropertyChanged(nameof(IsWorkdaysSelected));
+        OnPropertyChanged(nameof(IsWeekendSelected));
+        if (!_suppressChipSync) SyncWeekdayChipsFromInput();
         if (_suppressSelectionSync || _activeProfile is null) return;
         _activeProfile.ActiveWeekdays = value;
         IsDirty = true;
         if (StatusIsError) SetStatus(string.Empty, isError: false);
+    }
+
+    private bool _suppressChipSync;
+
+    /// <summary>切换单个周次的勾选状态，并自动压缩写回 <see cref="ActiveWeeksInput"/>。</summary>
+    public void ToggleWeek(int week)
+    {
+        var chip = WeekChoices.FirstOrDefault(c => c.Value == week);
+        if (chip is null) return;
+
+        // 从「全部周」（未显式选任何单周）切入点选某一周时，只选中该周
+        chip.IsSelected = !chip.IsSelected;
+        CommitWeekChipsToInput();
+    }
+
+    /// <summary>套用启用周次快捷预设（all / first8 / second8 / odd / even）。</summary>
+    public void ApplyWeeksPreset(string preset)
+    {
+        foreach (var chip in WeekChoices)
+        {
+            chip.IsSelected = preset switch
+            {
+                "first8" => chip.Value is >= 1 and <= 8,
+                "second8" => chip.Value is >= 9 and <= 16,
+                "odd" => chip.Value <= 16 && chip.Value % 2 == 1,
+                "even" => chip.Value <= 16 && chip.Value % 2 == 0,
+                _ => false, // all = 留空表示全部周
+            };
+        }
+
+        CommitWeekChipsToInput();
+    }
+
+    /// <summary>切换单个星期的勾选状态，并自动压缩写回 <see cref="ActiveWeekdaysInput"/>。</summary>
+    public void ToggleWeekday(int weekday)
+    {
+        var chip = WeekdayChoices.FirstOrDefault(c => c.Value == weekday);
+        if (chip is null) return;
+
+        chip.IsSelected = !chip.IsSelected;
+        CommitWeekdayChipsToInput();
+    }
+
+    /// <summary>套用启用星期快捷预设（all / workday / weekend）。</summary>
+    public void ApplyWeekdaysPreset(string preset)
+    {
+        foreach (var chip in WeekdayChoices)
+        {
+            chip.IsSelected = preset switch
+            {
+                "workday" => chip.Value is >= 1 and <= 5,
+                "weekend" => chip.Value is 6 or 7,
+                _ => false, // all = 留空表示每天
+            };
+        }
+
+        CommitWeekdayChipsToInput();
+    }
+
+    private void SyncWeekChipsFromInput()
+    {
+        if (Timetable.IsDefaultAllWeeks(ActiveWeeksInput))
+        {
+            foreach (var c in WeekChoices) c.IsSelected = false;
+            return;
+        }
+
+        try
+        {
+            var parsed = Timetable.ParseActiveWeeks(ActiveWeeksInput);
+            foreach (var c in WeekChoices)
+                c.IsSelected = parsed is not null && parsed.Contains(c.Value);
+        }
+        catch (ArgumentException)
+        {
+            foreach (var c in WeekChoices) c.IsSelected = false;
+        }
+    }
+
+    private void SyncWeekdayChipsFromInput()
+    {
+        if (Timetable.IsDefaultAllWeekdays(ActiveWeekdaysInput))
+        {
+            foreach (var c in WeekdayChoices) c.IsSelected = false;
+            return;
+        }
+
+        try
+        {
+            var parsed = Timetable.ParseActiveWeekdays(ActiveWeekdaysInput);
+            foreach (var c in WeekdayChoices)
+                c.IsSelected = parsed is not null && parsed.Contains(c.Value);
+        }
+        catch (ArgumentException)
+        {
+            foreach (var c in WeekdayChoices) c.IsSelected = false;
+        }
+    }
+
+    private void CommitWeekChipsToInput()
+    {
+        var selected = WeekChoices.Where(c => c.IsSelected).Select(c => c.Value).OrderBy(v => v).ToList();
+        var expr = FormatCompactWeeksExpression(selected, WeekChoices.Count);
+        _suppressChipSync = true;
+        try
+        {
+            if (selected.Count == WeekChoices.Count)
+            {
+                foreach (var c in WeekChoices) c.IsSelected = false;
+            }
+            ActiveWeeksInput = expr;
+        }
+        finally
+        {
+            _suppressChipSync = false;
+        }
+    }
+
+    private void CommitWeekdayChipsToInput()
+    {
+        var selected = WeekdayChoices.Where(c => c.IsSelected).Select(c => c.Value).OrderBy(v => v).ToList();
+        var expr = selected.Count is 0 or 7 ? string.Empty : FormatCompactIntRanges(selected);
+        _suppressChipSync = true;
+        try
+        {
+            if (selected.Count == 7)
+            {
+                foreach (var c in WeekdayChoices) c.IsSelected = false;
+            }
+            ActiveWeekdaysInput = expr;
+        }
+        finally
+        {
+            _suppressChipSync = false;
+        }
+    }
+
+    internal static string FormatCompactWeeksExpression(IReadOnlyList<int> sortedWeeks, int fullCount)
+    {
+        if (sortedWeeks.Count == 0 || sortedWeeks.Count >= fullCount)
+            return string.Empty;
+
+        // 检测纯等差单周或双周序列（至少 2 个点且相邻差恒为 2）
+        if (sortedWeeks.Count >= 2 && sortedWeeks.All(w => w % 2 == sortedWeeks[0] % 2))
+        {
+            var contiguousStep2 = true;
+            for (var i = 1; i < sortedWeeks.Count; i++)
+            {
+                if (sortedWeeks[i] - sortedWeeks[i - 1] != 2)
+                {
+                    contiguousStep2 = false;
+                    break;
+                }
+            }
+            if (contiguousStep2)
+            {
+                var suffix = sortedWeeks[0] % 2 == 1 ? "(单)" : "(双)";
+                return $"{sortedWeeks[0]}-{sortedWeeks[^1]}{suffix}";
+            }
+        }
+
+        return FormatCompactIntRanges(sortedWeeks);
+    }
+
+    private static string FormatCompactIntRanges(IReadOnlyList<int> sorted)
+    {
+        var parts = new List<string>();
+        var i = 0;
+        while (i < sorted.Count)
+        {
+            var start = sorted[i];
+            var end = start;
+            while (i + 1 < sorted.Count && sorted[i + 1] == end + 1)
+            {
+                end = sorted[++i];
+            }
+            parts.Add(start == end ? start.ToString() : $"{start}-{end}");
+            i++;
+        }
+        return string.Join(",", parts);
     }
 
     partial void OnLocationKeywordsInputChanged(string value)
@@ -321,17 +579,17 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         if (StatusIsError) SetStatus(string.Empty, isError: false);
     }
 
-    /// <summary>一键批量生成作息参数（适配全国高校任意上午/下午/晚上节次与课间长度）。</summary>
+    /// <summary>一键批量生成作息参数（使用 decimal? 与 NumericUpDown.Value 对齐，允许清空重输不报转换异常）。</summary>
     [ObservableProperty] private string _genAmStart = "08:00";
-    [ObservableProperty] private int _genAmCount = 4;
+    [ObservableProperty] private decimal? _genAmCount = 4m;
     [ObservableProperty] private string _genPmStart = "14:00";
-    [ObservableProperty] private int _genPmCount = 4;
+    [ObservableProperty] private decimal? _genPmCount = 4m;
     [ObservableProperty] private string _genEveStart = "19:00";
-    [ObservableProperty] private int _genEveCount = 3;
-    [ObservableProperty] private int _genClassMinutes = 45;
-    [ObservableProperty] private int _genShortBreakMinutes = 10;
-    [ObservableProperty] private int _genLongBreakAfter = 2;
-    [ObservableProperty] private int _genLongBreakMinutes = 20;
+    [ObservableProperty] private decimal? _genEveCount = 3m;
+    [ObservableProperty] private decimal? _genClassMinutes = 45m;
+    [ObservableProperty] private decimal? _genShortBreakMinutes = 10m;
+    [ObservableProperty] private decimal? _genLongBreakAfter = 2m;
+    [ObservableProperty] private decimal? _genLongBreakMinutes = 20m;
 
     /// <summary>一键按参数批量生成当前时间表的全部节次。</summary>
     public void GeneratePeriods()
@@ -342,7 +600,23 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
             return;
         }
 
-        var total = Math.Clamp(GenAmCount, 0, 8) + Math.Clamp(GenPmCount, 0, 8) + Math.Clamp(GenEveCount, 0, 6);
+        var amCount = Math.Clamp((int)Math.Round(GenAmCount ?? 0m), 0, 8);
+        var pmCount = Math.Clamp((int)Math.Round(GenPmCount ?? 0m), 0, 8);
+        var eveCount = Math.Clamp((int)Math.Round(GenEveCount ?? 0m), 0, 6);
+        var classMinutes = Math.Clamp((int)Math.Round(GenClassMinutes ?? 45m), 20, 120);
+        var shortBreak = Math.Clamp((int)Math.Round(GenShortBreakMinutes ?? 10m), 0, 60);
+        var longAfter = Math.Clamp((int)Math.Round(GenLongBreakAfter ?? 2m), 0, 6);
+        var longBreak = Math.Clamp((int)Math.Round(GenLongBreakMinutes ?? 20m), 0, 90);
+
+        GenAmCount = amCount;
+        GenPmCount = pmCount;
+        GenEveCount = eveCount;
+        GenClassMinutes = classMinutes;
+        GenShortBreakMinutes = shortBreak;
+        GenLongBreakAfter = longAfter;
+        GenLongBreakMinutes = longBreak;
+
+        var total = amCount + pmCount + eveCount;
         if (total <= 0)
         {
             SetStatus("上午、下午、晚上节数合计至少为 1 节。", isError: true);
@@ -355,18 +629,18 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
         }
 
         var generated = Timetable.GeneratePeriodSlots(
-            GenAmStart.Trim(), Math.Clamp(GenAmCount, 0, 8),
-            GenPmStart.Trim(), Math.Clamp(GenPmCount, 0, 8),
-            GenEveStart.Trim(), Math.Clamp(GenEveCount, 0, 6),
-            Math.Clamp(GenClassMinutes, 20, 120),
-            Math.Clamp(GenShortBreakMinutes, 0, 60),
-            Math.Clamp(GenLongBreakAfter, 0, 6),
-            Math.Clamp(GenLongBreakMinutes, 0, 90));
+            GenAmStart.Trim(), amCount,
+            GenPmStart.Trim(), pmCount,
+            GenEveStart.Trim(), eveCount,
+            classMinutes,
+            shortBreak,
+            longAfter,
+            longBreak);
 
         LoadRows(generated);
         FlushCurrentProfileDraft();
         IsDirty = true;
-        SetStatus($"已按参数生成 {generated.Count} 节作息（每节 {GenClassMinutes} 分钟），点「保存全部时间表」即可生效。", isError: false);
+        SetStatus($"已按参数生成 {generated.Count} 节作息（每节 {classMinutes} 分钟），点「保存全部时间表」即可生效。", isError: false);
     }
 
     /// <summary>一键载入全国高校通用 12 节标准作息（不含特定高校教学楼规则）。</summary>
@@ -683,20 +957,39 @@ public sealed partial class PeriodsEditorViewModel : ViewModelBase
 
     private void LoadRows(IReadOnlyList<PeriodSlot> periods)
     {
-        foreach (var row in Rows) row.PropertyChanged -= OnRowChanged;
-        Rows.Clear();
-
         var source = periods.Count > 0 ? periods : Timetable.DefaultPeriods;
-        foreach (var slot in source)
+
+        // 就地复用已存在的 PeriodRowViewModel 实例，避免 Clear()+Add() 触发整张节次卡片视觉树销毁重建。
+        var reuseCount = Math.Min(Rows.Count, source.Count);
+        for (var i = 0; i < reuseCount; i++)
         {
-            var row = new PeriodRowViewModel(slot.Period, slot.StartTime, slot.EndTime)
+            var row = Rows[i];
+            var slot = source[i];
+            row.PropertyChanged -= OnRowChanged;
+            row.Period = i + 1;
+            row.StartTime = slot.StartTime;
+            row.EndTime = slot.EndTime;
+            row.CompactMode = CompactMode;
+            row.PropertyChanged += OnRowChanged;
+        }
+
+        for (var i = Rows.Count - 1; i >= source.Count; i--)
+        {
+            var removed = Rows[i];
+            removed.PropertyChanged -= OnRowChanged;
+            Rows.RemoveAt(i);
+        }
+
+        for (var i = reuseCount; i < source.Count; i++)
+        {
+            var slot = source[i];
+            var row = new PeriodRowViewModel(i + 1, slot.StartTime, slot.EndTime)
             {
                 CompactMode = CompactMode,
             };
             row.PropertyChanged += OnRowChanged;
             Rows.Add(row);
         }
-        Renumber();
     }
 
     private void FlushCurrentProfileDraft()

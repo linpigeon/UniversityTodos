@@ -12,7 +12,7 @@ namespace UniversityTodos.Services;
 public static class ChaoxingDirectLoginService
 {
     private const string LoginUrl = "https://passport2.chaoxing.com/fanyalogin";
-    private const string Referer = "http://i.chaoxing.com";
+    private const string Referer = "https://i.chaoxing.com";
 
     public static async Task<DirectLoginResult> LoginAsync(
         string account, string password, CancellationToken ct = default)
@@ -55,28 +55,35 @@ public static class ChaoxingDirectLoginService
                 return DirectLoginResult.Fallback($"{message}，可改用网页登录");
             }
 
-            var cookies = handler.CookieContainer.GetCookies(new Uri("https://passport2.chaoxing.com"));
-            var uid = cookies["_uid"]?.Value;
-            if (string.IsNullOrWhiteSpace(uid))
-                return DirectLoginResult.Error("登录成功但未收到 _uid 会话，请改用网页登录");
-
-            var allCookies = new List<Cookie>();
+            // 按业务域优先级收集并去重，防止 passport2 的同名 Cookie 覆盖 mooc1-api / mooc1 业务域。
+            var rawCookies = new List<(string Name, string Value, string Domain, DateTimeOffset? Expires)>();
             foreach (var uri in new[]
             {
-                new Uri("https://passport2.chaoxing.com"),
-                new Uri("https://i.chaoxing.com"),
+                new Uri("https://mooc1-api.chaoxing.com"),
+                new Uri("https://mooc1-2.chaoxing.com"),
                 new Uri("https://mooc1.chaoxing.com"),
+                new Uri("https://mobilelearn.chaoxing.com"),
+                new Uri("https://notice.chaoxing.com"),
+                new Uri("https://i.chaoxing.com"),
+                new Uri("https://passport2.chaoxing.com"),
             })
             {
-                foreach (Cookie cookie in handler.CookieContainer.GetCookies(uri)) allCookies.Add(cookie);
+                foreach (Cookie cookie in handler.CookieContainer.GetCookies(uri))
+                {
+                    var domain = string.IsNullOrWhiteSpace(cookie.Domain) ? uri.Host : cookie.Domain;
+                    var expires = cookie.Expires == DateTime.MinValue ? (DateTimeOffset?)null : new DateTimeOffset(cookie.Expires);
+                    rawCookies.Add((cookie.Name, cookie.Value, domain, expires));
+                }
             }
-            var header = string.Join("; ", allCookies
-                .GroupBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(g => $"{g.First().Name}={g.First().Value}"));
+
+            var extracted = ChaoxingCookieHelper.ExtractSession(rawCookies);
+            if (extracted is not { } extractedSession)
+                return DirectLoginResult.Error("登录成功但未收到 _uid 会话，请改用网页登录");
+
             var session = new ChaoxingSessionFile
             {
-                CookieHeader = header,
-                Uid = uid,
+                CookieHeader = extractedSession.CookieHeader,
+                Uid = extractedSession.Uid,
                 SavedAt = DateTimeOffset.Now,
             };
             await new ChaoxingSessionStore().SaveAsync(session, ct).ConfigureAwait(false);

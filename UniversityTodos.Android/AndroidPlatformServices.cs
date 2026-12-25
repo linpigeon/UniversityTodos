@@ -15,6 +15,18 @@ internal sealed class AndroidPlatformServices : IPlatformServices
     /// <summary>雨课堂（长江雨课堂）App 的包名。</summary>
     private const string YktPackage = "com.xuetangx.ykt";
 
+    /// <summary>超星学习通 App 的包名。</summary>
+    private const string ChaoxingPackage = "com.chaoxing.mobile";
+
+    /// <summary>批改网（句酷）常见 Android 包名候选。</summary>
+    private static readonly string[] PigaiPackages =
+    [
+        "com.pigai.android",
+        "com.jukuu.pigai",
+        "org.pigai.app",
+        "com.pigai.student",
+    ];
+
     private static Context Ctx => Application.Context;
 
     public void OpenUrl(string url)
@@ -158,6 +170,71 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         }
     }
 
+    public bool SupportsNativePlatformApps => true;
+
+    public bool OpenInPlatformApp(Models.TodoSource source, string? url = null)
+    {
+        return source switch
+        {
+            Models.TodoSource.Ykt =>
+                (!string.IsNullOrWhiteSpace(url) && OpenInYktApp(url))
+                || OpenInYktApp(string.Empty)
+                || TryLaunchPackage(YktPackage),
+
+            Models.TodoSource.Chaoxing =>
+                TryLaunchPackage(ChaoxingPackage)
+                || TryLaunchScheme("cxstudy://", ChaoxingPackage),
+
+            Models.TodoSource.Pigai =>
+                TryLaunchAnyPackage(PigaiPackages),
+
+            _ => false,
+        };
+    }
+
+    private static bool TryLaunchAnyPackage(string[] packages)
+    {
+        foreach (var pkg in packages)
+        {
+            if (TryLaunchPackage(pkg))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool TryLaunchPackage(string packageName)
+    {
+        try
+        {
+            var launchIntent = Ctx.PackageManager?.GetLaunchIntentForPackage(packageName);
+            if (launchIntent is null) return false;
+            launchIntent.AddFlags(ActivityFlags.NewTask);
+            Ctx.StartActivity(launchIntent);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private static bool TryLaunchScheme(string uriString, string? packageName = null)
+    {
+        try
+        {
+            var intent = new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(uriString));
+            if (!string.IsNullOrWhiteSpace(packageName))
+                intent.SetPackage(packageName);
+            intent.AddFlags(ActivityFlags.NewTask);
+            Ctx.StartActivity(intent);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     public Task<bool>? ConfirmAsync(
         string title, string message, string confirmText = "确定", string cancelText = "取消")
     {
@@ -278,4 +355,26 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         bool cloudPullEnabled,
         int pullIntervalMinutes) =>
         AndroidBackgroundPushManager.Sync(Ctx, alarms, cloudPullEnabled, pullIntervalMinutes);
+
+    public bool SupportsHomeScreenWidgets => true;
+
+    public void RefreshHomeWidgets() =>
+        Widgets.AndroidWidgetUpdater.RefreshAll(Ctx);
+
+    public string? RequestPinHomeWidget(string widgetKind) =>
+        Widgets.AndroidWidgetUpdater.RequestPin(Ctx, widgetKind);
+
+    public bool SupportsLiveClassNotification => true;
+
+    public bool IsAndroid16LiveUpdatesSupported =>
+        AndroidLiveClassService.IsAndroid16LiveUpdatesSupported();
+
+    public bool CanPostPromotedLiveUpdates =>
+        AndroidLiveClassService.CanPostPromotedLiveUpdates(Ctx);
+
+    public string? OpenLiveUpdatesPermissionSettings() =>
+        AndroidLiveClassService.OpenLiveUpdatesPermissionSettings(Ctx);
+
+    public void SyncLiveClassNotification() =>
+        AndroidLiveClassService.Sync(Ctx);
 }

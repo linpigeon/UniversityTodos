@@ -840,10 +840,4 @@ public partial class JwImportView : UserControl
             vm.AdaptFeedback.StatusMessage = $"导出失败：{ex.Message}";
         }
     }
-
-    private void OnCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
-    {
-        Vm?.AdaptFeedback.Close();
-        Vm?.CloseJwImport();
-    }
 }

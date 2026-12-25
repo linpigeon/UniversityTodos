@@ -12,19 +12,24 @@ internal static class SwipeTransition
 {
     public static void Play(Control target, double fromX, int durationMs = 180)
     {
+        // 先不挂 Transitions 直接落到起始偏移，避免首帧画在 0 后又跳到 fromX 造成闪动。
         var transform = new TranslateTransform(fromX, 0);
-        transform.Transitions =
-        [
-            new DoubleTransition
-            {
-                Property = TranslateTransform.XProperty,
-                Duration = TimeSpan.FromMilliseconds(durationMs),
-                Easing = new CubicEaseOut(),
-            },
-        ];
         target.RenderTransform = transform;
 
-        // 等控件完成本轮可见性切换和布局后再设置终值，确保过渡确实触发。
-        Dispatcher.UIThread.Post(() => transform.X = 0, DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() =>
+        {
+            // 若期间触发了新的滑移动画，放弃陈旧的回调。
+            if (!ReferenceEquals(target.RenderTransform, transform)) return;
+            transform.Transitions =
+            [
+                new DoubleTransition
+                {
+                    Property = TranslateTransform.XProperty,
+                    Duration = TimeSpan.FromMilliseconds(durationMs),
+                    Easing = new CubicEaseOut(),
+                },
+            ];
+            transform.X = 0;
+        }, DispatcherPriority.Render);
     }
 }

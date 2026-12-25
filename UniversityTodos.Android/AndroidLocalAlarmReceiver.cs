@@ -32,6 +32,7 @@ internal sealed class AndroidLocalAlarmReceiver : BroadcastReceiver
                 string.IsNullOrWhiteSpace(title) ? "大学事项综合待办" : title,
                 body ?? string.Empty,
                 string.IsNullOrWhiteSpace(attribution) ? "本地精准提醒" : attribution));
+            Widgets.AndroidWidgetUpdater.RefreshAll(context);
         }
         catch (Exception)
         {

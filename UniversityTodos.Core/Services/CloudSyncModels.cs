@@ -314,6 +314,24 @@ public sealed class CloudPushDeviceRemindersDto
     public int ClassReminderMinutes { get; set; } = 15;
 }
 
+public sealed class CloudPushChannelConfig
+{
+    [JsonPropertyName("type")]
+    public string Type { get; set; } = string.Empty;
+
+    [JsonPropertyName("url")]
+    public string Url { get; set; } = string.Empty;
+
+    [JsonPropertyName("token")]
+    public string Token { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("enabled")]
+    public bool Enabled { get; set; } = true;
+}
+
 public sealed class CloudPushDeviceRegisterRequest
 {
     [JsonPropertyName("contractVersion")]
@@ -330,6 +348,10 @@ public sealed class CloudPushDeviceRegisterRequest
 
     [JsonPropertyName("enableSseNotifications")]
     public bool EnableSseNotifications { get; set; } = true;
+
+    [JsonPropertyName("channels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CloudPushChannelConfig>? Channels { get; set; }
 
     [JsonPropertyName("sessions")]
     public Dictionary<string, string> Sessions { get; set; } = [];
@@ -375,6 +397,82 @@ public sealed class CloudPushDevicePatchRequest
 
     [JsonPropertyName("enableSseNotifications")]
     public bool? EnableSseNotifications { get; set; }
+
+    [JsonPropertyName("channels")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CloudPushChannelConfig>? Channels { get; set; }
+}
+
+public sealed class CloudPushDeviceStatusResponse
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("pushEnabled")]
+    public bool PushEnabled { get; set; }
+
+    [JsonPropertyName("pushCategory")]
+    public string? PushCategory { get; set; }
+
+    [JsonPropertyName("allocatedService")]
+    public string? AllocatedService { get; set; }
+
+    [JsonPropertyName("allocationLabel")]
+    public string? AllocationLabel { get; set; }
+
+    [JsonPropertyName("allocationReady")]
+    public bool AllocationReady { get; set; }
+
+    [JsonPropertyName("allocationReason")]
+    public string? AllocationReason { get; set; }
+
+    [JsonPropertyName("lastPollAt")]
+    public long LastPollAt { get; set; }
+
+    [JsonPropertyName("lastPollError")]
+    public string? LastPollError { get; set; }
+
+    [JsonPropertyName("lastPushAt")]
+    public long LastPushAt { get; set; }
+
+    [JsonPropertyName("lastPushError")]
+    public string? LastPushError { get; set; }
+
+    [JsonPropertyName("activeChannelCount")]
+    public int ActiveChannelCount { get; set; }
+}
+
+public sealed class CloudPushTestResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
+
+    [JsonPropertyName("allocatedService")]
+    public string? AllocatedService { get; set; }
+}
+
+public sealed class CloudPushPollResponse
+{
+    [JsonPropertyName("ok")]
+    public bool Ok { get; set; }
+
+    [JsonPropertyName("skipped")]
+    public bool Skipped { get; set; }
+
+    [JsonPropertyName("reason")]
+    public string? Reason { get; set; }
+
+    [JsonPropertyName("newHomeworkCount")]
+    public int NewHomeworkCount { get; set; }
+
+    [JsonPropertyName("sentCount")]
+    public int SentCount { get; set; }
+
+    [JsonPropertyName("error")]
+    public string? Error { get; set; }
 }
 
 public sealed class CloudAuthDeviceDto
@@ -750,6 +848,122 @@ public sealed class CloudSyncPeriodProfileDto
     public List<CloudSyncPeriodSlotDto> Periods { get; set; } = [];
 }
 
+public sealed class CloudSyncScheduleItemDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = string.Empty;
+
+    [JsonPropertyName("teacher")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Teacher { get; set; }
+
+    [JsonPropertyName("location")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Location { get; set; }
+
+    [JsonPropertyName("weekday")]
+    public int Weekday { get; set; } = 1;
+
+    [JsonPropertyName("startPeriod")]
+    public int StartPeriod { get; set; } = 1;
+
+    [JsonPropertyName("endPeriod")]
+    public int EndPeriod { get; set; } = 2;
+
+    [JsonPropertyName("startWeek")]
+    public int StartWeek { get; set; } = 1;
+
+    [JsonPropertyName("endWeek")]
+    public int EndWeek { get; set; } = 16;
+
+    [JsonPropertyName("weekParity")]
+    public string WeekParity { get; set; } = "Every";
+
+    [JsonPropertyName("startTime")]
+    public string StartTime { get; set; } = "08:00";
+
+    [JsonPropertyName("endTime")]
+    public string EndTime { get; set; } = "09:40";
+
+    [JsonPropertyName("term")]
+    public int Term { get; set; }
+
+    [JsonPropertyName("customColor")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CustomColor { get; set; }
+
+    [JsonPropertyName("credit")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? Credit { get; set; }
+
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
+}
+
+public sealed class CloudSyncScheduleOverrideDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [JsonPropertyName("date")]
+    public string Date { get; set; } = string.Empty;
+
+    [JsonPropertyName("kind")]
+    public string Kind { get; set; } = "CancelCourse";
+
+    [JsonPropertyName("scheduleItemId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ScheduleItemId { get; set; }
+
+    [JsonPropertyName("substituteWeekday")]
+    public int SubstituteWeekday { get; set; }
+
+    [JsonPropertyName("overrideLocation")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OverrideLocation { get; set; }
+
+    [JsonPropertyName("overrideStartPeriod")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OverrideStartPeriod { get; set; }
+
+    [JsonPropertyName("overrideEndPeriod")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? OverrideEndPeriod { get; set; }
+
+    [JsonPropertyName("note")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Note { get; set; }
+}
+
+public sealed class CloudSyncNamedTimetableDto
+{
+    [JsonPropertyName("id")]
+    public string Id { get; set; } = "default";
+
+    [JsonPropertyName("name")]
+    public string Name { get; set; } = "主课表";
+
+    [JsonPropertyName("term")]
+    public int Term { get; set; }
+
+    [JsonPropertyName("termStartDate")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? TermStartDate { get; set; }
+
+    [JsonPropertyName("totalWeeks")]
+    public int TotalWeeks { get; set; } = 20;
+
+    [JsonPropertyName("items")]
+    public List<CloudSyncScheduleItemDto> Items { get; set; } = [];
+
+    [JsonPropertyName("overrides")]
+    public List<CloudSyncScheduleOverrideDto> Overrides { get; set; } = [];
+}
+
 public sealed class CloudSyncSchedulePayload
 {
     [JsonPropertyName("termStartDate")]
@@ -760,6 +974,26 @@ public sealed class CloudSyncSchedulePayload
 
     [JsonPropertyName("periodSchedules")]
     public List<CloudSyncPeriodProfileDto> PeriodSchedules { get; set; } = [];
+
+    [JsonPropertyName("items")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CloudSyncScheduleItemDto>? Items { get; set; }
+
+    [JsonPropertyName("overrides")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CloudSyncScheduleOverrideDto>? Overrides { get; set; }
+
+    [JsonPropertyName("totalWeeks")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TotalWeeks { get; set; }
+
+    [JsonPropertyName("activeTimetableId")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ActiveTimetableId { get; set; }
+
+    [JsonPropertyName("timetables")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<CloudSyncNamedTimetableDto>? Timetables { get; set; }
 }
 
 public sealed class CloudSyncOverviewCardDto
@@ -795,10 +1029,113 @@ public sealed class CloudSyncOverviewCardDto
     public string AccentKind { get; set; } = "accent";
 }
 
+/// <summary>
+/// 跨端同步的软件可移植配置快照（不含本机绝对路径壁纸、窗口像素宽、设备 ID 与任何平台凭据）。
+/// 挂在 <c>overview_cards|default</c> 载荷的可选字段 <c>appConfig</c> 中，
+/// 无需修改线上服务端白名单且与旧版/鸿蒙客户端完全前向兼容。
+/// </summary>
+public sealed class CloudSyncAppConfigPayload
+{
+    [JsonPropertyName("campusProfile")]
+    public string? CampusProfile { get; set; }
+
+    [JsonPropertyName("yktBaseUrl")]
+    public string? YktBaseUrl { get; set; }
+
+    [JsonPropertyName("universityId")]
+    public int? UniversityId { get; set; }
+
+    [JsonPropertyName("term")]
+    public int? Term { get; set; }
+
+    [JsonPropertyName("termStartDate")]
+    public string? TermStartDate { get; set; }
+
+    [JsonPropertyName("schoolOaUrl")]
+    public string? SchoolOaUrl { get; set; }
+
+    [JsonPropertyName("jwLoginUrl")]
+    public string? JwLoginUrl { get; set; }
+
+    [JsonPropertyName("enableChaoxing")]
+    public bool? EnableChaoxing { get; set; }
+
+    [JsonPropertyName("enablePigai")]
+    public bool? EnablePigai { get; set; }
+
+    [JsonPropertyName("enableJwAcademic")]
+    public bool? EnableJwAcademic { get; set; }
+
+    [JsonPropertyName("enableUtilityModule")]
+    public bool? EnableUtilityModule { get; set; }
+
+    [JsonPropertyName("enableZcstCampusServices")]
+    public bool? EnableZcstCampusServices { get; set; }
+
+    [JsonPropertyName("themeModeIndex")]
+    public int? ThemeModeIndex { get; set; }
+
+    [JsonPropertyName("wallpaperOpacityPercent")]
+    public double? WallpaperOpacityPercent { get; set; }
+
+    [JsonPropertyName("openLinksInApp")]
+    public bool? OpenLinksInApp { get; set; }
+
+    [JsonPropertyName("listGroupModeIndex")]
+    public int? ListGroupModeIndex { get; set; }
+
+    [JsonPropertyName("listSortModeIndex")]
+    public int? ListSortModeIndex { get; set; }
+
+    [JsonPropertyName("autoRefreshMinutes")]
+    public int? AutoRefreshMinutes { get; set; }
+
+    [JsonPropertyName("classReminderMinutes")]
+    public int? ClassReminderMinutes { get; set; }
+
+    [JsonPropertyName("notifyOnNewHomework")]
+    public bool? NotifyOnNewHomework { get; set; }
+
+    [JsonPropertyName("notifyDueSoon")]
+    public bool? NotifyDueSoon { get; set; }
+
+    [JsonPropertyName("dueSoonMinutes")]
+    public int? DueSoonMinutes { get; set; }
+
+    [JsonPropertyName("notifyOverdueDaily")]
+    public bool? NotifyOverdueDaily { get; set; }
+
+    [JsonPropertyName("overdueDailyTime")]
+    public string? OverdueDailyTime { get; set; }
+
+    [JsonPropertyName("cloudPushEnabled")]
+    public bool? CloudPushEnabled { get; set; }
+
+    [JsonPropertyName("electricityAccount")]
+    public string? ElectricityAccount { get; set; }
+
+    [JsonPropertyName("electricityRoomLabel")]
+    public string? ElectricityRoomLabel { get; set; }
+
+    [JsonPropertyName("electricityLowThreshold")]
+    public double? ElectricityLowThreshold { get; set; }
+
+    [JsonPropertyName("updateSource")]
+    public string? UpdateSource { get; set; }
+}
+
 public sealed class CloudSyncOverviewCardsPayload
 {
     [JsonPropertyName("cards")]
     public List<CloudSyncOverviewCardDto> Cards { get; set; } = [];
+
+    [JsonPropertyName("widgetMiniCards")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? WidgetMiniCards { get; set; }
+
+    [JsonPropertyName("appConfig")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CloudSyncAppConfigPayload? AppConfig { get; set; }
 }
 
 public sealed record CloudSyncScope(
@@ -813,7 +1150,16 @@ public sealed class CloudSyncDataBag
     public string? TermStartDate { get; set; }
     public List<PeriodSlot> Periods { get; set; } = [];
     public List<PeriodScheduleProfile> PeriodSchedules { get; set; } = [];
+    public List<ScheduleItem>? ScheduleItems { get; set; }
+    public List<ScheduleOverride>? ScheduleOverrides { get; set; }
+    public int? TotalWeeks { get; set; }
+    public string? ActiveTimetableId { get; set; }
+    public List<NamedTimetable>? NamedTimetables { get; set; }
+    /// <summary>远端本次是否下发了具体课表条目/调休/多课表（兼容旧版只传作息时间表时不动本机课程）。</summary>
+    public bool RemoteIncludedScheduleCourses { get; set; }
     public List<OverviewCardConfig> OverviewCards { get; set; } = [];
+    public List<string>? WidgetMiniCards { get; set; }
+    public CloudSyncAppConfigPayload? AppConfig { get; set; }
 }
 
 public sealed class CloudSyncWireChange
@@ -938,4 +1284,5 @@ public sealed record CloudSyncOutcome(
     int PushedCount,
     int PulledCount,
     long ServerRev,
-    string Message);
+    string Message,
+    bool AppConfigChanged = false);

@@ -10,11 +10,9 @@ public partial class MainViewModel
 {
     public YktPptViewModel YktPpt { get; } = new();
 
-    /// <summary>是否显示雨课堂历史课堂 PPT 页（整页覆盖，桌面与移动端共用）。</summary>
+    /// <summary>保留属性供外壳兼容；历史课堂课件现已内嵌在「雨课堂 → 课堂课件」小项中。</summary>
     [ObservableProperty]
     private bool _yktPptOpen;
-
-    private NavItem? _navBeforeYktPpt;
 
     partial void OnYktPptOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
 
@@ -27,40 +25,20 @@ public partial class MainViewModel
         };
     }
 
-    /// <summary>打开雨课堂历史课堂 PPT 页，若已登录则自动拉取课程列表。</summary>
+    /// <summary>打开雨课堂历史课堂 PPT：直接切到「雨课堂 → 课堂课件」标签并自动拉取课程列表。</summary>
     public void OpenYktPpt()
     {
-        ExitSearchForNavigation();
-        var nav = NavItems.FirstOrDefault(item => item.Key == "ykt-ppt");
-        if (nav is not null && !ReferenceEquals(SelectedNav, nav))
-            SelectedNav = nav;
-
-        SettingsOpen = false;
-        TimetableOpen = false;
-        ElectricityOpen = false;
-        ExamInfoOpen = false;
-        JwImportOpen = false;
         DrawerOpen = false;
-        YktPptOpen = true;
-
-        YktPpt.BindApi(_api);
-        if (_api is not null && !YktPpt.HasCourses && !YktPpt.IsLoadingCourses)
-            _ = YktPpt.LoadCoursesAsync();
+        NavigateToPlatform(NavKeyYkt, SubTabPpt);
     }
 
-    /// <summary>关闭雨课堂历史课堂 PPT 页，返回打开它之前的导航项。</summary>
+    /// <summary>关闭雨课堂历史课堂 PPT：若当前停留在「雨课堂 → 课堂课件」，切回雨课堂作业列表。</summary>
     public void CloseYktPpt()
     {
         YktPpt.CancelExport();
-        var restore = _navBeforeYktPpt;
-        _navBeforeYktPpt = null;
-        if (restore is not null && !ReferenceEquals(restore, SelectedNav))
-            SelectedNav = restore;
-        else if (SelectedNav?.Key == "ykt-ppt")
-            SelectedNav = NavItems[0];
-
         YktPptOpen = false;
-        OnNavChanged();
+        if (SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabPpt)
+            SelectPlatformSubTab(SubTabHomework);
     }
 
     /// <summary>刷新雨课堂历史课堂 PPT 的课程与课堂列表。</summary>

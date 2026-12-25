@@ -62,6 +62,10 @@
           </Border>
 
           <StackPanel Spacing="8" Margin="0,4,0,0">
+            <Button x:Name="OpenChaoxingAppButton" Classes="primary" Content="直接打开学习通 App"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    IsVisible="False"
+                    Click="OnOpenChaoxingAppClick" />
             <Button Classes="primary" Content="在学习通中打开该课程"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     IsEnabled="{Binding CanOpenCourse}"
@@ -262,7 +266,11 @@
 
           <!-- 平台直达操作按钮 -->
           <StackPanel Spacing="8" Margin="0,4,0,0" IsVisible="{Binding ShowOpenButton}">
-            <Button Classes="primary" Content="{Binding OpenButtonText}"
+            <Button x:Name="OpenNativeAppButton" Classes="primary" Content="{Binding OpenInNativeAppButtonText}"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    IsVisible="False"
+                    Click="OnOpenInNativeAppClick" />
+            <Button x:Name="OpenSourceWebButton" Classes="primary" Content="{Binding OpenButtonText}"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     Click="OnOpenSourceClick" />
             <Button x:Name="ExternalOpenButton" Classes="outline" Content="使用系统浏览器打开"

@@ -138,6 +138,7 @@ public partial class MainWindow : Window
         }
 
         Activate();
+        _vm?.SetClockPaused(false);
     }
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
@@ -155,6 +156,7 @@ public partial class MainWindow : Window
             if (WindowState != WindowState.Minimized)
                 _stateBeforeHide = WindowState;
             Hide();
+            _vm?.SetClockPaused(true);
         }
     }
 

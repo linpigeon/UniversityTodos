@@ -12,24 +12,173 @@ using UniversityTodos.Models;
 
 namespace UniversityTodos.Services;
 
-/// <summary>学习通登录态失效（列表页被重定向回登录页）。</summary>
+/// <summary>学习通登录态失效（列表页被重定向回登录页或返回登录页 HTML）。</summary>
 public sealed class ChaoxingAuthExpiredException(string message) : Exception(message);
+
+/// <summary>课程任务页（activelist）中的互动待办类型。</summary>
+public enum ChaoxingActivityKind
+{
+    /// <summary>分组任务（<c>activeType == 35</c>）。</summary>
+    GroupTask,
+
+    /// <summary>主题讨论（<c>activeType == 5</c>）。</summary>
+    TopicDiscuss,
+}
+
+public static class ChaoxingActivityKindExtensions
+{
+    public static string ToDisplayLabel(this ChaoxingActivityKind kind) => kind switch
+    {
+        ChaoxingActivityKind.GroupTask => "分组任务",
+        ChaoxingActivityKind.TopicDiscuss => "主题讨论",
+        _ => "活动",
+    };
+
+    public static string IdPrefix(this ChaoxingActivityKind kind) => kind switch
+    {
+        ChaoxingActivityKind.GroupTask => "group",
+        ChaoxingActivityKind.TopicDiscuss => "discuss",
+        _ => "activity",
+    };
+}
+
+/// <summary>学习通 Cookie 按业务域优先级提取、粘贴解析与单键读取工具。</summary>
+public static class ChaoxingCookieHelper
+{
+    private static readonly Dictionary<string, int> DomainPriority = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["mooc1-api.chaoxing.com"] = 7,
+        ["mooc1-2.chaoxing.com"] = 6,
+        ["mooc1.chaoxing.com"] = 5,
+        ["mobilelearn.chaoxing.com"] = 4,
+        ["notice.chaoxing.com"] = 4,
+        [".chaoxing.com"] = 3,
+        ["chaoxing.com"] = 3,
+        ["i.chaoxing.com"] = 2,
+        ["passport2.chaoxing.com"] = 1,
+    };
+
+    /// <summary>判断域名是否属于 <c>chaoxing.com</c> 及其子域。</summary>
+    public static bool IsChaoxingDomain(string? domain)
+    {
+        if (string.IsNullOrWhiteSpace(domain)) return false;
+        var normalized = domain.Trim().ToLowerInvariant();
+        var bare = normalized.StartsWith('.') ? normalized[1..] : normalized;
+        return bare == "chaoxing.com" || bare.EndsWith(".chaoxing.com", StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 从一组 Cookie 中按业务域名优先级去重提取学习通请求头与 <c>_uid</c>，
+    /// 跳过已过期项并防止 <c>passport2.chaoxing.com</c> 同名 Cookie 覆盖业务域。
+    /// </summary>
+    public static (string CookieHeader, string Uid)? ExtractSession(
+        IEnumerable<(string Name, string Value, string Domain, DateTimeOffset? Expires)> cookies,
+        DateTimeOffset? now = null)
+    {
+        var current = now ?? DateTimeOffset.UtcNow;
+        var bestByName = new Dictionary<string, (string Value, int Priority)>(StringComparer.Ordinal);
+
+        foreach (var (name, value, domain, expires) in cookies)
+        {
+            if (string.IsNullOrWhiteSpace(name) || !IsChaoxingDomain(domain)) continue;
+            if (expires is { } exp && exp > DateTimeOffset.MinValue && exp <= current) continue;
+
+            var normalizedDomain = domain.Trim().ToLowerInvariant();
+            var priority = DomainPriority.TryGetValue(normalizedDomain, out var p)
+                ? p
+                : (normalizedDomain.StartsWith('.') ? 2 : 1);
+
+            if (!bestByName.TryGetValue(name, out var existing) || priority > existing.Priority)
+                bestByName[name] = (value, priority);
+        }
+
+        if (!bestByName.TryGetValue("_uid", out var uidEntry) || string.IsNullOrWhiteSpace(uidEntry.Value))
+            return null;
+
+        var header = string.Join("; ", bestByName.Keys
+            .OrderBy(k => k, StringComparer.Ordinal)
+            .Select(k => $"{k}={bestByName[k].Value}"));
+
+        return string.IsNullOrEmpty(header) ? null : (header, uidEntry.Value.Trim());
+    }
+
+    /// <summary>解析手工粘贴或整串 Cookie（支持 <c>Cookie:</c> 前缀、引号包裹、分号/换行分隔，须含非空 <c>_uid</c>）。</summary>
+    public static (string CookieHeader, string Uid)? ParsePastedCookieHeader(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var text = raw.Trim();
+        if (text.StartsWith("cookie:", StringComparison.OrdinalIgnoreCase))
+            text = text["cookie:".Length..].Trim();
+        text = text.Trim('"', '\'');
+
+        var parts = text.Replace("\r\n", "\n", StringComparison.Ordinal).Split([';', '\n']);
+        var pairs = new Dictionary<string, string>(StringComparer.Ordinal);
+        var order = new List<string>();
+
+        foreach (var rawPart in parts)
+        {
+            var part = rawPart.Trim();
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+
+            var name = part[..eq].Trim();
+            var value = part[(eq + 1)..].Trim().Trim('"', '\'');
+            if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(value)) continue;
+
+            if (!pairs.ContainsKey(name))
+                order.Add(name);
+            pairs[name] = value;
+        }
+
+        if (!pairs.TryGetValue("_uid", out var uid) || string.IsNullOrWhiteSpace(uid))
+            return null;
+
+        var normalized = string.Join("; ", order.Select(k => $"{k}={pairs[k]}"));
+        return string.IsNullOrEmpty(normalized) ? null : (normalized, uid);
+    }
+
+    /// <summary>从持久化 Cookie 头中读取指定键值（如 <c>_uid</c>、<c>fid</c>）。</summary>
+    public static string? GetCookieValue(string cookieHeader, string name)
+    {
+        if (string.IsNullOrWhiteSpace(cookieHeader) || string.IsNullOrWhiteSpace(name)) return null;
+
+        foreach (var rawPart in cookieHeader.Split(';'))
+        {
+            var part = rawPart.Trim();
+            var eq = part.IndexOf('=');
+            if (eq <= 0) continue;
+
+            var key = part[..eq].Trim();
+            if (!string.Equals(key, name, StringComparison.Ordinal)) continue;
+
+            var value = part[(eq + 1)..].Trim();
+            return string.IsNullOrEmpty(value) ? null : value;
+        }
+        return null;
+    }
+}
 
 /// <summary>
 /// 学习通（超星）接口客户端。
 /// <para>
-/// 端点均为实测（2026-10，真实账号验证）：作业列表是
+/// 端点均为实测（2026-10 / 2026-12，真实账号验证）：作业列表是
 /// <c>GET /work/stu-work</c>、考试列表是 <c>GET /exam-ans/exam/phone/examcode</c>，
-/// 两者都是服务端渲染的 HTML 而不是 JSON——条目结构简单且有 aria-label 聚合字段，
-/// 用正则解析（脆弱性已在解析处标注；超星改页面结构时需要跟着改）。
+/// 课程首页 <c>stucoursemiddle</c> 与单课作业页 <c>work/getAllWork</c> 均为服务端渲染 HTML；
+/// 课程列表 <c>backclazzdata</c>、通知中心 <c>getNoticeList</c> 及课程任务页活动接口
+/// （<c>activelist</c> / <c>getMyGroupInfo</c> / <c>getTopicDiscussInfo</c>）均为免 <c>enc</c> JSON。
 /// </para>
 /// </summary>
 public sealed partial class ChaoxingApiClient : IDisposable
 {
     private const string HomeworkUrl = ChaoxingUrls.HomeworkList;
-    private const string ExamUrl = "https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode";
+    private const string ExamUrl = ChaoxingUrls.ExamList;
+    private const string MoocApiReferer = "https://mooc1-api.chaoxing.com/";
+    private const string CoursePageReferer = "https://mooc1-2.chaoxing.com/";
+    private const string MobileLearnReferer = "https://mobilelearn.chaoxing.com/";
     private const string NoticeListUrl = "https://notice.chaoxing.com/pc/notice/getNoticeList";
     private const string NoticeReferer = "https://notice.chaoxing.com/pc/notice/myNotice";
+    private const string DesktopUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     private static readonly TimeSpan ChinaOffset = TimeSpan.FromHours(8);
 
     private readonly HttpClient _http;
@@ -41,6 +190,7 @@ public sealed partial class ChaoxingApiClient : IDisposable
         _http = new HttpClient(new SocketsHttpHandler
         {
             AutomaticDecompression = DecompressionMethods.All,
+            UseCookies = false,
         })
         {
             Timeout = TimeSpan.FromSeconds(30),
@@ -72,7 +222,23 @@ public sealed partial class ChaoxingApiClient : IDisposable
         long PersonId,
         string ClazzName,
         string CourseName,
-        bool IsRetired);
+        bool IsRetired,
+        DateTimeOffset? EndDate = null);
+
+    /// <summary>课程「任务」页中的分组任务或主题讨论条目。</summary>
+    public sealed record ChaoxingActivity(
+        long ActiveId,
+        long CourseId,
+        long ClazzId,
+        string CourseName,
+        ChaoxingActivityKind Kind,
+        string Title,
+        TodoStatus Status,
+        string RawStatus,
+        DateTimeOffset? StartDate,
+        DateTimeOffset? EndDate,
+        TimeSpan? Remaining,
+        string SourceUrl);
 
     /// <summary>一个叶子章节的未完成任务点。</summary>
     public sealed record ChaoxingTaskPoint(string ChapterNumber, string Name, int PendingCount);
@@ -120,36 +286,54 @@ public sealed partial class ChaoxingApiClient : IDisposable
         DateTimeOffset? TaskEndAt,
         string? SourceUrl);
 
-    // ---------------- 课程列表（backclazzdata） ----------------
+    // ---------------- 会话校验 & 课程列表（backclazzdata） ----------------
 
-    private const string CourseListUrl =
-        "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1";
+    private const string CourseListUrl = ChaoxingUrls.CourseList;
+
+    /// <summary>探测当前 Cookie 是否真实有效（请求课程列表 JSON 并校验顶层 <c>channelList</c>）。</summary>
+    public async Task<bool> VerifySessionAsync(CancellationToken ct = default)
+    {
+        var json = await GetAsync(CourseListUrl, ct, referer: MoocApiReferer).ConfigureAwait(false);
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.TryGetProperty("channelList", out var channels)
+                   && channels.ValueKind == JsonValueKind.Array;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>
     /// 课程列表。用 <c>backclazzdata</c>：它一次给出 clazzId / courseId / personId /
-    /// 班级名 / 课程名 / 是否结课，正是任务点接口需要的三元组。
+    /// 班级名 / 课程名 / 是否结课（<c>content.state == 1</c>），正是任务点与活动接口需要的三元组。
     /// </summary>
     public async Task<IReadOnlyList<ChaoxingCourse>> GetCoursesAsync(CancellationToken ct = default)
     {
-        var json = await GetAsync(CourseListUrl, ct).ConfigureAwait(false);
+        var json = await GetAsync(CourseListUrl, ct, referer: MoocApiReferer).ConfigureAwait(false);
         return ParseCourses(json);
     }
 
     /// <summary>
     /// 解析课程列表 JSON。
-    /// <c>{ "channelList": [ { "content": { "id": clazzId, "cpi": personId,
-    /// "name": 班级名, "isretire": 0/1, "course": { "data": [ { "id": courseId,
-    /// "name": 课程名 } ] } } } ] }</c>
+    /// <para>
+    /// <b>关键修正</b>：超星 <c>backclazzdata</c> 中 <c>content.state == 1</c> 才是已结课（<c>0</c> 为开课中）；
+    /// <c>content.isretire</c> 是退课相关字段（未结课课程常为 <c>1</c>），不得用于判断结课；
+    /// <c>personId</c> 优先读 <c>content.cpi</c>，缺失或 <c>&lt;= 0</c> 时回退 <c>channel.cpi</c>，并按 <c>(courseId, clazzId)</c> 去重。
+    /// </para>
     /// </summary>
     internal static IReadOnlyList<ChaoxingCourse> ParseCourses(string json)
     {
         var list = new List<ChaoxingCourse>();
-        System.Text.Json.JsonDocument doc;
+        var seen = new HashSet<(long CourseId, long ClazzId)>();
+        JsonDocument doc;
         try
         {
-            doc = System.Text.Json.JsonDocument.Parse(json);
+            doc = JsonDocument.Parse(json);
         }
-        catch (System.Text.Json.JsonException)
+        catch (JsonException)
         {
             return list;
         }
@@ -157,36 +341,40 @@ public sealed partial class ChaoxingApiClient : IDisposable
         using (doc)
         {
             if (!doc.RootElement.TryGetProperty("channelList", out var channels)
-                || channels.ValueKind != System.Text.Json.JsonValueKind.Array)
+                || channels.ValueKind != JsonValueKind.Array)
                 return list;
 
             foreach (var channel in channels.EnumerateArray())
             {
                 if (!channel.TryGetProperty("content", out var content)
-                    || content.ValueKind != System.Text.Json.JsonValueKind.Object)
+                    || content.ValueKind != JsonValueKind.Object)
                     continue;
 
                 var clazzId = ReadLong(content, "id");
-                var personId = ReadLong(content, "cpi");
-                var clazzName = ReadText(content, "name") ?? string.Empty;
-                var retired = ReadLong(content, "isretire") == 1;
+                var contentCpi = ReadLong(content, "cpi");
+                var personId = contentCpi > 0 ? contentCpi : ReadLong(channel, "cpi");
+                var clazzName = (ReadText(content, "name") ?? string.Empty).Trim();
+                // content.state == 1 表示已结课，0 表示开课中；isretire 与 enddate 不可用于判定结课。
+                var retired = ReadLong(content, "state") == 1;
 
                 var courseId = 0L;
                 var courseName = string.Empty;
                 if (content.TryGetProperty("course", out var course)
-                    && course.ValueKind == System.Text.Json.JsonValueKind.Object
+                    && course.ValueKind == JsonValueKind.Object
                     && course.TryGetProperty("data", out var data)
-                    && data.ValueKind == System.Text.Json.JsonValueKind.Array
+                    && data.ValueKind == JsonValueKind.Array
                     && data.GetArrayLength() > 0)
                 {
                     var first = data[0];
                     courseId = ReadLong(first, "id");
-                    courseName = ReadText(first, "name") ?? string.Empty;
+                    courseName = (ReadText(first, "name") ?? string.Empty).Trim();
                 }
 
                 // 三元组缺一就没法查任务点：宁可不显示，也不要拿错课程的数据。
                 if (clazzId <= 0 || courseId <= 0 || personId <= 0) continue;
+                if (!seen.Add((courseId, clazzId))) continue;
 
+                var endDate = ParseOptionalEpochDate(content, "enddate");
                 list.Add(new ChaoxingCourse(
                     CourseId: courseId,
                     ClazzId: clazzId,
@@ -194,7 +382,8 @@ public sealed partial class ChaoxingApiClient : IDisposable
                     ClazzName: clazzName,
                     // 课程名为空时退回班级名，避免界面出现空标题。
                     CourseName: string.IsNullOrWhiteSpace(courseName) ? clazzName : courseName,
-                    IsRetired: retired));
+                    IsRetired: retired,
+                    EndDate: endDate));
             }
         }
 
@@ -577,47 +766,286 @@ public sealed partial class ChaoxingApiClient : IDisposable
 
         foreach (var unit in SplitUnits(block))
         {
-            var marks = new List<(int Pos, int Depth, string Number, string Name, int Count)>();
-
+            var rawNodes = new List<(int Pos, int Depth)>();
             foreach (var (className, depth) in new[] { ("levelfirst", 1), ("leveltwo", 2), ("levelthree", 3) })
             {
                 foreach (Match m in Regex.Matches(unit, $@"class=""{className}[^""]*"""))
-                {
-                    var tail = unit[m.Index..];
-                    if (tail.Length > 4000) tail = tail[..4000];
-
-                    var nameMatch = Regex.Match(tail, @"<span class=""articlename""[^>]*title=""([^""]*)""");
-                    var numMatch = Regex.Match(tail, @"<span class=""chapterNumber"">\s*([^<]*?)\s*</span>");
-                    var countMatch = JobCountRegex().Match(tail);
-                    if (!countMatch.Success) continue;
-
-                    marks.Add((
-                        m.Index,
-                        depth,
-                        numMatch.Success ? numMatch.Groups[1].Value : string.Empty,
-                        nameMatch.Success ? nameMatch.Groups[1].Value : string.Empty,
-                        int.Parse(countMatch.Groups[1].Value)));
-                }
+                    rawNodes.Add((m.Index, depth));
             }
 
-            // 必须按文档位置排序：下面判定「是否有更深层子节点」靠的是位置先后，
-            // 而 marks 是按层级（levelfirst→leveltwo→levelthree）依次收集的，
-            // 不排序会漏掉「leveltwo 在前、它的 levelthree 在后」这种最常见的情形，
-            // 结果是父层汇总值被当成叶子一起算进去（数字偏大）。
-            marks.Sort((a, b) => a.Pos.CompareTo(b.Pos));
+            // 必须先按文档位置排序，才能按紧邻下一个节点边界切片，避免父节点无计数时跨节点误读子节点。
+            rawNodes.Sort((a, b) => a.Pos.CompareTo(b.Pos));
 
-            foreach (var mark in marks)
+            var marks = new List<(int Pos, int Depth, string Number, string Name, int Count)>();
+            for (var i = 0; i < rawNodes.Count; i++)
             {
-                // 之后还有更深层级 → 它是父层汇总，跳过（否则数字会偏大）。
-                var hasDeeperChild = marks.Any(other => other.Pos > mark.Pos && other.Depth > mark.Depth);
-                if (hasDeeperChild) continue;
-                if (mark.Count <= 0) continue;
+                var (pos, depth) = rawNodes[i];
+                var nextPos = i + 1 < rawNodes.Count ? rawNodes[i + 1].Pos : unit.Length;
+                var sliceLength = Math.Clamp(nextPos - pos, 0, 4000);
+                if (sliceLength <= 0) continue;
+
+                var slice = unit.Substring(pos, sliceLength);
+                var countMatch = JobCountRegex().Match(slice);
+                if (!countMatch.Success) continue;
+
+                var nameMatch = ArticleNameRegex().Match(slice);
+                var numMatch = ChapterNumberRegex().Match(slice);
+                var number = numMatch.Success ? DecodeHtml(numMatch.Groups[1].Value).Trim() : string.Empty;
+                var name = nameMatch.Success ? DecodeHtml(nameMatch.Groups[1].Value).Trim() : string.Empty;
+
+                marks.Add((pos, depth, number, name, int.Parse(countMatch.Groups[1].Value)));
+            }
+
+            for (var i = 0; i < marks.Count; i++)
+            {
+                var mark = marks[i];
+                // 仅检查紧邻的下一个已排序节点深度：避免同章内 2.1（无三级子节）被 2.2.1 误杀。
+                var hasDeeperChild = i + 1 < marks.Count && marks[i + 1].Depth > mark.Depth;
+                if (hasDeeperChild || mark.Count <= 0) continue;
 
                 leaves.Add(new ChaoxingTaskPoint(mark.Number, mark.Name, mark.Count));
             }
         }
 
         return new ChaoxingCourseTaskPoints(courseId, leaves.Sum(l => l.PendingCount), leaves);
+    }
+
+    // ---------------- 课程「任务」页活动：分组任务（35）与主题讨论（5） ----------------
+
+    /// <summary>
+    /// 抓取单门课程「任务」页内的分组任务（<c>activeType == 35</c>）与主题讨论（<c>activeType == 5</c>），
+    /// 并对进行中条目补充请求详情接口核验真实提交状态或补全跳转链接。
+    /// </summary>
+    public async Task<IReadOnlyList<ChaoxingActivity>> GetCourseActivitiesAsync(
+        long courseId,
+        long clazzId,
+        long personId,
+        string courseName,
+        string fid,
+        string? uid,
+        CancellationToken ct = default)
+    {
+        var listUrl = ChaoxingUrls.ActiveList(courseId, clazzId, fid);
+        if (listUrl is null) return [];
+
+        var json = await GetAsync(listUrl, ct, referer: MobileLearnReferer).ConfigureAwait(false);
+        var activities = ParseCourseActivities(json, courseId, clazzId, courseName, fid, personId).ToList();
+
+        for (var i = 0; i < activities.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var item = activities[i];
+            if (item.Status != TodoStatus.NotStarted) continue;
+
+            switch (item.Kind)
+            {
+                case ChaoxingActivityKind.GroupTask:
+                {
+                    var infoUrl = ChaoxingUrls.GroupTaskMyInfo(item.ActiveId, uid ?? string.Empty);
+                    if (infoUrl is null) continue;
+                    try
+                    {
+                        var infoJson = await GetAsync(infoUrl, ct, referer: MobileLearnReferer).ConfigureAwait(false);
+                        var (submitted, isMarked) = ParseGroupTaskSubmissionStatus(infoJson);
+                        if (submitted)
+                        {
+                            activities[i] = item with
+                            {
+                                Status = TodoStatus.Completed,
+                                RawStatus = isMarked ? "分组任务 · 已批阅" : "分组任务 · 已提交",
+                            };
+                        }
+                    }
+                    catch (ChaoxingAuthExpiredException)
+                    {
+                        throw;
+                    }
+                    catch (ChaoxingApiException)
+                    {
+                        // 单条分组详情核验失败时保留“未提交”兜底，不中断整课同步。
+                    }
+                    break;
+                }
+
+                case ChaoxingActivityKind.TopicDiscuss:
+                {
+                    var topicUrl = ChaoxingUrls.TopicDiscussInfo(item.ActiveId);
+                    if (topicUrl is null) continue;
+                    try
+                    {
+                        var topicJson = await GetAsync(topicUrl, ct, referer: MobileLearnReferer).ConfigureAwait(false);
+                        var resolvedUrl = ParseTopicDiscussUrl(topicJson, personId);
+                        if (!string.IsNullOrEmpty(resolvedUrl))
+                            activities[i] = item with { SourceUrl = resolvedUrl };
+                    }
+                    catch (ChaoxingAuthExpiredException)
+                    {
+                        throw;
+                    }
+                    catch (ChaoxingApiException)
+                    {
+                        // 单条讨论详情失败时保留任务列表兜底链接。
+                    }
+                    break;
+                }
+            }
+        }
+
+        return activities;
+    }
+
+    /// <summary>解析课程任务流 JSON（<c>activelist</c>），仅提取分组任务（35）与主题讨论（5）。</summary>
+    internal static IReadOnlyList<ChaoxingActivity> ParseCourseActivities(
+        string json,
+        long courseId,
+        long clazzId,
+        string courseName,
+        string fid,
+        long personId)
+    {
+        var results = new List<ChaoxingActivity>();
+        var seen = new HashSet<long>();
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return results;
+        }
+
+        using (doc)
+        {
+            if (!doc.RootElement.TryGetProperty("data", out var dataObj)
+                || dataObj.ValueKind != JsonValueKind.Object
+                || !dataObj.TryGetProperty("activeList", out var activeList)
+                || activeList.ValueKind != JsonValueKind.Array)
+                return results;
+
+            foreach (var item in activeList.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+
+                var activeId = ReadLong(item, "id");
+                if (activeId <= 0 || !seen.Add(activeId)) continue;
+
+                var activeType = ReadLong(item, "activeType");
+                var resolvedType = activeType > 0 ? activeType : ReadLong(item, "type");
+                ChaoxingActivityKind kind;
+                if (resolvedType == 35) kind = ChaoxingActivityKind.GroupTask;
+                else if (resolvedType == 5) kind = ChaoxingActivityKind.TopicDiscuss;
+                else continue;
+
+                var rawTitle = (ReadText(item, "nameOne") ?? string.Empty).Trim();
+                var title = DecodeHtml(string.IsNullOrEmpty(rawTitle) ? kind.ToDisplayLabel() : rawTitle).Trim();
+                var rawRemaining = (ReadText(item, "nameFour") ?? string.Empty).Trim();
+                var statusNum = ReadLong(item, "status");
+                var startDate = ParseOptionalEpochDate(item, "startTime");
+                var endDate = ParseOptionalEpochDate(item, "endTime");
+
+                var (status, rawStatus) = statusNum == 2
+                    ? (TodoStatus.Completed, $"{kind.ToDisplayLabel()} · 已结束")
+                    : (TodoStatus.NotStarted, kind == ChaoxingActivityKind.GroupTask
+                        ? "分组任务 · 未提交"
+                        : "主题讨论 · 进行中");
+
+                var fallbackUrl = kind == ChaoxingActivityKind.GroupTask
+                    ? ChaoxingUrls.GroupTaskDetail(activeId, courseId, clazzId, fid)
+                    : ChaoxingUrls.ActiveListPage(courseId, clazzId, personId);
+
+                results.Add(new ChaoxingActivity(
+                    ActiveId: activeId,
+                    CourseId: courseId,
+                    ClazzId: clazzId,
+                    CourseName: courseName,
+                    Kind: kind,
+                    Title: title,
+                    Status: status,
+                    RawStatus: rawStatus,
+                    StartDate: startDate,
+                    EndDate: endDate,
+                    Remaining: ParseRemaining(rawRemaining),
+                    SourceUrl: fallbackUrl));
+            }
+        }
+
+        return results;
+    }
+
+    /// <summary>解析分组任务详情（<c>getMyGroupInfo</c>）中的小组或个人真实提交状态。</summary>
+    internal static (bool Submitted, bool IsMarked) ParseGroupTaskSubmissionStatus(string json)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return (false, false);
+        }
+
+        using (doc)
+        {
+            if (!doc.RootElement.TryGetProperty("data", out var dataObj)
+                || dataObj.ValueKind != JsonValueKind.Object)
+                return (false, false);
+
+            var hasGroup = dataObj.TryGetProperty("taskGroupInfo", out var groupInfo)
+                           && groupInfo.ValueKind == JsonValueKind.Object;
+            var hasAttend = dataObj.TryGetProperty("pptUserAttend", out var userAttend)
+                            && userAttend.ValueKind == JsonValueKind.Object;
+
+            var groupSubmitted = hasGroup && (
+                ReadLong(groupInfo, "submitStatus") > 0
+                || ReadLong(groupInfo, "stusubnum") > 0
+                || HasNonEmptyValue(groupInfo, "submitTime"));
+
+            var userSubmitted = hasAttend && (
+                ReadLong(userAttend, "status") > 0
+                || HasNonEmptyValue(userAttend, "submittime"));
+
+            var isMarked = hasGroup && (
+                ReadLong(groupInfo, "ifMark") > 0
+                || ReadLong(groupInfo, "ifMarkGroup") > 0);
+
+            return (groupSubmitted || userSubmitted, isMarked);
+        }
+    }
+
+    /// <summary>解析主题讨论详情（<c>getTopicDiscussInfo</c>）的跳转 URL，并补全空 <c>cpi=</c> 参数。</summary>
+    internal static string? ParseTopicDiscussUrl(string json, long personId)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using (doc)
+        {
+            if (!doc.RootElement.TryGetProperty("data", out var dataObj)
+                || dataObj.ValueKind != JsonValueKind.Object)
+                return null;
+
+            var rawUrl = (ReadText(dataObj, "topicV3Url") ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(rawUrl)) return null;
+
+            if (personId > 0)
+            {
+                if (rawUrl.Contains("cpi=&", StringComparison.Ordinal))
+                    rawUrl = rawUrl.Replace("cpi=&", $"cpi={personId}&", StringComparison.Ordinal);
+                else if (rawUrl.EndsWith("cpi=", StringComparison.Ordinal))
+                    rawUrl += personId.ToString(CultureInfo.InvariantCulture);
+            }
+
+            return rawUrl;
+        }
     }
 
     /// <summary>按 <c>&lt;div class="units"&gt;</c> 切出章单元（跳过第一个空片段）。</summary>
@@ -627,54 +1055,98 @@ public sealed partial class ChaoxingApiClient : IDisposable
         for (var i = 1; i < parts.Length; i++) yield return parts[i];
     }
 
-    private static long ReadLong(System.Text.Json.JsonElement e, string name)
+    private static long ReadLong(JsonElement e, string name)
     {
         if (!e.TryGetProperty(name, out var v)) return 0;
         return v.ValueKind switch
         {
-            System.Text.Json.JsonValueKind.Number when v.TryGetInt64(out var l) => l,
-            System.Text.Json.JsonValueKind.String when long.TryParse(v.GetString(), out var s) => s,
+            JsonValueKind.Number when v.TryGetInt64(out var l) => l,
+            JsonValueKind.String when long.TryParse(v.GetString()?.Trim(), out var s) => s,
             _ => 0,
         };
     }
 
-    private static string? ReadText(System.Text.Json.JsonElement e, string name)
-        => e.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String
+    private static string? ReadText(JsonElement e, string name)
+        => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String
             ? v.GetString()
             : null;
+
+    private static bool HasNonEmptyValue(JsonElement e, string name)
+    {
+        if (!e.TryGetProperty(name, out var v)) return false;
+        return v.ValueKind switch
+        {
+            JsonValueKind.Null or JsonValueKind.Undefined => false,
+            JsonValueKind.String => !string.IsNullOrWhiteSpace(v.GetString()),
+            JsonValueKind.Number => v.TryGetInt64(out var n) ? n > 0 : v.GetDouble() > 0,
+            _ => true,
+        };
+    }
+
+    private static DateTimeOffset? ParseOptionalEpochDate(JsonElement e, string name)
+    {
+        var value = ReadLong(e, name);
+        if (value > 1_000_000_000_000L)
+            return DateTimeOffset.FromUnixTimeMilliseconds(value);
+        if (value > 1_000_000_000L)
+            return DateTimeOffset.FromUnixTimeSeconds(value);
+        return null;
+    }
+
+    internal static string DecodeHtml(string text) =>
+        WebUtility.HtmlDecode(text).Replace('\u00A0', ' ');
 
     [GeneratedRegex(@"<input type=""hidden"" value=""(\d+)"" class=""knowledgeJobCount""")]
     private static partial Regex JobCountRegex();
 
+    [GeneratedRegex(@"<span class=""articlename""[^>]*title=""([^""]*)""")]
+    private static partial Regex ArticleNameRegex();
+
+    [GeneratedRegex(@"<span class=""chapterNumber"">\s*([^<]*?)\s*</span>")]
+    private static partial Regex ChapterNumberRegex();
+
+    [GeneratedRegex(@"<li[^>]*data=""(https://mooc1-api\.chaoxing\.com/mooc-ans/android/mtaskmsgspecial[^""]*)""[^>]*>")]
+    private static partial Regex HomeworkLiRegex();
+
+    [GeneratedRegex(@"aria-label=""作业名称(.+?)作业状态(.+?)所属课程(.+?)(?:剩余时间(.+?))?""")]
+    private static partial Regex HomeworkAriaRegex();
+
+    [GeneratedRegex(@"<li[^>]*data=""(/exam-ans/exam/phone/task-exam\?[^""]*)""[\s\S]{0,800}?aria-label='考试名称：(.+?);\s*考试状态：(.+?);\s*(?:剩余时间：(.+?))?\s*'")]
+    private static partial Regex ExamBlockRegex();
+
     public async Task<IReadOnlyList<ChaoxingTask>> GetHomeworkAsync(CancellationToken ct = default)
     {
-        var html = await GetAsync(HomeworkUrl, ct).ConfigureAwait(false);
+        var html = await GetAsync(HomeworkUrl, ct, referer: MoocApiReferer).ConfigureAwait(false);
         return ParseHomework(html);
     }
 
     internal static IReadOnlyList<ChaoxingTask> ParseHomework(string html)
     {
-        // 每条 <li data="{深链}">，内容里有一个 aria-label 聚合字段：
-        // 作业名称{title}作业状态{status}所属课程{course}剩余时间{remaining}（剩余时间可能缺）
+        // 每条 <li data="{深链}">，限定切片在当前 </li> 内（上限 2500 字符），避免跨条目误匹配。
         var items = new List<ChaoxingTask>();
-        foreach (Match li in Regex.Matches(html, @"<li[^>]*data=""(https://mooc1-api\.chaoxing\.com/mooc-ans/android/mtaskmsgspecial[^""]*)""[^>]*>"))
+        foreach (Match li in HomeworkLiRegex().Matches(html))
         {
-            var url = WebUtility.HtmlDecode(li.Groups[1].Value);
+            var url = DecodeHtml(li.Groups[1].Value);
             var taskRefId = GetQueryLong(url, "taskrefId");
             var courseId = GetQueryLong(url, "courseId");
+            if (taskRefId <= 0) continue;
 
-            // aria-label 在同一 li 块内（li 不是嵌套结构，直接向后找最近的 aria-label）
-            var tail = html[li.Index..];
-            var label = Regex.Match(tail, @"aria-label=""作业名称(.+?)作业状态(.+?)所属课程(.+?)(?:剩余时间(.+?))?""");
+            var start = li.Index;
+            var maxLen = Math.Min(html.Length - start, 2500);
+            var endLi = html.IndexOf("</li>", start, maxLen, StringComparison.OrdinalIgnoreCase);
+            var sliceLen = endLi >= 0 ? Math.Min(2500, (endLi - start) + "</li>".Length) : maxLen;
+            var slice = html.Substring(start, sliceLen);
+
+            var label = HomeworkAriaRegex().Match(slice);
             if (!label.Success) continue;
 
             items.Add(new ChaoxingTask(
                 TaskRefId: taskRefId,
                 CourseId: courseId,
-                Title: WebUtility.HtmlDecode(label.Groups[1].Value).Trim(),
-                CourseName: WebUtility.HtmlDecode(label.Groups[3].Value).Trim().Trim('《', '》'),
-                Status: WebUtility.HtmlDecode(label.Groups[2].Value).Trim(),
-                Remaining: ParseRemaining(label.Groups[4].Success ? label.Groups[4].Value : null),
+                Title: DecodeHtml(label.Groups[1].Value).Trim(),
+                CourseName: DecodeHtml(label.Groups[3].Value).Trim().Trim('《', '》'),
+                Status: DecodeHtml(label.Groups[2].Value).Trim(),
+                Remaining: ParseRemaining(label.Groups[4].Success ? DecodeHtml(label.Groups[4].Value) : null),
                 SourceUrl: url,
                 IsExam: false));
         }
@@ -683,31 +1155,28 @@ public sealed partial class ChaoxingApiClient : IDisposable
 
     public async Task<IReadOnlyList<ChaoxingTask>> GetExamsAsync(CancellationToken ct = default)
     {
-        var html = await GetAsync(ExamUrl, ct).ConfigureAwait(false);
+        var html = await GetAsync(ExamUrl, ct, referer: MoocApiReferer).ConfigureAwait(false);
         return ParseExams(html);
     }
 
     internal static IReadOnlyList<ChaoxingTask> ParseExams(string html)
     {
-        // 每条考试：<li data="/exam-ans/exam/phone/task-exam?taskrefId=...">，
-        // 同一块里有 aria-label='考试名称：{title}; 考试状态：{status}; 剩余时间：{remaining}'
-        // （标签文本内部允许换行与缩进）。
         var items = new List<ChaoxingTask>();
-        foreach (Match block in Regex.Matches(html,
-                     @"<li[^>]*data=""(/exam-ans/exam/phone/task-exam\?[^""]*)""[\s\S]{0,800}?aria-label='考试名称：(.+?);\s*考试状态：(.+?);\s*(?:剩余时间：(.+?))?\s*'"))
+        foreach (Match block in ExamBlockRegex().Matches(html))
         {
-            var path = WebUtility.HtmlDecode(block.Groups[1].Value);
+            var path = DecodeHtml(block.Groups[1].Value);
             var taskRefId = GetQueryLong(path, "taskrefId");
             var courseId = GetQueryLong(path, "courseId");
-            var title = WebUtility.HtmlDecode(block.Groups[2].Value).Trim();
+            if (taskRefId <= 0) continue;
 
+            var title = DecodeHtml(block.Groups[2].Value).Trim();
             items.Add(new ChaoxingTask(
                 TaskRefId: taskRefId,
                 CourseId: courseId,
                 Title: title,
-                CourseName: title, // 考试条目的名称就是课程名（页面没有单独课程字段，后续由通知中心反哺真实课程名）
-                Status: WebUtility.HtmlDecode(block.Groups[3].Value).Trim(),
-                Remaining: ParseRemaining(block.Groups[4].Success ? block.Groups[4].Value : null),
+                CourseName: title, // 页面没有单独课程字段，后续由通知中心或课程列表按 CourseId 反哺真实课程名
+                Status: DecodeHtml(block.Groups[3].Value).Trim(),
+                Remaining: ParseRemaining(block.Groups[4].Success ? DecodeHtml(block.Groups[4].Value) : null),
                 SourceUrl: "https://mooc1-api.chaoxing.com" + path,
                 IsExam: true));
         }
@@ -739,20 +1208,21 @@ public sealed partial class ChaoxingApiClient : IDisposable
     }
 
     private async Task<string> GetAsync(string url, CancellationToken ct,
-        string referer = "https://i.chaoxing.com/")
+        string referer = MoocApiReferer)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
         req.Headers.TryAddWithoutValidation("Cookie", _cookieHeader);
-        req.Headers.TryAddWithoutValidation("User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        req.Headers.TryAddWithoutValidation("User-Agent", DesktopUserAgent);
         req.Headers.TryAddWithoutValidation("Referer", referer);
 
-        var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
         var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
-        // 会话失效时超星把列表页重定向回登录页（标题是「登录」）。
-        if (text.Contains("<title>登录</title>", StringComparison.Ordinal)
-            || text.Contains("passport2.chaoxing.com/login", StringComparison.Ordinal))
+        // 会话失效时超星把列表页重定向回登录页（HTTP 200），同时检查最终 URL 与正文。
+        var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
+        if ((!string.IsNullOrEmpty(finalUrl) && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+            || text.Contains("<title>登录</title>", StringComparison.Ordinal)
+            || text.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
             throw new ChaoxingAuthExpiredException("学习通登录态已失效");
 
         if (!resp.IsSuccessStatusCode)
@@ -765,23 +1235,24 @@ public sealed partial class ChaoxingApiClient : IDisposable
         string url,
         IReadOnlyDictionary<string, string> form,
         CancellationToken ct,
-        string referer = "https://i.chaoxing.com/")
+        string referer = MoocApiReferer)
     {
         using var req = new HttpRequestMessage(HttpMethod.Post, url)
         {
             Content = new FormUrlEncodedContent(form),
         };
         req.Headers.TryAddWithoutValidation("Cookie", _cookieHeader);
-        req.Headers.TryAddWithoutValidation("User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        req.Headers.TryAddWithoutValidation("User-Agent", DesktopUserAgent);
         req.Headers.TryAddWithoutValidation("Referer", referer);
         req.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
 
-        var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
         var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
-        if (text.Contains("<title>登录</title>", StringComparison.Ordinal)
-            || text.Contains("passport2.chaoxing.com/login", StringComparison.Ordinal))
+        var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
+        if ((!string.IsNullOrEmpty(finalUrl) && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+            || text.Contains("<title>登录</title>", StringComparison.Ordinal)
+            || text.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
             throw new ChaoxingAuthExpiredException("学习通登录态已失效");
 
         if (!resp.IsSuccessStatusCode)

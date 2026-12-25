@@ -3,12 +3,22 @@ using System;
 namespace UniversityTodos.Services;
 
 /// <summary>
-/// 学习通页面地址。集中在一处，避免「任务点请求」与「界面直达按钮」各拼一份后悄悄分叉。
+/// 学习通页面与接口地址。集中在一处，避免「任务点请求」「互动活动」与「界面直达按钮」各拼一份后悄悄分叉。
 /// </summary>
 public static class ChaoxingUrls
 {
+    /// <summary>超星统一登录页（refer 使用 HTTPS，避免移动端 WebView 明文跳转报错）。</summary>
+    public const string LoginPage =
+        "https://passport2.chaoxing.com/login?loginType=4&newversion=true&refer=https://i.chaoxing.com";
+
     /// <summary>学习通全局作业列表页（跨课程「我的作业」兜底入口，无需课程签名）。</summary>
     public const string HomeworkList = "https://mooc1-api.chaoxing.com/work/stu-work";
+
+    /// <summary>学习通全局考试列表页（服务端渲染 HTML）。</summary>
+    public const string ExamList = "https://mooc1-api.chaoxing.com/exam-ans/exam/phone/examcode";
+
+    /// <summary>课程列表接口（JSON）。</summary>
+    public const string CourseList = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1";
 
     /// <summary>
     /// 课程首页（<c>stucoursemiddle</c>）。
@@ -24,4 +34,45 @@ public static class ChaoxingUrls
         return FormattableString.Invariant(
             $"https://mooc1-2.chaoxing.com/visit/stucoursemiddle?courseid={courseId}&clazzid={clazzId}&vc=1&cpi={personId}");
     }
+
+    /// <summary>课程「任务」页活动列表接口（用于提取分组任务 activeType=35 与主题讨论 activeType=5）。</summary>
+    public static string? ActiveList(long courseId, long clazzId, string fid, long? timestampMs = null)
+    {
+        if (courseId <= 0 || clazzId <= 0) return null;
+        var ts = timestampMs ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var safeFid = Uri.EscapeDataString(string.IsNullOrWhiteSpace(fid) ? "0" : fid.Trim());
+
+        return FormattableString.Invariant(
+            $"https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid={safeFid}&courseId={courseId}&classId={clazzId}&showNotStartedActive=0&_={ts}");
+    }
+
+    /// <summary>分组任务学生端详情页地址。</summary>
+    public static string GroupTaskDetail(long activeId, long courseId, long clazzId, string fid)
+    {
+        var safeFid = Uri.EscapeDataString(string.IsNullOrWhiteSpace(fid) ? "0" : fid.Trim());
+        return FormattableString.Invariant(
+            $"https://mobilelearn.chaoxing.com/page/renwuNew/stu/taskDetailStuForAnswer_new?activeId={activeId}&courseId={courseId}&classId={clazzId}&fid={safeFid}&timetable=0");
+    }
+
+    /// <summary>分组任务个人/小组提交状态核验接口。</summary>
+    public static string? GroupTaskMyInfo(long activeId, string puid)
+    {
+        if (activeId <= 0 || string.IsNullOrWhiteSpace(puid)) return null;
+        var safePuid = Uri.EscapeDataString(puid.Trim());
+        return FormattableString.Invariant(
+            $"https://mobilelearn.chaoxing.com/v2/apis/taskStu/getMyGroupInfo?activeId={activeId}&puid={safePuid}");
+    }
+
+    /// <summary>主题讨论详情信息接口（用于获取 <c>topicV3Url</c> 跳转地址）。</summary>
+    public static string? TopicDiscussInfo(long activeId)
+    {
+        if (activeId <= 0) return null;
+        return FormattableString.Invariant(
+            $"https://mobilelearn.chaoxing.com/v2/apis/discuss/getTopicDiscussInfo?activeId={activeId}");
+    }
+
+    /// <summary>课程任务列表页兜底地址。</summary>
+    public static string ActiveListPage(long courseId, long clazzId, long personId) =>
+        FormattableString.Invariant(
+            $"https://mobilelearn.chaoxing.com/page/active/stuActiveList?courseid={courseId}&clazzid={clazzId}&cpi={personId}&ut=s");
 }

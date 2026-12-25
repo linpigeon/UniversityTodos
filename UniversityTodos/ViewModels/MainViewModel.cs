@@ -133,21 +133,18 @@ public sealed partial class MainViewModel : ViewModelBase
         NavItems =
         [
             new NavItem("myday", "我的一天", "\uF185", "今天到期与已过期的事项", "任务视图"),
-            new NavItem("planned", "计划内", "\uF133", "所有有截止时间的事项，可按来源/课程分组并按时间或优先级排序"),
-            // 图标：方框加一支笔（勾作业的意象）。**不能与「学习通网课」同图标**——
-            // 两者原先都是 \uF19D（学士帽），侧栏上完全分不出来。
-            new NavItem("homework", "作业", "\uF044", "全部作业及其作答进度"),
-            // 课程维度：学习通每门课的未完成任务点数（粒度到小节，不拆成逐条待办）。
-            new NavItem("course", "学习通网课", "\uF19D", "学习通各门课的未完成任务点汇总"),
-            // 课表：整页覆盖展示（网格需要宽度），内容来自教务系统导入。
-            // 图标用黑板：既与「计划内」的日历区分开，也贴合「上课」的意象。
+            new NavItem("planned", "计划内", "\uF133", "全平台有截止时间的未完成待办与自建事项"),
+            new NavItem("completed", "已完成", "\uF058", "全平台已完成与已勾选的待办事项"),
+
+            // 按学习平台分栏：各平台内部再用顶部小项 Tab 细分作业 / 公告 / 课件 / 考试 / 网课任务点。
+            new NavItem(NavKeyYkt, "雨课堂", "\uF19D", "雨课堂作业、课程公告与历史课堂课件", "学习平台"),
+            new NavItem(NavKeyChaoxing, "学习通", "\uF02D", "学习通作业、考试、网课任务点与课程公告"),
+            new NavItem(NavKeyPigai, "批改网", "\uF304", "批改网待完成与已完成英语作文"),
+
+            // 校园工具
             new NavItem("timetable", "课表", "\uF51B", "周课表（可从教务系统一键导入）", "校园工具"),
             new NavItem("exam-info", "考试", "\uF073", "教务考试安排、学分与成绩"),
-            new NavItem("ykt-ppt", "课堂课件", "\uF02D", "雨课堂历史课堂 PPT 预览与 PDF 导出"),
             new NavItem("electricity", "水电费", "\uF0E7", "宿舍电费与水费总览"),
-            new NavItem("announcement", "公告", "\uF0A1", "课程公告，未读的排在前面", "归档与汇总"),
-            new NavItem("completed", "已完成", "\uF058", "已完成与已勾选的待办事项"),
-            new NavItem("all", "全部", "\uF03A", "作业与公告的全部内容"),
         ];
 
         _selectedNav = NavItems[0];
@@ -175,6 +172,8 @@ public sealed partial class MainViewModel : ViewModelBase
         InitYktPpt();
         _listGroupModeIndex = AppSettings.NormalizeListGroupMode(settings.ListGroupModeIndex);
         _listSortModeIndex = AppSettings.NormalizeListSortMode(settings.ListSortModeIndex);
+        if (Avalonia.Application.Current is { } appForTheme)
+            appForTheme.ActualThemeVariantChanged += OnAppActualThemeVariantChanged;
         ApplyTheme();
         // 启动阶段异步解码壁纸，避免 4K/8K 原图在构造函数里阻塞首帧渲染；无界面自检或显式延迟加载时保持跳过/同步可控。
         if (!string.IsNullOrWhiteSpace(settings.WallpaperPath))
@@ -258,9 +257,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
             var localStateVersion = Volatile.Read(ref _localStateVersion);
             var localStateTask = _localStateStore.LoadAsync(ct);
+            var timetableNames = GetCurrentTermTimetableCourseNames();
             var syncTask = Task.Run(
                 () => SourceSyncCoordinator.SyncAsync(
-                    api, _cacheFile, _chaoxingCookie, _pigaiCookie, null, ct), ct);
+                    api, _cacheFile, _chaoxingCookie, _pigaiCookie, null, ct,
+                    timetableCourseNames: timetableNames), ct);
             await Task.WhenAll(syncTask, localStateTask).ConfigureAwait(false);
 
             var batch = syncTask.Result;
@@ -574,6 +575,7 @@ public sealed partial class MainViewModel : ViewModelBase
         EnqueueCloudScheduleUpsert();
         RebuildTimetable();
         RaiseClassReminderHint();
+        NotifyHomeWidgetsDirty();
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
         else _ = ClassReminder.StopAsync();
     }
@@ -647,10 +649,31 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshAppearanceBrushes();
     }
 
+    private void OnAppActualThemeVariantChanged(object? sender, EventArgs e)
+    {
+        if (Dispatcher.UIThread.CheckAccess())
+            RefreshAppearanceBrushes();
+        else
+            Dispatcher.UIThread.Post(RefreshAppearanceBrushes);
+    }
+
     /// <summary>按当前主题与透明度重算四个外观画刷。</summary>
     private void RefreshAppearanceBrushes()
     {
         var dark = IsDark;
+        if (TodoItemViewModel.UpdateTheme(dark))
+        {
+            if (_cache.Count > 0)
+            {
+                for (var i = 0; i < _cache.Count; i++)
+                    _cache[i].NotifyThemeBrushesChanged();
+            }
+            else if (List.Items.Count > 0)
+            {
+                for (var i = 0; i < List.Items.Count; i++)
+                    List.Items[i].NotifyThemeBrushesChanged();
+            }
+        }
         var w = PercentToVeil(WallpaperOpacityPercent);
         VeilOpacity = HasWallpaper ? w : Math.Min(w, 0.35);
         // 无壁纸时侧边栏尽量轻薄以透出 Win11 原生 Mica；有壁纸时随透明度滑块柔和透底。
@@ -661,6 +684,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ListBrush = Translucent(dark ? PanelListDark : PanelListLight, listAlpha);
         SurfaceBrush = Translucent(dark ? PanelSurfaceDark : PanelSurfaceLight, surfaceAlpha);
         VeilBrush = SolidColorBrush.Parse(dark ? "#16191F" : "#F3F6FA");
+        ScheduleMobileWallpaperBake();
     }
 
     /// <summary>滑块百分比换算成「白度」（面板与遮罩共用的不透明度，最低 0.15）。</summary>
@@ -711,14 +735,154 @@ public sealed partial class MainViewModel : ViewModelBase
     partial void OnHasWallpaperChanged(bool value) => RefreshAppearanceBrushes();
 
     private int _wallpaperLoadVersion;
+    private int _wallpaperBakeVersion;
+    private CancellationTokenSource? _wallpaperBakeCts;
+    private Bitmap? _bakedWallpaperImage;
+
+    /// <summary>移动端优先使用的已烘焙遮罩壁纸（无遮罩叠加层，单层 1:1 不透明绘制）；烘焙中回退原始壁纸。</summary>
+    public Bitmap? EffectiveMobileWallpaper => _bakedWallpaperImage ?? WallpaperImage;
+
+    /// <summary>移动端是否需要显示动态半透明遮罩层（壁纸已烘焙完成时关闭，消除滚动期间每帧全屏 Alpha Blend）。</summary>
+    public bool ShowDynamicMobileVeil => HasWallpaper && _bakedWallpaperImage is null;
+
+    partial void OnWallpaperImageChanged(Bitmap? value)
+    {
+        OnPropertyChanged(nameof(EffectiveMobileWallpaper));
+        if (value is null)
+            ClearBakedWallpaper();
+        else
+            ScheduleMobileWallpaperBake(immediate: true);
+    }
+
+    private void ClearBakedWallpaper()
+    {
+        Interlocked.Increment(ref _wallpaperBakeVersion);
+        var prevCts = Interlocked.Exchange(ref _wallpaperBakeCts, null);
+        try { prevCts?.Cancel(); prevCts?.Dispose(); } catch { }
+        var prev = _bakedWallpaperImage;
+        if (prev is null) return;
+        _bakedWallpaperImage = null;
+        OnPropertyChanged(nameof(EffectiveMobileWallpaper));
+        OnPropertyChanged(nameof(ShowDynamicMobileVeil));
+        prev.Dispose();
+    }
+
+    private void ScheduleMobileWallpaperBake(bool immediate = false)
+    {
+        if (!OperatingSystem.IsAndroid()) return;
+        var source = WallpaperImage;
+        if (!HasWallpaper || source is null || Avalonia.Application.Current is null || App.DeferInitialLoad)
+        {
+            ClearBakedWallpaper();
+            return;
+        }
+
+        // 拖动透明度滑块时先回退动态遮罩即时预览，松手 220ms 后再烘焙单层不透明位图。
+        if (!immediate && _bakedWallpaperImage is not null)
+            ClearBakedWallpaper();
+
+        var version = Interlocked.Increment(ref _wallpaperBakeVersion);
+        var prevCts = Interlocked.Exchange(ref _wallpaperBakeCts, new CancellationTokenSource());
+        try { prevCts?.Cancel(); prevCts?.Dispose(); } catch { }
+        var cts = _wallpaperBakeCts!;
+        var veilColor = VeilBrush.Color;
+        var veilOpacity = Math.Clamp(VeilOpacity, 0.0, 1.0);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                if (!immediate)
+                    await Task.Delay(220, cts.Token).ConfigureAwait(false);
+                if (cts.IsCancellationRequested || Volatile.Read(ref _wallpaperBakeVersion) != version)
+                    return;
+
+                var baked = BakeWallpaperWithVeil(source, veilColor, veilOpacity);
+                if (baked is null) return;
+
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (Volatile.Read(ref _wallpaperBakeVersion) != version || !ReferenceEquals(WallpaperImage, source))
+                    {
+                        baked.Dispose();
+                        return;
+                    }
+                    var prev = _bakedWallpaperImage;
+                    _bakedWallpaperImage = baked;
+                    OnPropertyChanged(nameof(EffectiveMobileWallpaper));
+                    OnPropertyChanged(nameof(ShowDynamicMobileVeil));
+                    prev?.Dispose();
+                });
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception) { }
+        });
+    }
+
+    private static WriteableBitmap? BakeWallpaperWithVeil(Bitmap source, Color veilColor, double veilOpacity)
+    {
+        var size = source.PixelSize;
+        if (size.Width <= 0 || size.Height <= 0) return null;
+
+        var format = source.Format ?? Avalonia.Platform.PixelFormats.Bgra8888;
+        var isBgra = format == Avalonia.Platform.PixelFormats.Bgra8888;
+        var isRgba = format == Avalonia.Platform.PixelFormats.Rgba8888;
+        if (!isBgra && !isRgba) return null;
+
+        var wb = new WriteableBitmap(size, source.Dpi, format, Avalonia.Platform.AlphaFormat.Opaque);
+        using (var fb = wb.Lock())
+        {
+            var byteCount = fb.RowBytes * size.Height;
+            source.CopyPixels(new Avalonia.PixelRect(size), fb.Address, byteCount, fb.RowBytes);
+
+            var alpha = (int)Math.Round(Math.Clamp(veilOpacity, 0.0, 1.0) * 256.0);
+            if (alpha > 0)
+            {
+                var invAlpha = 256 - alpha;
+                var vr = veilColor.R * alpha;
+                var vg = veilColor.G * alpha;
+                var vb = veilColor.B * alpha;
+                var rowBuf = new byte[fb.RowBytes];
+
+                for (var y = 0; y < size.Height; y++)
+                {
+                    var rowPtr = IntPtr.Add(fb.Address, y * fb.RowBytes);
+                    System.Runtime.InteropServices.Marshal.Copy(rowPtr, rowBuf, 0, rowBuf.Length);
+                    var limit = size.Width * 4;
+                    if (isBgra)
+                    {
+                        for (var x = 0; x < limit; x += 4)
+                        {
+                            rowBuf[x] = (byte)((rowBuf[x] * invAlpha + vb) >> 8);
+                            rowBuf[x + 1] = (byte)((rowBuf[x + 1] * invAlpha + vg) >> 8);
+                            rowBuf[x + 2] = (byte)((rowBuf[x + 2] * invAlpha + vr) >> 8);
+                            rowBuf[x + 3] = 255;
+                        }
+                    }
+                    else
+                    {
+                        for (var x = 0; x < limit; x += 4)
+                        {
+                            rowBuf[x] = (byte)((rowBuf[x] * invAlpha + vr) >> 8);
+                            rowBuf[x + 1] = (byte)((rowBuf[x + 1] * invAlpha + vg) >> 8);
+                            rowBuf[x + 2] = (byte)((rowBuf[x + 2] * invAlpha + vb) >> 8);
+                            rowBuf[x + 3] = 255;
+                        }
+                    }
+                    System.Runtime.InteropServices.Marshal.Copy(rowBuf, 0, rowPtr, rowBuf.Length);
+                }
+            }
+        }
+        return wb;
+    }
 
     private static Bitmap DecodeWallpaperBitmap(string path)
     {
         using var fs = File.OpenRead(path);
         if (OperatingSystem.IsAndroid())
         {
-            // 手机相册原图动辄 1200 万～5000 万像素，直接全分辨率解码易触发内存不足或滚动卡顿。
-            return Bitmap.DecodeToWidth(fs, 1440);
+            // 按 1080px 宽度封顶解码（贴合主流 1080p 手机屏 1:1 绘制），较 1440px 像素量直降 44%。
+            return Bitmap.DecodeToWidth(fs, 1080);
         }
 
         // 桌面端对大图（> 1MB）按 2560px 宽度封顶解码，既不放大普通小图，也避免 4K/8K 原图占用数十 MB 显存与首帧卡顿。
@@ -829,10 +993,10 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private int _listSortModeIndex;
 
-    /// <summary>分组按钮上的当前值（点击后弹出菜单选择）。</summary>
+    /// <summary>分组按钮上的当前值（点击后弹出菜单选择；平台页已单来源隔离，来源分组自动视为无分组）。</summary>
     public string ListGroupButtonText => ListGroupModeIndex switch
     {
-        1 => "分组：来源",
+        1 when !IsPlatformView => "分组：来源",
         2 => "分组：科目",
         _ => "分组：无",
     };
@@ -883,7 +1047,6 @@ public sealed partial class MainViewModel : ViewModelBase
         if (value?.Key != "timetable") _navBeforeTimetable = value;
         if (value?.Key != "electricity") _navBeforeElectricity = value;
         if (value?.Key != "exam-info") _navBeforeExamInfo = value;
-        if (value?.Key != "ykt-ppt") _navBeforeYktPpt = value;
     }
 
     private NavItem? _navBeforeElectricity;
@@ -1162,12 +1325,12 @@ public sealed partial class MainViewModel : ViewModelBase
         YktPpt.BindApi(_api);
     }
 
-    /// <summary>打开设置页并切到「账号」选项卡。</summary>
+    /// <summary>打开设置页并切到「账号」选项卡（移动端直达学习平台与校园账号页）。</summary>
     public void OpenAccountSettings()
     {
         ExitSearchForNavigation();
         SettingsTabIndex = 1;
-        SettingsMobileSubpage = 1;
+        CurrentMobileSettingsPage = MobileSettingsPage.PlatformAccounts;
         SettingsOpen = true;
         TimetableOpen = false;
         ExamInfoOpen = false;
@@ -1208,6 +1371,7 @@ public sealed partial class MainViewModel : ViewModelBase
         PigaiAutoSubmitCredentials = false;
         LoginPageOpen = null;
         NotifyAccountChanged();
+        ScheduleCloudPushRegistrationSync();
         // 登录成功顺手同步一次，让未完成作文立刻出现在列表里。
         await RefreshAsync().ConfigureAwait(true);
         PigaiLoginService.Log($"adopt: 同步完成 State={State} SyncStatus={SyncStatus}");
@@ -1277,6 +1441,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ChaoxingAutoSubmitCredentials = false;
         LoginPageOpen = null;
         NotifyAccountChanged();
+        ScheduleCloudPushRegistrationSync();
         // 登录成功顺手同步一次，让学习通作业立刻出现在列表里。
         await RefreshAsync().ConfigureAwait(true);
     }
@@ -1494,6 +1659,17 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             await ElectricityReminder.StartAsync(AppSettings.Current.AutoRefreshMinutes).ConfigureAwait(true);
         }
+    }
+
+    /// <summary>收集当前学期课表里的去重课程名，供学习通智能筛选活跃课程使用。</summary>
+    private IReadOnlyList<string> GetCurrentTermTimetableCourseNames()
+    {
+        var items = Services.Timetable.ForTerm(_scheduleFile.Items, CurrentTerm);
+        return items
+            .Select(i => i.Name)
+            .Where(n => !string.IsNullOrWhiteSpace(n))
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>打开课程表（按当前日期定位到本周）。</summary>
@@ -1900,6 +2076,7 @@ public sealed partial class MainViewModel : ViewModelBase
         RebuildTimetable();
         RefreshTodayClasses();
         RaiseClassReminderHint();
+        NotifyHomeWidgetsDirty();
     }
 
     // ---------------- 今天的课（我的一天） ----------------
@@ -1909,7 +2086,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>是否展示「今天的课」数据存在标志（供课程卡片刷新使用）。</summary>
     public bool ShowTodayClasses => !IsSearching && SelectedNav?.Key == "myday" && TodayClasses.Count > 0;
-    public bool ShowEmptyState => !List.HasAnyContent;
+    public bool ShowEmptyState => !ShowEmbeddedYktPpt && !List.HasAnyContent;
 
     /// <summary>重算今天的课程（课表变化、跨天时调用）。</summary>
     private void RefreshTodayClasses()
@@ -1988,6 +2165,7 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
+            EnqueueCloudScheduleUpsert();
             TimetableStatus = "课表已更新。";
         }
         catch (Exception ex)
@@ -2215,15 +2393,8 @@ public sealed partial class MainViewModel : ViewModelBase
                 return $"全站共找到 {matched} 项匹配{filterNote}";
             }
 
-            // 课程视图是另一条通道：按「课程数 / 有未完成的课程数 / 任务点合计」描述。
-            if (SelectedNav?.Key == "course")
-            {
-                var withPending = List.CoursesWithPending;
-                var points = List.Courses.Sum(c => c.PendingTaskPoints);
-                var head = $"{List.CourseCount} 门课程";
-                if (withPending == 0) return $"{head} · 任务点已全部完成";
-                return $"{head} · {withPending} 门有未完成任务点 · 合计 {points} 个";
-            }
+            if (IsPlatformView)
+                return BuildPlatformSubtitle();
 
             var count = List.Count;
             var overdue = List.OverdueCount;
@@ -2232,22 +2403,26 @@ public sealed partial class MainViewModel : ViewModelBase
                 headText += ListGroupModeIndex == 1 ? " · 按来源分组" : " · 按课程分组";
             if (SelectedNav?.Key == "myday")
                 return overdue > 0 ? $"{headText} · 其中 {overdue} 项已过期" : headText;
-            if (SelectedNav?.Key == "announcement")
-                return $"{headText} · 未读 {List.Items.Count(i => !i.IsDone)} 条";
             return headText;
         }
     }
 
     /// <summary>
-    /// 是否显示「隐藏已勾选」开关（仅作业视图且非搜索态有意义）。
+    /// 是否显示「隐藏已完成」开关（雨课堂作业、学习通作业与考试，非搜索态）。
     /// </summary>
-    public bool ShowHideDoneToggle => !IsSearching && SelectedNav?.Key == "homework";
+    public bool ShowHideDoneToggle =>
+        !IsSearching
+        && ((SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabHomework)
+            || (SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab is SubTabHomework or SubTabExam));
 
     /// <summary>
-    /// 是否显示「分组 / 排序」两个下拉框。只在计划内与作业视图（非搜索态）出现：
-    /// 其他视图的排序口径是固定的（如公告按未读、已完成按时间倒序），不该让用户改。
+    /// 是否显示「分组 / 排序」下拉框（计划内、雨课堂作业、学习通作业与考试，非搜索态）。
     /// </summary>
-    public bool ShowListLayoutControls => !IsSearching && SelectedNav?.Key is "planned" or "homework";
+    public bool ShowListLayoutControls =>
+        !IsSearching
+        && (SelectedNav?.Key == "planned"
+            || (SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabHomework)
+            || (SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab is SubTabHomework or SubTabExam));
 
     /// <summary>
     /// 是否显示课程详情面板。
@@ -2278,6 +2453,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </para>
     /// </summary>
     private Avalonia.Threading.DispatcherTimer? _clockTimer;
+    private bool _clockPaused;
 
     /// <summary>上次刷新时所在的日期，用于判断是否需要重算按天分组的筛选（我的一天 / 今天到期）。</summary>
     private DateOnly _lastClockDate;
@@ -2293,27 +2469,54 @@ public sealed partial class MainViewModel : ViewModelBase
             Interval = TimeSpan.FromMinutes(1),
         };
         _clockTimer.Tick += (_, _) => RefreshTimeDependentState();
-        _clockTimer.Start();
+        if (!_clockPaused) _clockTimer.Start();
+    }
+
+    /// <summary>窗口隐藏到托盘或 Android 退至后台时暂停分钟时钟；恢复前台后立即补刷一次。</summary>
+    public void SetClockPaused(bool paused)
+    {
+        if (_clockPaused == paused) return;
+        _clockPaused = paused;
+        if (_clockTimer is null) return;
+
+        if (paused)
+        {
+            _clockTimer.Stop();
+        }
+        else
+        {
+            RefreshTimeDependentState();
+            _clockTimer.Start();
+        }
     }
 
     /// <summary>重新通知时间相关的派生属性；跨天时额外重算筛选与角标。</summary>
     private void RefreshTimeDependentState()
     {
-        // 通常只更新文本，不重建集合；跨过 3/5/7 天边界时还要重排优先级视图。
+        // 通常只差量更新实际变动的文本，不重建集合；跨过 3/5/7 天边界时还要重排优先级视图。
         var priorityChanged = false;
+        var anyDynamicChanged = false;
         foreach (var item in _cache)
         {
+            if (item.IsEffectivelyCompleted || item.Model.EffectiveDueAt is null) continue;
             var previousPriority = item.Model.EffectivePriority;
+            var previousMeta = item.CardMetaLine;
             item.Refresh();
             priorityChanged |= previousPriority != item.Model.EffectivePriority;
+            anyDynamicChanged |= !string.Equals(previousMeta, item.CardMetaLine, StringComparison.Ordinal);
         }
 
         var today = DateOnly.FromDateTime(DateTimeOffset.Now.Date);
         if (today == _lastClockDate)
         {
-            if (priorityChanged && ListSortModeIndex == 1 && SelectedNav?.Key is "planned" or "homework")
+            if (priorityChanged && ListSortModeIndex == 1 && ShowListLayoutControls)
                 ApplyFilter();
-            OnPropertyChanged(nameof(ListSubtitle));
+            if (anyDynamicChanged || priorityChanged)
+                OnPropertyChanged(nameof(ListSubtitle));
+            if (ShowOverviewStrip)
+                RefreshOverviewCards(force: true);
+            else
+                _overviewCardsDirty = true;
             return;
         }
 
@@ -2380,7 +2583,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
         await Task.WhenAll(localStateTask, manualTodoTask, todoCacheTask).ConfigureAwait(true);
         _localState = localStateTask.Result;
-        _ = InitializeCloudSyncAsync();
+        if (!OperatingSystem.IsAndroid() || App.DeferInitialLoad)
+            _ = InitializeCloudSyncAsync();
 
         // 待办先上缓存：首屏列表秒开，网络同步在后台追平。
         // 缓存加载时已做合法性校验（坏条目在 TodoCacheStore 里被丢弃）。
@@ -2453,17 +2657,13 @@ public sealed partial class MainViewModel : ViewModelBase
         var jwSession = jwSessionTask.Result;
         if (jwSession is not null)
         {
-            JwSessionStatus = "教务系统：登录状态已加密保存，正在校验并启动保活…";
-            if (!App.DeferInitialLoad && !string.IsNullOrWhiteSpace(JwEffectiveLoginUrl))
-                JwKeepAlive.Start(JwEffectiveLoginUrl, probeImmediately: true);
+            JwSessionStatus = "教务系统：登录状态已加密保存，等待校验并启动保活…";
         }
 
         var campusSsoSession = await waterSessionTask.ConfigureAwait(true);
         if (campusSsoSession is not null && EnableZcstCampusServices)
         {
-            PortalSessionStatus = "信息门户：统一认证会话已加密保存，正在校验并启动保活…";
-            if (!App.DeferInitialLoad)
-                PortalKeepAlive.Start(probeImmediately: true);
+            PortalSessionStatus = "信息门户：统一认证会话已加密保存，等待校验并启动保活…";
         }
 
         var saved = sessionLoadTask.Result;
@@ -2484,6 +2684,21 @@ public sealed partial class MainViewModel : ViewModelBase
             AuthWarning = FormatYktAuthFailureWarning(saved.LastAuthFailureCode);
             saved = null;
         }
+
+        // Android 冷启动错峰：先让首屏缓存视图与手势完全就绪，延迟 1.2 秒再启动云同步、教务保活与三平台全量网络拉取，
+        // 避免首帧渲染与 17 门课程并发网络解析争抢主线程与 CPU。
+        if (OperatingSystem.IsAndroid() && !App.DeferInitialLoad)
+        {
+            State = AppState.Ready;
+            await Task.Delay(1200).ConfigureAwait(true);
+            _ = InitializeCloudSyncAsync();
+        }
+
+        if (jwSession is not null && !App.DeferInitialLoad && !string.IsNullOrWhiteSpace(JwEffectiveLoginUrl))
+            JwKeepAlive.Start(JwEffectiveLoginUrl, probeImmediately: true);
+
+        if (campusSsoSession is not null && EnableZcstCampusServices && !App.DeferInitialLoad)
+            PortalKeepAlive.Start(probeImmediately: true);
 
         if (saved is { HasValue: true })
         {
@@ -2976,6 +3191,8 @@ public sealed partial class MainViewModel : ViewModelBase
         _sessionFile = file;
         await _sessionStore.SaveAsync(file).ConfigureAwait(true);
         SessionDiagnostics.Write(eventName, file, authFailure?.FormatDiagnosticDetail());
+        if (newLogin || eventName is "refreshed" or "shared-import")
+            ScheduleCloudPushRegistrationSync();
     }
 
     private async Task RecordSessionValidatedAsync()
@@ -3446,27 +3663,57 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(SettingsTab3Active));
     }
 
-    /// <summary>移动端设置页层级：-1 = Material 3 分组主页；0~3 = 对应二级详情页。</summary>
+    /// <summary>移动端设置页当前所在页面：Hub 为分组主页，其余为直达扁平子页（无电脑端折叠下拉框）。</summary>
     [ObservableProperty]
-    private int _settingsMobileSubpage = -1;
+    private MobileSettingsPage _currentMobileSettingsPage = MobileSettingsPage.Hub;
 
-    public bool SettingsMobileAtHub => SettingsMobileSubpage < 0;
-    public bool SettingsMobileInSubpage => SettingsMobileSubpage >= 0;
+    public bool SettingsMobileAtHub => CurrentMobileSettingsPage == MobileSettingsPage.Hub;
+    public bool SettingsMobileInSubpage => CurrentMobileSettingsPage != MobileSettingsPage.Hub;
 
-    public string SettingsMobileSubpageTitle => SettingsMobileSubpage switch
+    public bool IsMobileSettingsCloudAccount => CurrentMobileSettingsPage == MobileSettingsPage.CloudAccount;
+    public bool IsMobileSettingsPlatformAccounts => CurrentMobileSettingsPage == MobileSettingsPage.PlatformAccounts;
+    public bool IsMobileSettingsCampus => CurrentMobileSettingsPage == MobileSettingsPage.Campus;
+    public bool IsMobileSettingsTimetable => CurrentMobileSettingsPage == MobileSettingsPage.Timetable;
+    public bool IsMobileSettingsUtility => CurrentMobileSettingsPage == MobileSettingsPage.Utility;
+    public bool IsMobileSettingsAppearance => CurrentMobileSettingsPage == MobileSettingsPage.Appearance;
+    public bool IsMobileSettingsSyncReminder => CurrentMobileSettingsPage == MobileSettingsPage.SyncReminder;
+    public bool IsMobileSettingsCloudPush => CurrentMobileSettingsPage == MobileSettingsPage.CloudPush;
+    public bool IsMobileSettingsWidgets => CurrentMobileSettingsPage == MobileSettingsPage.Widgets;
+    public bool IsMobileSettingsUpdateAbout => CurrentMobileSettingsPage == MobileSettingsPage.UpdateAbout;
+    public bool IsMobileSettingsBackupStatus => CurrentMobileSettingsPage == MobileSettingsPage.BackupStatus;
+
+    public string SettingsMobileSubpageTitle => CurrentMobileSettingsPage switch
     {
-        0 => "通用与提醒",
-        1 => "平台账号与资料",
-        2 => "课程表与作息",
-        3 => "关于与更新",
+        MobileSettingsPage.CloudAccount => "云账号与配置云同步",
+        MobileSettingsPage.PlatformAccounts => "学习平台与校园账号",
+        MobileSettingsPage.Campus => "校园环境与功能模块",
+        MobileSettingsPage.Timetable => "课程表与作息",
+        MobileSettingsPage.Utility => UtilitySectionTitle,
+        MobileSettingsPage.Appearance => "外观与壁纸",
+        MobileSettingsPage.SyncReminder => "同步与提醒",
+        MobileSettingsPage.CloudPush => "云推送与实况通知",
+        MobileSettingsPage.Widgets => "桌面小组件",
+        MobileSettingsPage.UpdateAbout => "应用更新与关于",
+        MobileSettingsPage.BackupStatus => "数据备份与运行状态",
         _ => "设置",
     };
 
-    partial void OnSettingsMobileSubpageChanged(int value)
+    partial void OnCurrentMobileSettingsPageChanged(MobileSettingsPage value)
     {
         OnPropertyChanged(nameof(SettingsMobileAtHub));
         OnPropertyChanged(nameof(SettingsMobileInSubpage));
         OnPropertyChanged(nameof(SettingsMobileSubpageTitle));
+        OnPropertyChanged(nameof(IsMobileSettingsCloudAccount));
+        OnPropertyChanged(nameof(IsMobileSettingsPlatformAccounts));
+        OnPropertyChanged(nameof(IsMobileSettingsCampus));
+        OnPropertyChanged(nameof(IsMobileSettingsTimetable));
+        OnPropertyChanged(nameof(IsMobileSettingsUtility));
+        OnPropertyChanged(nameof(IsMobileSettingsAppearance));
+        OnPropertyChanged(nameof(IsMobileSettingsSyncReminder));
+        OnPropertyChanged(nameof(IsMobileSettingsCloudPush));
+        OnPropertyChanged(nameof(IsMobileSettingsWidgets));
+        OnPropertyChanged(nameof(IsMobileSettingsUpdateAbout));
+        OnPropertyChanged(nameof(IsMobileSettingsBackupStatus));
     }
 
     public string SettingsThemeSummary
@@ -3480,6 +3727,32 @@ public sealed partial class MainViewModel : ViewModelBase
                 _ => "跟随系统",
             };
             return HasWallpaper ? $"{theme} · 自定义壁纸" : theme;
+        }
+    }
+
+    public string SettingsCloudAccountSummary
+    {
+        get
+        {
+            if (IsCloudAccountSignedIn && !string.IsNullOrWhiteSpace(CloudAccountUserId))
+                return $"@{CloudAccountUserId} · {(CloudSyncEnabled ? CloudSyncStateLabel : "未开启配置同步")}";
+            if (HasPendingCloudRegistration)
+                return "注册申请等待管理员审批";
+            return "登录云账号，多端同步待办与全部配置";
+        }
+    }
+
+    public string SettingsPlatformAccountsSummary
+    {
+        get
+        {
+            var connected = new List<string>();
+            if (!NoYktAccount) connected.Add("雨课堂");
+            if (HasChaoxingSession) connected.Add("学习通");
+            if (HasPigaiSession) connected.Add("批改网");
+            return connected.Count > 0
+                ? $"已连接 {string.Join(" · ", connected)}"
+                : "雨课堂 · 学习通 · 批改网 · 教务系统";
         }
     }
 
@@ -3501,6 +3774,9 @@ public sealed partial class MainViewModel : ViewModelBase
         }
     }
 
+    public string SettingsCampusSummary =>
+        $"{(IsCampusZcst ? "珠海科技学院预设" : "全国高校通用")} · {YktEditionName}";
+
     public string SettingsTimetableSummary =>
         $"{PeriodsEditor.ProfilesSummary} · {ScheduleItemCount} 门课程";
 
@@ -3508,6 +3784,17 @@ public sealed partial class MainViewModel : ViewModelBase
         (AutoRefreshMinutes <= 0 ? "手动同步" : $"每 {AutoRefreshMinutes} 分钟同步")
         + " · "
         + (ClassReminderMinutes <= 0 ? "关闭课前提醒" : $"课前 {ClassReminderMinutes} 分钟提醒");
+
+    public string SettingsCloudPushSummary
+    {
+        get
+        {
+            var push = CloudPushEnabled ? "云推送已开启" : "云推送未开启";
+            if (!ShowAndroidLiveClassControls) return push;
+            var live = AndroidLiveClassEnabled ? "课程实况已开启" : "课程实况未开启";
+            return $"{push} · {live}";
+        }
+    }
 
     public string SettingsUtilitySummary =>
         string.IsNullOrWhiteSpace(Electricity.Account)
@@ -3517,26 +3804,53 @@ public sealed partial class MainViewModel : ViewModelBase
     public void NotifySettingsHubSummaries()
     {
         OnPropertyChanged(nameof(SettingsThemeSummary));
+        OnPropertyChanged(nameof(SettingsCloudAccountSummary));
+        OnPropertyChanged(nameof(SettingsPlatformAccountsSummary));
         OnPropertyChanged(nameof(SettingsAccountSummary));
+        OnPropertyChanged(nameof(SettingsCampusSummary));
         OnPropertyChanged(nameof(SettingsTimetableSummary));
         OnPropertyChanged(nameof(SettingsReminderSummary));
+        OnPropertyChanged(nameof(SettingsCloudPushSummary));
         OnPropertyChanged(nameof(SettingsUtilitySummary));
     }
 
-    /// <summary>切换设置页选项卡（0 = 设置，1 = 账号，2 = 课表，3 = 关于），移动端同步进入对应二级页。</summary>
+    /// <summary>切换桌面端设置页选项卡（0 = 设置，1 = 账号，2 = 课表，3 = 关于），同步映射移动端对应直达页。</summary>
     public void ShowSettingsTab(int index)
     {
         SettingsTabIndex = index;
-        SettingsMobileSubpage = index;
+        CurrentMobileSettingsPage = index switch
+        {
+            0 => MobileSettingsPage.Appearance,
+            1 => MobileSettingsPage.PlatformAccounts,
+            2 => MobileSettingsPage.Timetable,
+            3 => MobileSettingsPage.UpdateAbout,
+            _ => MobileSettingsPage.Hub,
+        };
 
         // 进课表选项卡时把编辑器刷成当前全部时间表：上次编辑没保存的残留不该带进来。
         if (index == 2) PeriodsEditor.LoadProfiles(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
     }
 
+    /// <summary>移动端直达指定设置子页（扁平无下拉框，直接展示目标卡片）。</summary>
+    public void OpenMobileSettingsPage(MobileSettingsPage page)
+    {
+        SettingsTabIndex = page switch
+        {
+            MobileSettingsPage.CloudAccount or MobileSettingsPage.PlatformAccounts => 1,
+            MobileSettingsPage.Timetable => 2,
+            MobileSettingsPage.UpdateAbout or MobileSettingsPage.BackupStatus => 3,
+            _ => 0,
+        };
+        if (page == MobileSettingsPage.Timetable)
+            PeriodsEditor.LoadProfiles(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
+        CurrentMobileSettingsPage = page;
+        NotifySettingsHubSummaries();
+    }
+
     /// <summary>移动端从设置二级页返回 M3 分组主页。</summary>
     public void CloseSettingsSubpage()
     {
-        SettingsMobileSubpage = -1;
+        CurrentMobileSettingsPage = MobileSettingsPage.Hub;
         NotifySettingsHubSummaries();
     }
 
@@ -3544,7 +3858,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenSettings()
     {
         ExitSearchForNavigation();
-        SettingsMobileSubpage = -1;
+        CurrentMobileSettingsPage = MobileSettingsPage.Hub;
         SettingsOpen = true;
         // 设置与课表都是整页覆盖，同时打开会互相遮挡。
         TimetableOpen = false;
@@ -3556,27 +3870,50 @@ public sealed partial class MainViewModel : ViewModelBase
         NotifySettingsHubSummaries();
     }
 
-    /// <summary>通知设置页滚动定位到「同步与上课提醒」配置卡片。</summary>
+    /// <summary>通知桌面设置页滚动定位到「同步与上课提醒」配置卡片。</summary>
     public event Action? ScrollToSyncSettingsRequested;
 
-    /// <summary>通知设置页滚动定位到「宿舍水电费」配置卡片。</summary>
+    /// <summary>通知桌面设置页滚动定位到「宿舍水电费」配置卡片。</summary>
     public event Action? ScrollToUtilitySettingsRequested;
 
-    /// <summary>移动端从设置主页钻入二级页（可选滚动定位到具体分组卡片）。</summary>
+    /// <summary>兼容旧跳转调用：桌面端切标签并滚动，移动端直达对应扁平子页。</summary>
     public void OpenSettingsSubpage(int index, string? section = null)
     {
+        if (section == "sync")
+        {
+            SettingsTabIndex = 0;
+            CurrentMobileSettingsPage = MobileSettingsPage.SyncReminder;
+            ScrollToSyncSettingsRequested?.Invoke();
+            return;
+        }
+        if (section == "utility")
+        {
+            SettingsTabIndex = 0;
+            CurrentMobileSettingsPage = MobileSettingsPage.Utility;
+            ScrollToUtilitySettingsRequested?.Invoke();
+            return;
+        }
+        if (section == "widget")
+        {
+            SettingsTabIndex = 0;
+            CurrentMobileSettingsPage = MobileSettingsPage.Widgets;
+            return;
+        }
+        if (section == "cloud")
+        {
+            SettingsTabIndex = 1;
+            CurrentMobileSettingsPage = MobileSettingsPage.CloudAccount;
+            return;
+        }
         ShowSettingsTab(index);
-        if (section == "sync") ScrollToSyncSettingsRequested?.Invoke();
-        else if (section == "utility") ScrollToUtilitySettingsRequested?.Invoke();
     }
 
-    /// <summary>从水电费页快捷进入设置页「通用 → 宿舍水电费」。</summary>
+    /// <summary>从水电费页快捷进入设置页（桌面端滚至水电费卡片，移动端直达宿舍水电费子页）。</summary>
     [RelayCommand]
     private void OpenUtilitySettings()
     {
         OpenSettings();
-        ShowSettingsTab(0);
-        ScrollToUtilitySettingsRequested?.Invoke();
+        OpenSettingsSubpage(0, "utility");
     }
 
     /// <summary>打开/关闭设置页（桌面端没有返回键，再点一次齿轮退出设置页）。</summary>
@@ -3666,6 +4003,55 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>是否显示下载/更新相关按钮。</summary>
     public bool ShowUpdateActions => CanDownloadUpdate;
+
+    /// <summary>手动选择的更新源偏好（auto / gitea / github，写入 settings.json 并纳入配置云同步）。</summary>
+    public string UpdateSource
+    {
+        get => UpdateService.NormalizeSourcePreference(AppSettings.Current.UpdateSource);
+        set
+        {
+            var normalized = UpdateService.NormalizeSourcePreference(value);
+            if (string.Equals(AppSettings.Current.UpdateSource, normalized, StringComparison.Ordinal)) return;
+            AppSettings.Current.UpdateSource = normalized;
+            AppSettings.Current.Save();
+            NotifyUpdateSourceChanged();
+            CanDownloadUpdate = false;
+            UpdateUrl = null;
+            _updatePackages.Clear();
+            UpdateStatus = normalized switch
+            {
+                UpdateService.SourceGitea => "已切换更新源为：Gitea 镜像。点击「检查更新」立即使用该源。",
+                UpdateService.SourceGitHub => "已切换更新源为：GitHub 官方。点击「检查更新」立即使用该源。",
+                _ => "已切换更新源为：自动（双源并发，下载失败自动切换）。",
+            };
+        }
+    }
+
+    public bool IsUpdateSourceAuto => UpdateSource == UpdateService.SourceAuto;
+    public bool IsUpdateSourceGitea => UpdateSource == UpdateService.SourceGitea;
+    public bool IsUpdateSourceGitHub => UpdateSource == UpdateService.SourceGitHub;
+
+    public string UpdateSourceSummary => UpdateSource switch
+    {
+        UpdateService.SourceGitea => "当前更新源：仅 Gitea 镜像（git.pigeon-lin.top，国内直连更快）",
+        UpdateService.SourceGitHub => "当前更新源：仅 GitHub 官方（github.com）",
+        _ => "当前更新源：自动（并发查询 Gitea 与 GitHub，下载失败自动切换）",
+    };
+
+    [RelayCommand]
+    private void SelectUpdateSource(string? source)
+    {
+        UpdateSource = source ?? UpdateService.SourceAuto;
+    }
+
+    private void NotifyUpdateSourceChanged()
+    {
+        OnPropertyChanged(nameof(UpdateSource));
+        OnPropertyChanged(nameof(IsUpdateSourceAuto));
+        OnPropertyChanged(nameof(IsUpdateSourceGitea));
+        OnPropertyChanged(nameof(IsUpdateSourceGitHub));
+        OnPropertyChanged(nameof(UpdateSourceSummary));
+    }
 
     /// <summary>
     /// 是否接收预发布版更新（写入 settings.json）。默认关闭：
@@ -3762,7 +4148,7 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             var choices = await UpdateService
-                .FindInstallersAsync(IncludePrereleaseUpdates)
+                .FindInstallersAsync(IncludePrereleaseUpdates, UpdateSource)
                 .ConfigureAwait(true);
             if (choices.Count == 0)
             {
@@ -3994,7 +4380,7 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             var outcome = await UpdateService
-                .CheckAsync(AppSettings.Current.IncludePrereleaseUpdates)
+                .CheckAsync(AppSettings.Current.IncludePrereleaseUpdates, UpdateSource)
                 .ConfigureAwait(true);
             var errors = outcome.Errors.ToList();
 
@@ -4221,9 +4607,11 @@ public sealed partial class MainViewModel : ViewModelBase
             var localStateVersion = _localStateVersion;
             var localStateTask = _localStateStore.LoadAsync(ct);
             yktApi = _api;
+            var timetableNames = GetCurrentTermTimetableCourseNames();
             var syncTask = Task.Run(
                 () => SourceSyncCoordinator.SyncAsync(
-                    yktApi, _cacheFile, _chaoxingCookie, _pigaiCookie, progress, ct), ct);
+                    yktApi, _cacheFile, _chaoxingCookie, _pigaiCookie, progress, ct,
+                    timetableCourseNames: timetableNames), ct);
             await Task.WhenAll(syncTask, localStateTask).ConfigureAwait(true);
 
             var batch = syncTask.Result;
@@ -4581,7 +4969,7 @@ public sealed partial class MainViewModel : ViewModelBase
             if (enteredSearch)
             {
                 List.ClearCourseSelection();
-                if (SelectedNav?.Key == "course")
+                if (IsChaoxingCourseSubView || IsPlatformView)
                     QuickSourceFilter = "all";
             }
 
@@ -4609,6 +4997,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
         NotifySearchHeaderProperties();
         ApplyFilter();
+        FlushOverviewCardsIfDirty();
     }
 
     /// <summary>立即刷新当前搜索结果（用于搜索框按 Enter 跳过防抖）。</summary>
@@ -4628,6 +5017,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         NotifySearchHeaderProperties();
         ApplyFilter();
+        FlushOverviewCardsIfDirty();
     }
 
     /// <summary>退出搜索态（清空关键词并在需要时返回原覆盖页）。</summary>
@@ -4700,8 +5090,15 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowTodayClasses));
         OnPropertyChanged(nameof(ShowQuickAddBar));
         OnPropertyChanged(nameof(ShowQuickFilterChips));
+        OnPropertyChanged(nameof(ShowAnnouncementFilters));
+        OnPropertyChanged(nameof(ShowDesktopFilterBar));
         OnPropertyChanged(nameof(ShowHideDoneToggle));
         OnPropertyChanged(nameof(ShowListLayoutControls));
+        OnPropertyChanged(nameof(IsPlatformView));
+        OnPropertyChanged(nameof(ShowPlatformTabs));
+        OnPropertyChanged(nameof(ShowEmbeddedYktPpt));
+        OnPropertyChanged(nameof(ShowMarkAllReadButton));
+        OnPropertyChanged(nameof(ShowEmptyState));
     }
 
     private async Task DebounceApplyFilterAsync(CancellationTokenSource cts)
@@ -4739,8 +5136,10 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         var keyword = (SearchText ?? string.Empty).Trim();
         var isSearching = keyword.Length > 0;
-        // 「课程」视图走另一条通道（课程汇总），但在全局搜索态下必须切回待办列表展示全部匹配事项。
-        var isCourseView = !isSearching && SelectedNav?.Key == "course";
+        // 「学习通 → 网课」走课程汇总通道，「雨课堂 → 课堂课件」走内嵌课件视图；
+        // 全局搜索态下均切回待办列表展示全部匹配事项。
+        var isCourseView = !isSearching && SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab == SubTabCourse;
+        var isEmbeddedPpt = !isSearching && SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabPpt;
 
         IEnumerable<TodoItemViewModel> source = _cache;
         if (isSearching)
@@ -4758,7 +5157,7 @@ public sealed partial class MainViewModel : ViewModelBase
                     ? DateTimeOffset.MaxValue
                     : (i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue))
                 .ThenByDescending(i => i.Model.EffectiveDueAt ?? i.Model.PublishedAt ?? DateTimeOffset.MinValue)
-            : isCourseView
+            : isCourseView || isEmbeddedPpt
                 ? []
                 : SelectedNav?.Key switch
         {
@@ -4775,18 +5174,40 @@ public sealed partial class MainViewModel : ViewModelBase
             "planned" => OrderPlanned(
                 source.Where(i => i.Model.EffectiveDueAt is not null && !i.IsEffectivelyCompleted)),
 
-            "homework" => OrderHomework(source.Where(i => i.Kind == TodoKind.Homework)),
-
-            "announcement" => source
-                .Where(i => i.Kind == TodoKind.Announcement)
-                .OrderBy(i => i.IsDone ? 1 : 0)
-                .ThenByDescending(i => i.IsStarred)
-                .ThenByDescending(i => i.Model.PublishedAt),
-
             // 「已完成」统一收纳：平台已完成的作业 ∪ 用户勾选的作业 ∪ 用户勾选的自建事项。
             "completed" => source
                 .Where(i => i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted)
                 .OrderByDescending(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MinValue),
+
+            // 雨课堂专页：作业 / 公告 / 课堂课件
+            NavKeyYkt => _yktSubTab switch
+            {
+                SubTabAnnouncement => FilterPlatformAnnouncements(source, TodoSource.Ykt),
+                _ => OrderHomework(source.Where(i =>
+                    i.Model.Source == TodoSource.Ykt && i.Kind == TodoKind.Homework)),
+            },
+
+            // 学习通专页：作业（含分组与讨论）/ 考试 / 网课任务点 / 公告
+            NavKeyChaoxing => _chaoxingSubTab switch
+            {
+                SubTabExam => OrderHomework(source.Where(i =>
+                    i.Kind == TodoKind.Homework && IsChaoxingExam(i))),
+                SubTabAnnouncement => FilterPlatformAnnouncements(source, TodoSource.Chaoxing),
+                _ => OrderHomework(source.Where(i =>
+                    i.Model.Source == TodoSource.Chaoxing
+                    && i.Kind == TodoKind.Homework
+                    && !IsChaoxingExam(i))),
+            },
+
+            // 批改网专页：待完成 / 已完成
+            NavKeyPigai => _pigaiSubTab switch
+            {
+                SubTabCompleted => source
+                    .Where(i => i.Model.Source == TodoSource.Pigai && i.IsEffectivelyCompleted)
+                    .OrderByDescending(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MinValue),
+                _ => OrderHomework(source.Where(i =>
+                    i.Model.Source == TodoSource.Pigai && !i.IsEffectivelyCompleted)),
+            },
 
             _ => source
                 .Where(i => !(i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted))
@@ -4795,43 +5216,56 @@ public sealed partial class MainViewModel : ViewModelBase
                 .ThenBy(i => i.Kind),
         };
 
-        // 空状态文案。没登录雨课堂时在这里给出登录指引——原先顶部有一条常驻横幅
-        // 做这件事，现已移除：它就压在列表上方占地方，而列表通常有内容、不需要提示。
         var noYkt = _api is null;
         List.EmptyMessage = isSearching
             ? $"没有匹配「{keyword}」的事项。"
-            : SelectedNav?.Key switch
-            {
-                "myday" => noYkt
-                    ? "还没有雨课堂账号。到 设置 → 账号 扫码登录后，这里会显示今天到期的事项。"
-                    : "今天没有到期的事项，轻松一下。",
-                "planned" => noYkt
-                    ? "还没有雨课堂账号。到 设置 → 账号 扫码登录后，这里会按截止时间排序。"
-                    : "没有带截止时间的事项。",
-                "course" => "没有读到学习通课程。请确认已在 设置 → 账号 登录学习通。",
-                "announcement" => noYkt
-                    ? "还没有雨课堂账号。到 设置 → 账号 扫码登录后，这里会显示课程公告。"
-                    : "没有公告。",
-                "completed" => "还没有已完成的事项。",
-                _ => noYkt
-                    ? "还没有雨课堂账号。到 设置 → 账号 扫码登录后，这里会显示作业与公告。"
-                    : "这里没有待办事项。",
-            };
+            : IsPlatformView
+                ? BuildPlatformEmptyMessage(noYkt)
+                : SelectedNav?.Key switch
+                {
+                    "myday" => noYkt
+                        ? "还没有登录学习平台。到 设置 → 账号 登录后，这里会显示今天到期的事项。"
+                        : "今天没有到期的事项，轻松一下。",
+                    "planned" => noYkt
+                        ? "还没有登录学习平台。到 设置 → 账号 登录后，这里会按截止时间排序。"
+                        : "没有带截止时间的事项。",
+                    "completed" => "还没有已完成的事项。",
+                    _ => "这里没有待办事项。",
+                };
 
         // 视图据此在「待办列表」与「课程列表」之间切换。
         List.ShowCourseList = isCourseView;
-        List.IsCompletedView = !isSearching && SelectedNav?.Key == "completed";
+        List.IsCompletedView = !isSearching
+            && (SelectedNav?.Key == "completed"
+                || (SelectedNav?.Key == NavKeyPigai && _pigaiSubTab == SubTabCompleted));
         List.IsSearchView = isSearching;
 
-        // 分组只对「计划内 / 作业」（非搜索态）开放；其他视图忽略持久化的设置。
-        List.GroupMode = ShowListLayoutControls
-            ? (TodoGroupMode)Math.Clamp(ListGroupModeIndex, 0, 2)
-            : TodoGroupMode.None;
+        // 平台公告支持按科目 / 按公告分类分组；作业/计划内沿用原分组设置且平台页内自动忽略「按来源」。
+        TodoGroupMode effectiveGroupMode;
+        if (ShowAnnouncementFilters)
+        {
+            effectiveGroupMode = AnnouncementGroupModeIndex switch
+            {
+                1 => TodoGroupMode.Course,
+                2 => TodoGroupMode.AnnouncementCategory,
+                _ => TodoGroupMode.None,
+            };
+        }
+        else
+        {
+            effectiveGroupMode = ShowListLayoutControls
+                ? (TodoGroupMode)Math.Clamp(ListGroupModeIndex, 0, 2)
+                : TodoGroupMode.None;
+            if (IsPlatformView && effectiveGroupMode == TodoGroupMode.Source)
+                effectiveGroupMode = TodoGroupMode.None;
+        }
+        List.GroupMode = effectiveGroupMode;
 
         List.Replace(query);
         OnPropertyChanged(nameof(ListTitle));
         OnPropertyChanged(nameof(ListSubtitle));
         OnPropertyChanged(nameof(ShowEmptyState));
+        OnPropertyChanged(nameof(ShowMarkAllReadButton));
     }
 
     /// <summary>
@@ -4881,8 +5315,9 @@ public sealed partial class MainViewModel : ViewModelBase
         if (SelectedNav?.Key == "exam-info") OpenExamInfo();
         else ExamInfoOpen = false;
 
-        if (SelectedNav?.Key == "ykt-ppt") OpenYktPpt();
-        else YktPptOpen = false;
+        YktPptOpen = false;
+        if (ShowEmbeddedYktPpt) EnsureYktPptEmbeddedLoaded();
+        else YktPpt.CancelExport();
 
         if (SelectedNav?.Key == "electricity") OpenElectricity();
         else
@@ -4896,39 +5331,71 @@ public sealed partial class MainViewModel : ViewModelBase
         SelectedItem = null;
         List.ClearCourseSelection();
         QuickSourceFilter = "all";
-        ApplyFilter();
+        _announcementCategoryFilter = AnnouncementClassifier.KeyAll;
+        SyncActivePlatformTabs();
+        var isFullPageTool = SelectedNav?.Key is "timetable" or "exam-info" or "electricity";
+        if (!isFullPageTool)
+            ApplyFilter();
         RefreshNavState();
-        OnPropertyChanged(nameof(ListTitle));
-        OnPropertyChanged(nameof(ListSubtitle));
-        OnPropertyChanged(nameof(ShowHideDoneToggle));
-        OnPropertyChanged(nameof(ShowListLayoutControls));
+        NotifyPlatformViewProperties();
         OnPropertyChanged(nameof(ShowTodayClasses));
-        OnPropertyChanged(nameof(ShowEmptyState));
-        OnPropertyChanged(nameof(ShowQuickAddBar));
         OnPropertyChanged(nameof(QuickAddPlaceholder));
-        OnPropertyChanged(nameof(ShowQuickFilterChips));
         OnPropertyChanged(nameof(ShowMyDayLowElectricityBanner));
-        RefreshOverviewCards();
     }
 
-    /// <summary>刷新导航项的选中态与计数角标。</summary>
+    /// <summary>刷新导航项的选中态与计数角标（单遍零分配扫描）。</summary>
     private void RefreshNavState()
     {
-        var homework = _cache.Where(i => i.Kind == TodoKind.Homework).ToList();
-        var pending = homework.Where(i => !i.IsEffectivelyCompleted).ToList();
-        var manualPending = _cache
-            .Where(i => i.Kind == TodoKind.Custom && !i.IsEffectivelyCompleted)
-            .ToList();
-        var completedCount = _cache.Count(i => i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted);
-        var announcements = _cache.Where(i => i.Kind == TodoKind.Announcement).ToList();
-        var unreadAnnouncements = announcements.Count(a => !a.IsDone);
+        var today = DateTimeOffset.Now.Date;
+        var myDay = 0;
+        var planned = 0;
+        var completedCount = 0;
+        var yktBadge = 0;
+        var chaoxingBadge = List.CoursesWithPending;
+        var pigaiBadge = 0;
 
-        var myDay = _cache.Count(i =>
-            i.Kind != TodoKind.Announcement
-            && !i.IsEffectivelyCompleted
-            && (i.InMyDay
-                || i.IsOverdue
-                || (i.Model.EffectiveDueAt is { } d && d.Date <= DateTimeOffset.Now.Date)));
+        foreach (var item in _cache)
+        {
+            var kind = item.Kind;
+            if (kind == TodoKind.Announcement)
+            {
+                if (!item.IsDone)
+                {
+                    if (item.Model.Source == TodoSource.Ykt) yktBadge++;
+                    else if (item.Model.Source == TodoSource.Chaoxing) chaoxingBadge++;
+                }
+                continue;
+            }
+
+            if (item.IsEffectivelyCompleted)
+            {
+                completedCount++;
+                continue;
+            }
+
+            var due = item.Model.EffectiveDueAt;
+            if (item.InMyDay || item.IsOverdue || (due is { } d && d.Date <= today))
+                myDay++;
+
+            if (due is not null && (kind == TodoKind.Homework || kind == TodoKind.Custom))
+                planned++;
+
+            if (kind == TodoKind.Homework)
+            {
+                switch (item.Model.Source)
+                {
+                    case TodoSource.Ykt:
+                        yktBadge++;
+                        break;
+                    case TodoSource.Chaoxing:
+                        chaoxingBadge++;
+                        break;
+                    case TodoSource.Pigai:
+                        pigaiBadge++;
+                        break;
+                }
+            }
+        }
 
         foreach (var nav in NavItems)
         {
@@ -4937,19 +5404,17 @@ public sealed partial class MainViewModel : ViewModelBase
             var count = nav.Key switch
             {
                 "myday" => myDay,
-                "planned" => pending.Count(i => i.Model.EffectiveDueAt is not null)
-                             + manualPending.Count(i => i.Model.EffectiveDueAt is not null),
-                "homework" => pending.Count,
-                // 课程角标 = 有未完成任务点的课程数（不是任务点总数：那是每门课的明细）。
-                "course" => List.CoursesWithPending,
-                "announcement" => unreadAnnouncements,
+                "planned" => planned,
                 "completed" => completedCount,
-                "all" => pending.Count + manualPending.Count + unreadAnnouncements,
+                NavKeyYkt => yktBadge,
+                NavKeyChaoxing => chaoxingBadge,
+                NavKeyPigai => pigaiBadge,
                 _ => 0,
             };
 
-            nav.BadgeText = count > 0 ? count.ToString() : string.Empty;
+            nav.BadgeText = count > 0 ? (count > 99 ? "99+" : count.ToString()) : string.Empty;
         }
+        RefreshPlatformTabBadges();
         OnPropertyChanged(nameof(ShowEmptyState));
         RefreshOverviewCards();
     }
@@ -4968,7 +5433,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         AppSettings.Current.ListGroupModeIndex = normalized;
-        AppSettings.Current.Save();
+        SaveSettingsDebounced();
         OnPropertyChanged(nameof(ListGroupButtonText));
         ApplyFilter();
     }
@@ -4983,20 +5448,22 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         AppSettings.Current.ListSortModeIndex = normalized;
-        AppSettings.Current.Save();
+        SaveSettingsDebounced();
         OnPropertyChanged(nameof(ListSortButtonText));
         ApplyFilter();
     }
 
-    partial void OnSelectedItemChanged(TodoItemViewModel? value)
+    partial void OnSelectedItemChanged(TodoItemViewModel? oldValue, TodoItemViewModel? newValue)
     {
-        if (value is not null)
+        if (oldValue is not null)
+            oldValue.IsSelected = false;
+        if (newValue is not null)
         {
             // 选中待办时清掉课程选中：两个详情面板各绑一个属性，
             // 不清会让「先选课程、再选待办」时两块详情叠加显示（实际踩过）。
             List.ClearCourseSelection();
+            newValue.IsSelected = true;
         }
-        foreach (var i in _cache) i.IsSelected = ReferenceEquals(i, value);
         OnPropertyChanged(nameof(HasDetailSelection));
     }
 
@@ -5028,6 +5495,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ApplyFilter();
         RefreshNavState();
         OnPropertyChanged(nameof(ListSubtitle));
+        NotifyHomeWidgetsDirty();
     }
 
     // ---------------- 自建待办与本地标记 ----------------
@@ -5086,6 +5554,7 @@ public sealed partial class MainViewModel : ViewModelBase
         RefreshNavState();
         if (selectId is not null)
             SelectedItem = _cache.FirstOrDefault(i => i.Id == selectId);
+        NotifyHomeWidgetsDirty();
         Synced?.Invoke(this, EventArgs.Empty);
     }
 
@@ -5100,6 +5569,7 @@ public sealed partial class MainViewModel : ViewModelBase
         ApplyFilter();
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
         EnqueueCloudLocalFlag("star", item.Id, item.IsStarred);
+        NotifyHomeWidgetsDirty();
     }
 
     /// <summary>加入/移出「我的一天」。</summary>
@@ -5191,6 +5661,7 @@ public sealed partial class MainViewModel : ViewModelBase
                     ChaoxingStatusText = $"已登录（uid {fresh.Uid}）";
                     await _chaoxingStore.SaveAsync(fresh).ConfigureAwait(true);
                     NotifyAccountChanged();
+                    ScheduleCloudPushRegistrationSync();
                 }
             }
             else if (platform == InAppWebPlatform.Pigai)
@@ -5206,6 +5677,7 @@ public sealed partial class MainViewModel : ViewModelBase
                         : $"已登录（{fresh.Account}）";
                     await _pigaiStore.SaveAsync(fresh).ConfigureAwait(true);
                     NotifyAccountChanged();
+                    ScheduleCloudPushRegistrationSync();
                 }
             }
             else if (platform == InAppWebPlatform.Jw && !string.IsNullOrWhiteSpace(JwEffectiveLoginUrl))
@@ -5329,8 +5801,42 @@ public sealed partial class MainViewModel : ViewModelBase
 
         if (PlatformServices is { } ps)
         {
-            if (!ps.OpenInYktApp(url)) ps.OpenUrl(url);
+            if (!ps.OpenInPlatformApp(item.Model.Source, url) && !ps.OpenInYktApp(url))
+                ps.OpenUrl(url);
         }
+    }
+
+    /// <summary>当前平台是否支持直接拉起雨课堂 / 学习通 / 批改网原生 App。</summary>
+    public bool SupportsNativePlatformApps => PlatformServices?.SupportsNativePlatformApps == true;
+
+    /// <summary>
+    /// 直接拉起待办对应平台的原生客户端 App（雨课堂 / 学习通 / 批改网）。
+    /// 未安装对应 App 时自动回落到应用内网页或系统浏览器，并给出提示。
+    /// </summary>
+    public void OpenInNativePlatformApp(TodoItemViewModel item)
+    {
+        if (item.IsManual)
+        {
+            FocusItemInMain(item);
+            return;
+        }
+
+        var url = TryResolveSourceUrl(item);
+        if (PlatformServices is { } ps && ps.OpenInPlatformApp(item.Model.Source, url))
+            return;
+
+        SyncStatus = $"未检测到{item.SourceBadgeText} App，已改为网页打开";
+        OpenSource(item);
+    }
+
+    /// <summary>直接拉起学习通原生 App 查看网课；未安装时回落网页。</summary>
+    public void OpenChaoxingCourseInApp(ChaoxingCourseViewModel course)
+    {
+        if (PlatformServices is { } ps && ps.OpenInPlatformApp(TodoSource.Chaoxing, course.CourseUrl))
+            return;
+
+        SyncStatus = "未检测到学习通 App，已改为网页打开";
+        OpenChaoxingCourse(course);
     }
 
     /// <summary>从桌面小组件或其他入口切回主界面待办列表并选中指定事项。</summary>

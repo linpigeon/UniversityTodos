@@ -28,8 +28,8 @@
   -->
   <Grid RowDefinitions="*,Auto">
 
-    <!-- 无壁纸时的不透明底（M3 浅冷灰 / 深炭底）；有壁纸时让出底层，由 MainView 的壁纸与遮罩层按透明度透出。 -->
-    <Border Grid.Row="0" Classes="m3-page-bg" Background="{DynamicResource TodoDialogBackground}"
+    <!-- 无壁纸时的不透明底（M3 浅冷灰 / 深炭底，横跨两行无缝延伸至状态栏与底部小白条）；有壁纸时让出底层，由 MainView 的壁纸与遮罩层按透明度透出。 -->
+    <Border Grid.Row="0" Grid.RowSpan="2" Classes="m3-page-bg" Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding !HasWallpaper}" />
 
     <!-- 全屏待办列表（DrawerMode=true：头部按钮切抽屉） -->
@@ -95,11 +95,17 @@
       宿主只在首次打开时创建 TimetableView，关闭后保留实例复用；
       启动时不为不可见课表创建控件、执行文字排版。
     -->
-    <ContentControl Name="TimetableContentHost" Grid.Row="0"
-                    IsVisible="{Binding TimetableOpen}" />
+    <Border Grid.Row="0" Classes="m3-page-bg"
+            Background="{DynamicResource TodoDialogBackground}"
+            IsVisible="{Binding TimetableOpen}">
+      <ContentControl Name="TimetableContentHost" />
+    </Border>
 
-    <ContentControl Name="ElectricityContentHost" Grid.Row="0"
-                    IsVisible="{Binding ElectricityOpen}" />
+    <Border Grid.Row="0" Classes="m3-page-bg"
+            Background="{DynamicResource TodoDialogBackground}"
+            IsVisible="{Binding ElectricityOpen}">
+      <ContentControl Name="ElectricityContentHost" />
+    </Border>
 
     <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding ExamInfoOpen}">
@@ -118,13 +124,13 @@
       <ContentControl Name="JwImportContentHost" />
     </Border>
 
-    <!-- 详情二级页：选中事项后全屏覆盖，左上角返回。
+    <!-- 详情二级页：选中事项或学习通课程后全屏覆盖，左上角返回。
          背景必须不透明：SurfaceBrush 为壁纸效果带透明度，浮层会透出列表。 -->
     <Border Grid.RowSpan="2"
             Classes="m3-page-bg"
             Background="{DynamicResource TodoDialogBackground}"
-            IsVisible="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <Grid RowDefinitions="Auto,*">
+            IsVisible="{Binding HasDetailSelection}">
+      <Grid Name="DetailOverlayGrid" RowDefinitions="Auto,*">
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="8,8,16,0">
           <Button Grid.Column="0" Classes="tool" Click="OnDetailBackClick"
                   ToolTip.Tip="返回列表">
@@ -137,7 +143,7 @@
       </Grid>
     </Border>
 
-    <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。首次进入再加载 1700+ 行设置页以缩短 Android 冷启动。 -->
+    <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。首次进入再加载设置页以缩短 Android 冷启动。 -->
     <Border Grid.Row="0"
             Classes="m3-page-bg"
             Background="{DynamicResource TodoDialogBackground}"
@@ -149,7 +155,7 @@
     <Border Grid.RowSpan="2"
             Background="{DynamicResource TodoDialogBackground}"
             IsVisible="{Binding ExamWebUrl, Converter={x:Static ObjectConverters.IsNotNull}}">
-      <Grid RowDefinitions="Auto,*">
+      <Grid Name="ExamWebGrid" RowDefinitions="Auto,*">
         <Button Grid.Row="0" Classes="tool" Click="OnExamWebBackClick"
                 Margin="10,10,0,0" HorizontalAlignment="Left"
                 ToolTip.Tip="返回详情">
@@ -174,7 +180,7 @@
       <Grid>
         <Border Background="{DynamicResource TodoDialogBackground}"
                 IsVisible="{Binding !LoginBackgroundRequested}" />
-        <Grid RowDefinitions="Auto,*">
+        <Grid Name="LoginOverlayGrid" RowDefinitions="Auto,*">
           <Button Grid.Row="0" Classes="tool" Click="OnLoginBackClick"
                   Margin="10,10,0,0" HorizontalAlignment="Left"
                   IsVisible="{Binding !LoginBackgroundRequested}"
@@ -195,11 +201,12 @@
             IsVisible="{Binding DrawerOpen}"
             PointerPressed="OnDrawerScrimPressed" />
 
-    <!-- 覆盖式抽屉（不透明底，侧边栏画刷带透明度，叠底后不透出列表；首次展开再挂载 SidebarView） -->
+    <!-- 覆盖式抽屉（不透明底，用 1dp 细边+全屏暗色遮罩替代整高 BoxShadow，消除滑出抽屉时的离屏高斯模糊开销；首次展开再挂载 SidebarView） -->
     <Border Name="DrawerPanel" Grid.RowSpan="2" IsVisible="{Binding DrawerOpen}"
-            HorizontalAlignment="Left" Width="300"
+            HorizontalAlignment="Left" Width="316"
             Background="{DynamicResource TodoDialogBackground}"
-            BoxShadow="4 0 24 0 #40000000">
+            BorderBrush="{DynamicResource TodoBorder}"
+            BorderThickness="0,0,1,0">
       <ContentControl Name="DrawerContentHost" />
     </Border>
 

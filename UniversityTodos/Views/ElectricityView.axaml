@@ -31,8 +31,6 @@
           <Button Classes="primary" Content="立即刷新" Padding="12,6" FontSize="12"
                   Command="{Binding RefreshElectricityCommand}"
                   IsEnabled="{Binding !Electricity.IsLoading}" />
-          <Button x:Name="CloseElectricityButton" Classes="outline" Content="返回" Padding="11,6" FontSize="12"
-                  Command="{Binding CloseElectricityCommand}" />
         </StackPanel>
       </Grid>
 
@@ -44,7 +42,7 @@
 
           <!-- 顶部加载进度与状态提示 -->
           <StackPanel Spacing="4">
-            <ProgressBar IsIndeterminate="True" Height="3"
+            <ProgressBar IsIndeterminate="{Binding Electricity.IsLoading}" Height="3"
                          IsVisible="{Binding Electricity.IsLoading}" />
             <TextBlock Text="{Binding Electricity.StatusMessage}" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TodoTextSecondary}" />
@@ -191,7 +189,7 @@
                   </StackPanel>
                 </Grid>
 
-                <ProgressBar IsIndeterminate="True" Height="3"
+                <ProgressBar IsIndeterminate="{Binding Water.IsLoading}" Height="3"
                              IsVisible="{Binding Water.IsLoading}" />
                 <TextBlock Text="{Binding Water.StatusMessage}" FontSize="12" TextWrapping="Wrap"
                            Foreground="{DynamicResource TodoTextSecondary}" />

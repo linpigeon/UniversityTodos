@@ -88,12 +88,12 @@ public partial class MainViewModel
             if (IsCloudAccountSignedIn)
             {
                 var roleTag = string.Equals(CloudAccountRole, "admin", StringComparison.OrdinalIgnoreCase) ? "管理员" : "已登录";
-                var syncTag = CloudSyncEnabled ? $"云同步：{CloudSyncStateLabel}" : "云同步已暂停";
+                var syncTag = CloudSyncEnabled ? $"配置云同步：{CloudSyncStateLabel}" : "配置云同步已暂停";
                 return $"{roleTag} · {syncTag}";
             }
             if (HasPendingCloudRegistration)
                 return "注册申请已提交，等待管理员审批后自动领取本机令牌";
-            return "登录或注册以启用跨端云同步、设备识别与云端自定义头像（未登录也可仅本地使用）";
+            return "登录或注册云账号，自动同步自建待办、课表作息与全部软件配置";
         }
     }
 
@@ -136,7 +136,10 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(CloudAccountHeaderTitle));
         OnPropertyChanged(nameof(CloudAccountHeaderSubtitle));
         OnPropertyChanged(nameof(CloudAccountDeviceSummary));
+        OnPropertyChanged(nameof(CloudPushDeviceBadgeText));
         OnPropertyChanged(nameof(SettingsAccountSummary));
+        OnPropertyChanged(nameof(SettingsCloudAccountSummary));
+        OnPropertyChanged(nameof(SettingsPlatformAccountsSummary));
     }
 
     private void InitCloudAccountFromSettings()
@@ -198,21 +201,21 @@ public partial class MainViewModel
     private void SelectCloudAuthMode(string? modeText)
     {
         if (int.TryParse(modeText, out var idx))
-            CloudAuthModeIndex = Math.Clamp(idx, 0, 2);
+            CloudAuthModeIndex = Math.Clamp(idx, 0, 1);
     }
 
     [RelayCommand]
     private void OpenCloudAccountSettings()
     {
         OpenSettings();
-        OpenSettingsSubpage(1);
+        OpenSettingsSubpage(1, "cloud");
     }
 
     [RelayCommand]
     private void OpenCloudSyncSettings()
     {
         OpenSettings();
-        OpenSettingsSubpage(3);
+        OpenSettingsSubpage(1, "cloud");
     }
 
     [RelayCommand]
@@ -691,6 +694,7 @@ public partial class MainViewModel
         RefreshCloudSyncStatusIndicators();
         NotifyCloudAccountComputed();
         _ = SyncCloudAsync(silent: true);
+        _ = InitializeCloudPushAsync();
     }
 
     private async Task SyncCloudAvatarOnSignInAsync(

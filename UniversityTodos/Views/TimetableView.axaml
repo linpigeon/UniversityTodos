@@ -78,10 +78,6 @@
 
       <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
                  HorizontalAlignment="Right" VerticalAlignment="Center">
-        <Button Classes="tool" Click="OnCloseClick" ToolTip.Tip="返回待办">
-          <TextBlock Classes="icon" Text="&#xF00D;" />
-        </Button>
-
         <Button Classes="tool" Click="OnPrevWeekClick" ToolTip.Tip="上一周">
           <TextBlock Classes="icon" Text="&#xF053;" />
         </Button>
@@ -103,19 +99,29 @@
           <TextBlock Text="周末" FontSize="12" />
         </ToggleButton>
 
+        <Button Classes="outline" Padding="10,5" FontSize="12"
+                Click="OnQuickAddCourseClick"
+                ToolTip.Tip="手动快速添加一门课程到当前课表">
+          <StackPanel Orientation="Horizontal" Spacing="5">
+            <TextBlock Classes="icon" Text="&#xF067;" FontSize="11" VerticalAlignment="Center" />
+            <TextBlock Text="添加课程" VerticalAlignment="Center" />
+          </StackPanel>
+        </Button>
         <Button Classes="outline" Content="更多 ▾" Padding="10,5" FontSize="12"
                 Click="OnMoreButtonClick"
                 ToolTip.Tip="多课表切换、节假日调休与单次停课管理" />
         <Button Classes="primary" Content="导入 / 导出 ▾" Padding="10,5" FontSize="12"
-                ToolTip.Tip="教务网页抓取（支持六大系统）、WakeUp / ICS 导入导出">
+                ToolTip.Tip="教务网页抓取（支持六大系统）、WakeUp / ICS / CSV 导入导出">
           <Button.Flyout>
             <MenuFlyout>
               <MenuItem Header="按高校索引 / 教务网址导入（300+ 高校）" Click="OnImportClick" />
               <MenuItem Header="导入 WakeUp 课表 (.wakeup_schedule)…" Click="OnImportWakeUpClick" />
               <MenuItem Header="导入标准日历 (.ics)…" Click="OnImportIcsClick" />
+              <MenuItem Header="导入 CSV 课表 (.csv)…" Click="OnImportCsvClick" />
               <Separator />
               <MenuItem Header="导出标准日历 (.ics)…" Click="OnExportIcsClick" />
               <MenuItem Header="导出 WakeUp 课表 (.wakeup_schedule)…" Click="OnExportWakeUpClick" />
+              <MenuItem Header="导出 CSV 课表 (.csv)…" Click="OnExportCsvClick" />
             </MenuFlyout>
           </Button.Flyout>
         </Button>
@@ -126,21 +132,28 @@
     <Grid Grid.Row="0" Classes="compact-header" RowDefinitions="Auto,Auto"
           IsVisible="{Binding Timetable.CompactMode}">
       <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-        <StackPanel Grid.Column="0" Spacing="1" VerticalAlignment="Center" Margin="6,2,0,0">
+        <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="6,2,0,0">
           <TextBlock Text="课表" FontSize="24" FontWeight="SemiBold"
+                     VerticalAlignment="Center"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Text="{Binding Timetable.WeekNumber, StringFormat='第 {0} 周'}"
-                     FontSize="11.5" TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource TodoTextSecondary}" />
+          <Border Classes="badge" VerticalAlignment="Center" Padding="8,2" CornerRadius="10">
+            <TextBlock Text="{Binding Timetable.BlockCountText}" FontSize="11" />
+          </Border>
         </StackPanel>
-        <Button Grid.Column="1" Classes="tool" Click="OnMobileMenuButtonClick"
-                ToolTip.Tip="导入导出、切换课表与调休">
-          <TextBlock Classes="icon" Text="&#xF019;" />
-        </Button>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+          <Button x:Name="MobileQuickAddButton" Classes="tool" Click="OnQuickAddCourseClick"
+                  ToolTip.Tip="快速添加课程">
+            <TextBlock Classes="icon" Text="&#xF067;" />
+          </Button>
+          <Button x:Name="MobileMenuButton" Classes="tool" Click="OnMobileMenuButtonClick"
+                  ToolTip.Tip="导入导出、切换课表与调休">
+            <TextBlock Classes="icon" Text="&#xF019;" />
+          </Button>
+        </StackPanel>
       </Grid>
 
-      <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto"
-            ColumnSpacing="4" Margin="0,4,0,0" VerticalAlignment="Center">
+      <Grid Grid.Row="1" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto"
+            ColumnSpacing="4" Margin="0,6,0,2" VerticalAlignment="Center">
         <Button Grid.Column="0" Classes="tool tt-week-arrow" Click="OnPrevWeekClick" ToolTip.Tip="上一周">
           <TextBlock Classes="icon" Text="&#xF053;" />
         </Button>
@@ -151,16 +164,13 @@
         <Button Grid.Column="2" Classes="tool tt-week-arrow" Click="OnNextWeekClick" ToolTip.Tip="下一周">
           <TextBlock Classes="icon" Text="&#xF054;" />
         </Button>
-        <TextBlock Grid.Column="3" Text="{Binding Timetable.BlockCountText}" FontSize="11"
-                   VerticalAlignment="Center"
-                   Foreground="{DynamicResource TodoTextSecondary}" />
-        <ToggleButton Grid.Column="5" Classes="tt-toggle" IsChecked="{Binding Timetable.ShowOtherWeeks}"
+        <ToggleButton Grid.Column="4" Classes="tt-toggle" IsChecked="{Binding Timetable.ShowOtherWeeks}"
                       ToolTip.Tip="把整学期有、但本周不上的课也画出来（淡化显示并标注实际周次）">
-          <TextBlock Text="显示非本周" FontSize="10" />
+          <TextBlock Text="非本周" FontSize="11" />
         </ToggleButton>
-        <ToggleButton Grid.Column="6" Classes="tt-toggle" IsChecked="{Binding Timetable.ShowWeekend}"
+        <ToggleButton Grid.Column="5" Classes="tt-toggle" IsChecked="{Binding Timetable.ShowWeekend}"
                       ToolTip.Tip="是否显示周六、周日">
-          <TextBlock Text="周末" FontSize="10" />
+          <TextBlock Text="周末" FontSize="11" />
         </ToggleButton>
       </Grid>
     </Grid>
@@ -203,7 +213,8 @@
       实测课块比节次刻度低 12.8px，课块与时间表整体错位。
       把两个表头放进同一个 Grid 行，行高由内容取大者决定，两边主体天然对齐。
     -->
-    <Grid Grid.Row="2" Name="TimetableGrid" Classes="timetable-grid" RowDefinitions="Auto,*">
+    <Grid Grid.Row="2" Name="TimetableGrid" Classes="timetable-grid" RowDefinitions="Auto,*"
+          Background="Transparent">
 
       <!-- 表头行：节次标题 + 星期列头（横向跟随网格滚动） -->
       <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
@@ -218,6 +229,7 @@
                    Foreground="{DynamicResource TodoTextTertiary}"
                    IsVisible="{Binding Timetable.CompactMode}" />
         <ScrollViewer Grid.Column="1" Name="DayHeaderScroll" Margin="0,0,0,8"
+                      ClipToBounds="True"
                       HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                       IsHitTestVisible="False">
           <ItemsControl Name="DayHeaderItems" ItemsSource="{Binding Timetable.DayHeaders}"
@@ -301,18 +313,58 @@
           </ItemsControl>
         </ScrollViewer>
 
-        <!-- 课块画布 + 今日当前时刻指示红线叠加层 -->
+        <!-- 课块画布 + 背景参考线/今日列浅底 + 今日当前时刻指示红线叠加层 -->
         <ScrollViewer Grid.Column="1" Name="GridScroll"
+                      Background="Transparent"
+                      ClipToBounds="True"
                       VerticalAlignment="Stretch"
                       HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-          <Grid Width="{Binding Timetable.DaysWidth}"
+          <Grid Name="GridWeekContent"
+                Width="{Binding Timetable.DaysWidth}"
                 Height="{Binding Timetable.GridHeight}"
+                Background="Transparent"
                 VerticalAlignment="Top">
-            <ItemsControl Name="BlockItems" ItemsSource="{Binding Timetable.Blocks}"
+            <!-- 背景参考线独立静止层：切周滑入时不带动水平分隔线 -->
+            <ItemsControl Name="PeriodGuideItems" ItemsSource="{Binding Timetable.Periods}"
                           Width="{Binding Timetable.DaysWidth}"
                           Height="{Binding Timetable.GridHeight}"
                           VerticalAlignment="Top"
-                          Background="Transparent">
+                          IsHitTestVisible="False">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <Canvas />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate x:DataType="vm:TimetablePeriodViewModel">
+                  <Border Width="{Binding $parent[ItemsControl].Bounds.Width}"
+                          Height="{Binding Height}"
+                          BorderBrush="{DynamicResource TodoBorder}"
+                          BorderThickness="0,0,0,0.6"
+                          Opacity="0.55" />
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!-- 课块与今日指示层：切周时仅此层平滑滑入，左侧时间列与水平参考线全程纹丝不动 -->
+            <Grid Name="BlocksSlideLayer"
+                  Width="{Binding Timetable.DaysWidth}"
+                  Height="{Binding Timetable.GridHeight}"
+                  Background="Transparent">
+              <Canvas Name="GridGuideCanvas" IsHitTestVisible="False">
+                <Border Name="TodayColumnHighlight"
+                        IsVisible="{Binding Timetable.ShowCurrentTimeLine}"
+                        Height="{Binding Timetable.GridHeight}"
+                        Background="{DynamicResource TodoAccentSoft}"
+                        Opacity="0.45"
+                        CornerRadius="10" />
+              </Canvas>
+
+              <ItemsControl Name="BlockItems" ItemsSource="{Binding Timetable.Blocks}"
+                            Width="{Binding Timetable.DaysWidth}"
+                            Height="{Binding Timetable.GridHeight}"
+                            VerticalAlignment="Top"
+                            Background="Transparent">
               <ItemsControl.ItemsPanel>
                 <ItemsPanelTemplate>
                   <Canvas />
@@ -324,7 +376,7 @@
                           Width="{Binding Width}" Height="{Binding Height}"
                           Background="{Binding Fill}"
                           BorderBrush="{Binding Line}"
-                          PointerPressed="OnBlockPressed">
+                          Tapped="OnBlockTapped">
                     <StackPanel Spacing="1">
                       <TextBlock Classes="course-name" Text="{Binding Name}" FontWeight="SemiBold"
                                  TextWrapping="Wrap" MaxLines="3"
@@ -352,39 +404,58 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <Canvas Name="TimeLineOverlay" IsHitTestVisible="False">
-              <Grid Name="CurrentTimeLineMarker"
-                    IsVisible="{Binding Timetable.ShowCurrentTimeLine}"
-                    Height="8" ColumnDefinitions="7,*">
-                <Ellipse Grid.Column="0" Width="7" Height="7" Fill="#EF4444" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Height="2" Background="#EF4444" CornerRadius="1"
-                        VerticalAlignment="Center" Margin="-1,0,0,0" />
-              </Grid>
-            </Canvas>
+              <Canvas Name="TimeLineOverlay" IsHitTestVisible="False">
+                <Grid Name="CurrentTimeLineMarker"
+                      IsVisible="{Binding Timetable.ShowCurrentTimeLine}"
+                      Height="8" ColumnDefinitions="7,*">
+                  <Ellipse Grid.Column="0" Width="7" Height="7" Fill="#EF4444" VerticalAlignment="Center" />
+                  <Border Grid.Column="1" Height="2" Background="#EF4444" CornerRadius="1"
+                          VerticalAlignment="Center" Margin="-1,0,0,0" />
+                </Grid>
+              </Canvas>
+            </Grid>
           </Grid>
         </ScrollViewer>
+
+        <!-- 空状态卡片：直接落在 Grid.Column="1"（课块区域内），天然不会越界压住左侧节次列 -->
+        <Border Grid.Column="1" Name="EmptyStateBox" Classes="tt-empty-card"
+                Background="{DynamicResource TodoCardBackground}"
+                BorderBrush="{DynamicResource TodoCardBorder}"
+                BorderThickness="1"
+                CornerRadius="18" Padding="18,16"
+                MaxWidth="268" Margin="12"
+                HorizontalAlignment="Center" VerticalAlignment="Center"
+                IsVisible="{Binding Timetable.ShowEmptyState}">
+          <StackPanel Spacing="10" HorizontalAlignment="Center">
+            <Border Width="42" Height="42" CornerRadius="21" HorizontalAlignment="Center"
+                    Background="{DynamicResource TodoAccentSoft}">
+              <TextBlock Classes="icon" Text="&#xF133;" FontSize="18"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TodoAccent}" />
+            </Border>
+            <StackPanel Spacing="4" HorizontalAlignment="Center">
+              <TextBlock Text="本周没有安排课程" FontSize="14.5" FontWeight="SemiBold"
+                         HorizontalAlignment="Center"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <TextBlock Classes="faint" FontSize="11.5" TextWrapping="Wrap"
+                         TextAlignment="Center"
+                         Text="可查看非本周课程，或导入教务课表。" />
+            </StackPanel>
+            <StackPanel Spacing="6" HorizontalAlignment="Center">
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center">
+                <Button Classes="outline" Content="添加课程" Padding="12,5" FontSize="11.5"
+                        Click="OnQuickAddCourseClick" />
+                <Button Classes="primary" Content="导入课表" Padding="12,5" FontSize="11.5"
+                        Click="OnImportClick" />
+              </StackPanel>
+              <Button Classes="tool" Content="显示非本周课程" Padding="10,4" FontSize="11.5"
+                      HorizontalAlignment="Center"
+                      Click="OnEmptyShowOtherWeeksClick" />
+            </StackPanel>
+          </StackPanel>
+        </Border>
       </Grid>
     </Grid>
-
-    <!--
-      空状态：整周没课时给一句说明。
-      **必须限制在课块区域内**：铺满整行时它会压在星期列头与节次刻度上
-      （窄屏上实测正好糊住「第 3 节」那几行）。
-      **左边距由代码后置按实测值写**（TimetableView.ApplyEmptyStateBounds）：
-      先写过 `Margin="94"`（手算 26+68，刻度列实际占 74）→ 多伸出 6dp 切进刻度列；
-      再改成绑定 `ElementName=PeriodScroll` 的宽度 → **真机上没生效**
-      （设备实测叠加层左边缘仍在 x=308px = 77dp，压在节次块 x=104..375px 上）。
-      绑定的求值时机不可靠，改为在 LayoutUpdated 里拿实测 Bounds 直接写。
-    -->
-    <Border Grid.Row="2" Name="EmptyStateBox"
-            Background="{DynamicResource TodoAccentSoft}"
-            CornerRadius="4" Padding="14,10"
-            HorizontalAlignment="Stretch" VerticalAlignment="Center"
-            IsVisible="{Binding !Timetable.HasBlocks}">
-      <TextBlock Classes="faint" FontSize="12" TextWrapping="Wrap"
-                 TextAlignment="Center"
-                 Text="本周没有课。若是首次使用，请点右上角「导入课表」；也可能是其它周次的课——可打开「显示非本周」查看。" />
-    </Border>
 
     <!--
       课程详情：点课块弹出，点别处关闭。
@@ -470,10 +541,18 @@
                         Click="OnCourseColorResetClick" ToolTip.Tip="恢复自动配色" />
               </WrapPanel>
 
-              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" IsVisible="{Binding HasBlockDate}">
+              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                <Button Classes="outline" Content="编辑课程" Padding="8,4" FontSize="11.5"
+                        Click="OnEditSelectedCourseClick"
+                        ToolTip.Tip="修改课程名、教室、教师、节次、周次或备注" />
                 <Button Classes="outline" Content="本次停课" Padding="8,4" FontSize="11.5"
+                        IsVisible="{Binding HasBlockDate}"
                         Click="OnCancelSingleCourseClick"
                         ToolTip.Tip="仅将本次日期的该节课设为停课，不影响其它周次" />
+                <Button Classes="outline" Content="删除" Padding="8,4" FontSize="11.5"
+                        Foreground="{DynamicResource TodoOverdue}"
+                        Click="OnDeleteSelectedCourseClick"
+                        ToolTip.Tip="从当前课表删除这门课程" />
               </WrapPanel>
 
               <Border IsVisible="{Binding IsOtherWeek}"
@@ -572,6 +651,16 @@
                           Click="OnCourseColorResetClick" />
                 </WrapPanel>
 
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
+                  <Button Grid.Column="0" Classes="outline" Content="编辑课程"
+                          HorizontalAlignment="Stretch"
+                          Click="OnEditSelectedCourseClick" />
+                  <Button Grid.Column="1" Classes="outline" Content="删除课程"
+                          HorizontalAlignment="Stretch"
+                          Foreground="{DynamicResource TodoOverdue}"
+                          Click="OnDeleteSelectedCourseClick" />
+                </Grid>
+
                 <Button Classes="outline" Content="本次停课（不影响其它周次）"
                         HorizontalAlignment="Stretch"
                         IsVisible="{Binding HasBlockDate}"
@@ -591,11 +680,143 @@
       </ContentControl.ContentTemplate>
     </ContentControl>
 
+    <!-- 快速增加 / 编辑课程轻弹窗（桌面与 Android 通用；标题与操作栏固定，中间表单独立滚动） -->
+    <Grid Grid.RowSpan="3" Name="QuickAddCourseOverlay" IsVisible="False">
+      <Border Background="#55000000" PointerPressed="OnCloseQuickAddCourseOverlay" />
+      <Border Classes="tt-detail tt-modal" MaxWidth="420" MaxHeight="620" Margin="16" Padding="20"
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="18"
+              Background="{DynamicResource TodoDialogBackground}">
+        <Grid RowDefinitions="Auto,*,Auto" RowSpacing="12">
+          <StackPanel Grid.Row="0" Spacing="2">
+            <TextBlock Name="QuickAddTitleText" Text="快速添加课程" FontSize="16.5" FontWeight="SemiBold"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <TextBlock Name="QuickAddSubtitleText"
+                       Text="填好课程名与节次周次即可加入当前课表，自动按作息表计算上课时间。"
+                       FontSize="11.5" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextSecondary}" />
+          </StackPanel>
+
+          <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="10" Margin="0,0,4,0">
+              <StackPanel Spacing="4">
+                <TextBlock Text="课程名称 *" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Name="QuickAddNameBox" PlaceholderText="例如：高等数学 / 大学英语"
+                         KeyDown="OnQuickAddInputKeyDown" />
+              </StackPanel>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="上课地点" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Name="QuickAddLocationBox" PlaceholderText="可选，如：明德楼 302"
+                           KeyDown="OnQuickAddInputKeyDown" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="任课教师" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Name="QuickAddTeacherBox" PlaceholderText="可选"
+                           KeyDown="OnQuickAddInputKeyDown" />
+                </StackPanel>
+              </Grid>
+
+              <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                <StackPanel Grid.Column="0" Spacing="4">
+                  <TextBlock Text="星期" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <ComboBox Name="QuickAddWeekdayCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+                    <ComboBoxItem Content="周一" />
+                    <ComboBoxItem Content="周二" />
+                    <ComboBoxItem Content="周三" />
+                    <ComboBoxItem Content="周四" />
+                    <ComboBoxItem Content="周五" />
+                    <ComboBoxItem Content="周六" />
+                    <ComboBoxItem Content="周日" />
+                  </ComboBox>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Spacing="4">
+                  <TextBlock Text="单双周" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <ComboBox Name="QuickAddParityCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+                    <ComboBoxItem Content="每周" />
+                    <ComboBoxItem Content="单周" />
+                    <ComboBoxItem Content="双周" />
+                  </ComboBox>
+                </StackPanel>
+              </Grid>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="上课节次" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+                  <NumericUpDown Grid.Column="0" Name="QuickAddStartPeriodBox"
+                                 Minimum="1" Maximum="16" Increment="1" FormatString="0" Value="1"
+                                 ValueChanged="OnQuickAddStartPeriodChanged" />
+                  <TextBlock Grid.Column="1" Text="至" FontSize="12" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                  <NumericUpDown Grid.Column="2" Name="QuickAddEndPeriodBox"
+                                 Minimum="1" Maximum="16" Increment="1" FormatString="0" Value="2" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="上课周次" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
+                  <NumericUpDown Grid.Column="0" Name="QuickAddStartWeekBox"
+                                 Minimum="1" Maximum="30" Increment="1" FormatString="0" Value="1"
+                                 ValueChanged="OnQuickAddStartWeekChanged" />
+                  <TextBlock Grid.Column="1" Text="至" FontSize="12" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                  <NumericUpDown Grid.Column="2" Name="QuickAddEndWeekBox"
+                                 Minimum="1" Maximum="30" Increment="1" FormatString="0" Value="16" />
+                </Grid>
+              </StackPanel>
+
+              <StackPanel Spacing="4">
+                <TextBlock Text="备注" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Name="QuickAddNoteBox" PlaceholderText="可选，如：实验课需带电脑"
+                         KeyDown="OnQuickAddInputKeyDown" />
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+
+          <StackPanel Grid.Row="2" Spacing="8">
+            <TextBlock Name="QuickAddErrorText" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoOverdue}" IsVisible="False" />
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+              <Button Classes="outline" Content="取消" Padding="14,7" Click="OnCloseQuickAddCourseClick" />
+              <Button Name="QuickAddConfirmButton" Classes="primary" Content="添加课程" Padding="16,7"
+                      Click="OnConfirmQuickAddCourseClick" />
+            </StackPanel>
+          </StackPanel>
+        </Grid>
+      </Border>
+    </Grid>
+
+    <!-- 删除课程二次确认轻弹窗（支持仅删此时段或删除本学期全部同名时段） -->
+    <Grid Grid.RowSpan="3" Name="DeleteCourseOverlay" IsVisible="False">
+      <Border Background="#55000000" PointerPressed="OnCloseDeleteCourseOverlay" />
+      <Border Classes="tt-detail tt-modal" MaxWidth="360" Margin="16" Padding="20"
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="18"
+              Background="{DynamicResource TodoDialogBackground}">
+        <StackPanel Spacing="12">
+          <TextBlock Text="删除课程" FontSize="16.5" FontWeight="SemiBold"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <TextBlock Name="DeleteCourseMessageText" FontSize="12.5" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TodoTextSecondary}" />
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" HorizontalAlignment="Right" Margin="0,4,0,0">
+            <Button Classes="outline" Content="取消" Padding="12,6" Click="OnCloseDeleteCourseClick" />
+            <Button Name="DeleteAllSameNameButton" Classes="outline" Content="删除全部时段" Padding="12,6"
+                    Foreground="{DynamicResource TodoOverdue}"
+                    IsVisible="False"
+                    Click="OnConfirmDeleteAllSameNameClick" />
+            <Button Name="DeleteSingleCourseButton" Classes="primary" Content="确认删除" Padding="14,6"
+                    Background="{DynamicResource TodoOverdue}"
+                    Click="OnConfirmDeleteSingleCourseClick" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </Grid>
+
     <!-- 新建多课表轻弹窗（桌面与 Android 通用） -->
     <Grid Grid.RowSpan="3" Name="NewTimetableOverlay" IsVisible="False">
       <Border Background="#55000000" PointerPressed="OnCloseNewTimetableOverlay" />
-      <Border Classes="tt-detail" MaxWidth="340" Margin="16" Padding="18"
-              HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="14"
+      <Border Classes="tt-detail tt-modal" MaxWidth="340" Margin="16" Padding="18"
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="14"
               Background="{DynamicResource TodoDialogBackground}">
         <StackPanel Spacing="12">
           <TextBlock Text="新建空白课表" FontSize="16" FontWeight="SemiBold"
@@ -614,58 +835,60 @@
     <!-- 节假日按日调休与停课管理轻弹窗（桌面与 Android 通用） -->
     <Grid Grid.RowSpan="3" Name="SwapOverrideOverlay" IsVisible="False">
       <Border Background="#55000000" PointerPressed="OnCloseSwapOverlay" />
-      <Border Classes="tt-detail" MaxWidth="380" Margin="16" Padding="18"
-              HorizontalAlignment="Center" VerticalAlignment="Center" CornerRadius="14"
+      <Border Classes="tt-detail tt-modal" MaxWidth="380" Margin="16" Padding="18"
+              HorizontalAlignment="Stretch" VerticalAlignment="Center" CornerRadius="18"
               Background="{DynamicResource TodoDialogBackground}">
-        <StackPanel Spacing="10">
-          <TextBlock Text="节假日调休与停课管理" FontSize="16" FontWeight="SemiBold"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Text="例如国庆/五一调休：选择某一天，改为放假停课或按指定星期的课表上课。周视图、今日课程、课前提醒与 ICS 导出将同步生效。"
-                     FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TodoTextSecondary}" />
-          <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
-            <TextBlock Grid.Row="0" Grid.Column="0" Text="日期" FontSize="12" VerticalAlignment="Center" />
-            <TextBox Grid.Row="0" Grid.Column="1" Name="SwapDateBox" PlaceholderText="yyyy-MM-dd，如 2026-10-10" />
-            <TextBlock Grid.Row="1" Grid.Column="0" Text="安排" FontSize="12" VerticalAlignment="Center" />
-            <ComboBox Grid.Row="1" Grid.Column="1" Name="SwapTargetCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
-              <ComboBoxItem Content="放假停课（全天无课）" />
-              <ComboBoxItem Content="按周一课表上课" />
-              <ComboBoxItem Content="按周二课表上课" />
-              <ComboBoxItem Content="按周三课表上课" />
-              <ComboBoxItem Content="按周四课表上课" />
-              <ComboBoxItem Content="按周五课表上课" />
-              <ComboBoxItem Content="按周六课表上课" />
-              <ComboBoxItem Content="按周日课表上课" />
-            </ComboBox>
-            <TextBlock Grid.Row="2" Grid.Column="0" Text="备注" FontSize="12" VerticalAlignment="Center" />
-            <TextBox Grid.Row="2" Grid.Column="1" Name="SwapNoteBox" PlaceholderText="可选，如：国庆调休" />
-          </Grid>
-
-          <!-- 当前已有调休/停课记录 -->
-          <StackPanel Spacing="4" IsVisible="{Binding HasScheduleOverrides}">
-            <TextBlock Text="已设置的调休 / 停课记录" FontSize="12" FontWeight="SemiBold"
+        <ScrollViewer MaxHeight="560" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10">
+            <TextBlock Text="节假日调休与停课管理" FontSize="16" FontWeight="SemiBold"
                        Foreground="{DynamicResource TodoTextPrimary}" />
-            <ScrollViewer MaxHeight="130">
-              <ItemsControl ItemsSource="{Binding ScheduleOverrides}">
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="models:ScheduleOverride">
-                    <Grid ColumnDefinitions="*,Auto" Margin="0,2">
-                      <TextBlock Grid.Column="0" Text="{Binding Note}" FontSize="11.5"
-                                 TextWrapping="Wrap" VerticalAlignment="Center"
-                                 Foreground="{DynamicResource TodoTextSecondary}" />
-                      <Button Grid.Column="1" Classes="tool" Content="撤销" Padding="8,3" FontSize="11"
-                              Click="OnRemoveOverrideItemClick" />
-                    </Grid>
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </ScrollViewer>
-          </StackPanel>
+            <TextBlock Text="例如国庆/五一调休：选择某一天，改为放假停课或按指定星期的课表上课。周视图、今日课程、课前提醒与 ICS 导出将同步生效。"
+                       FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TodoTextSecondary}" />
+            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="日期" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="0" Grid.Column="1" Name="SwapDateBox" PlaceholderText="yyyy-MM-dd，如 2026-10-10" />
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="安排" FontSize="12" VerticalAlignment="Center" />
+              <ComboBox Grid.Row="1" Grid.Column="1" Name="SwapTargetCombo" HorizontalAlignment="Stretch" SelectedIndex="0">
+                <ComboBoxItem Content="放假停课（全天无课）" />
+                <ComboBoxItem Content="按周一课表上课" />
+                <ComboBoxItem Content="按周二课表上课" />
+                <ComboBoxItem Content="按周三课表上课" />
+                <ComboBoxItem Content="按周四课表上课" />
+                <ComboBoxItem Content="按周五课表上课" />
+                <ComboBoxItem Content="按周六课表上课" />
+                <ComboBoxItem Content="按周日课表上课" />
+              </ComboBox>
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="备注" FontSize="12" VerticalAlignment="Center" />
+              <TextBox Grid.Row="2" Grid.Column="1" Name="SwapNoteBox" PlaceholderText="可选，如：国庆调休" />
+            </Grid>
 
-          <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-            <Button Classes="outline" Content="关闭" Padding="12,6" Click="OnCloseSwapOverlayClick" />
-            <Button Classes="primary" Content="应用调休" Padding="12,6" Click="OnConfirmSwapOverrideClick" />
+            <!-- 当前已有调休/停课记录 -->
+            <StackPanel Spacing="4" IsVisible="{Binding HasScheduleOverrides}">
+              <TextBlock Text="已设置的调休 / 停课记录" FontSize="12" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <ScrollViewer MaxHeight="130">
+                <ItemsControl ItemsSource="{Binding ScheduleOverrides}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="models:ScheduleOverride">
+                      <Grid ColumnDefinitions="*,Auto" Margin="0,2">
+                        <TextBlock Grid.Column="0" Text="{Binding Note}" FontSize="11.5"
+                                   TextWrapping="Wrap" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                        <Button Grid.Column="1" Classes="tool" Content="撤销" Padding="8,3" FontSize="11"
+                                Click="OnRemoveOverrideItemClick" />
+                      </Grid>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+              </ScrollViewer>
+            </StackPanel>
+
+            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+              <Button Classes="outline" Content="关闭" Padding="12,6" Click="OnCloseSwapOverlayClick" />
+              <Button Classes="primary" Content="应用调休" Padding="12,6" Click="OnConfirmSwapOverrideClick" />
+            </StackPanel>
           </StackPanel>
-        </StackPanel>
+        </ScrollViewer>
       </Border>
     </Grid>
   </Grid>

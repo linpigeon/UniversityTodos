@@ -22,6 +22,14 @@ internal sealed class TodoEditorForm
             PlaceholderText = "例如：打印实验报告",
             MaxLength = 200,
         };
+        if (mobile)
+        {
+            title.Classes.Add("m3-form-input");
+            title.MinHeight = 46;
+            title.FontSize = 14.5;
+            title.Padding = new Thickness(14, 10);
+        }
+
         var now = DateTime.Now;
         var tomorrowSameTime = now.AddDays(1);
         var dueField = new DateTimeField(
@@ -30,7 +38,8 @@ internal sealed class TodoEditorForm
             initiallySet: existing is null,
             tomorrowSameTime.Date,
             new TimeSpan(tomorrowSameTime.Hour, tomorrowSameTime.Minute, 0),
-            "Due");
+            "Due",
+            mobile);
         var remindDefault = DateTimeSelection.NextHalfHour(now);
         var remindField = new DateTimeField(
             "提醒时间",
@@ -38,32 +47,63 @@ internal sealed class TodoEditorForm
             initiallySet: false,
             remindDefault.Date,
             remindDefault.TimeOfDay,
-            "Remind");
-        var priority = new ComboBox
+            "Remind",
+            mobile);
+
+        var selectedPriority = existing?.Priority ?? TodoPriority.Normal;
+        Control priorityInput;
+        ComboBox? priorityCombo = null;
+        if (mobile)
         {
-            ItemsSource = new List<string> { "高", "普通", "低" },
-            SelectedIndex = existing is null ? 1
-                : existing.Priority switch
-                {
-                    TodoPriority.High => 0,
-                    TodoPriority.Low => 2,
-                    _ => 1,
-                },
-            MinWidth = 120,
-        };
+            priorityInput = BuildMobilePrioritySegment(selectedPriority, p => selectedPriority = p);
+        }
+        else
+        {
+            priorityCombo = new ComboBox
+            {
+                ItemsSource = new List<string> { "高", "普通", "低" },
+                SelectedIndex = existing is null ? 1
+                    : existing.Priority switch
+                    {
+                        TodoPriority.High => 0,
+                        TodoPriority.Low => 2,
+                        _ => 1,
+                    },
+                MinWidth = 120,
+            };
+            priorityInput = priorityCombo;
+        }
+
         var tags = new TextBox
         {
             Text = existing is null ? string.Empty : string.Join(", ", existing.Tags),
             PlaceholderText = "用逗号分隔，例如：实验, 本周",
         };
+        if (mobile)
+        {
+            tags.Classes.Add("m3-form-input");
+            tags.MinHeight = 46;
+            tags.FontSize = 14;
+            tags.Padding = new Thickness(14, 10);
+        }
+
         var note = new TextBox
         {
             Text = existing?.Note ?? string.Empty,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
-            Height = 70,
+            Height = mobile ? 96 : 70,
             PlaceholderText = "备注（可选）",
         };
+        if (mobile)
+        {
+            note.Classes.Add("m3-form-input");
+            note.Classes.Add("m3-form-multiline");
+            note.FontSize = 14;
+            note.Padding = new Thickness(14, 12);
+            note.VerticalContentAlignment = VerticalAlignment.Top;
+        }
+
         var error = new TextBlock
         {
             FontSize = 12,
@@ -72,69 +112,158 @@ internal sealed class TodoEditorForm
             IsVisible = false,
         };
 
-        var save = new Button { Content = "保存", Classes = { "primary" }, MinWidth = 88 };
-        var cancel = new Button { Content = "取消", Classes = { "outline" }, MinWidth = 88 };
-        var buttons = new StackPanel
+        var save = new Button
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 8,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Children = { cancel, save },
+            Content = "保存",
+            Classes = { "primary" },
+            MinWidth = 88,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
         };
-
-        var body = new StackPanel
+        var cancel = new Button
         {
-            Margin = new Thickness(mobile ? 20 : 22, mobile ? 20 : 22, mobile ? 20 : 22, mobile ? 8 : 22),
-            Spacing = 12,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = existing is null ? "新建待办" : "编辑待办",
-                    FontSize = mobile ? 22 : 17,
-                    FontWeight = FontWeight.SemiBold,
-                    Foreground = Res("TodoTextPrimary", "#1B1B1B"),
-                },
-                Field("标题", title),
-                Field("截止时间", dueField.View),
-                Field("提醒时间", remindField.View),
-                Field("优先级", priority),
-                Field("标签", tags),
-                Field("备注", note),
-                error,
-            },
+            Content = "取消",
+            Classes = { mobile ? "m3-subtle-btn" : "outline" },
+            MinWidth = 88,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
         };
 
         if (mobile)
         {
-            // 按钮固定在底部，不随表单滚动到屏幕外。
-            var footer = new Border
+            save.HorizontalAlignment = HorizontalAlignment.Stretch;
+            save.MinHeight = 44;
+            save.FontSize = 14.5;
+            cancel.HorizontalAlignment = HorizontalAlignment.Stretch;
+            cancel.MinHeight = 44;
+            cancel.FontSize = 14.5;
+
+            var backBtn = new Button
             {
-                Padding = new Thickness(20, 12, 20, 16),
-                BorderBrush = Res("TodoBorder", "#E5E3E1"),
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                Background = Res("TodoDialogBackground", "#FFFFFF"),
-                Child = buttons,
-            };
-            var root = new Grid
-            {
-                RowDefinitions = new RowDefinitions("*,Auto"),
-                Children =
+                Classes = { "tool" },
+                Width = 38,
+                Height = 38,
+                Content = new TextBlock
                 {
-                    new ScrollViewer
-                    {
-                        VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
-                        Content = body,
-                    },
-                    footer,
+                    Classes = { "icon" },
+                    Text = "\uF060",
+                    FontSize = 15,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
                 },
             };
-            Grid.SetRow(footer, 1);
+            backBtn.Click += (_, _) => Completed?.Invoke(this, EventArgs.Empty);
+
+            var topBar = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnSpacing = 6,
+                Margin = new Thickness(12, 12, 20, 4),
+                Children =
+                {
+                    backBtn,
+                    new TextBlock
+                    {
+                        Text = existing is null ? "新建待办" : "编辑待办",
+                        FontSize = 20,
+                        FontWeight = FontWeight.SemiBold,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Foreground = Res("TodoTextPrimary", "#1B1B1B"),
+                    },
+                },
+            };
+            Grid.SetColumn(topBar.Children[1], 1);
+
+            var formCard = new Border
+            {
+                Classes = { "detail-card" },
+                Child = new StackPanel
+                {
+                    Spacing = 14,
+                    Children =
+                    {
+                        Field("标题", title, mobile: true),
+                        Field("截止时间", dueField.View, mobile: true),
+                        Field("提醒时间", remindField.View, mobile: true),
+                        Field("优先级", priorityInput, mobile: true),
+                        Field("标签", tags, mobile: true),
+                        Field("备注", note, mobile: true),
+                        error,
+                    },
+                },
+            };
+
+            var scrollBody = new StackPanel
+            {
+                Margin = new Thickness(16, 8, 16, 20),
+                Spacing = 12,
+                Children = { formCard },
+            };
+
+            var footerButtons = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("*,12,*"),
+                Children = { cancel, save },
+            };
+            Grid.SetColumn(save, 2);
+
+            var footer = new Border
+            {
+                Padding = new Thickness(16, 12, 16, 16),
+                BorderBrush = Res("TodoBorder", "#1A000000"),
+                BorderThickness = new Thickness(0, 1, 0, 0),
+                Background = Res("M3PageBackground", "#F5F7FA"),
+                Child = footerButtons,
+            };
+
+            var scroller = new ScrollViewer
+            {
+                VerticalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+                Content = scrollBody,
+            };
+
+            var root = new Grid
+            {
+                RowDefinitions = new RowDefinitions("Auto,*,Auto"),
+                Background = Res("M3PageBackground", "#F5F7FA"),
+                Children = { topBar, scroller, footer },
+            };
+            Grid.SetRow(scroller, 1);
+            Grid.SetRow(footer, 2);
             View = root;
         }
         else
         {
-            body.Children.Add(buttons);
+            var buttons = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Children = { cancel, save },
+            };
+
+            var body = new StackPanel
+            {
+                Margin = new Thickness(22),
+                Spacing = 12,
+                Children =
+                {
+                    new TextBlock
+                    {
+                        Text = existing is null ? "新建待办" : "编辑待办",
+                        FontSize = 17,
+                        FontWeight = FontWeight.SemiBold,
+                        Foreground = Res("TodoTextPrimary", "#1B1B1B"),
+                    },
+                    Field("标题", title, mobile: false),
+                    Field("截止时间", dueField.View, mobile: false),
+                    Field("提醒时间", remindField.View, mobile: false),
+                    Field("优先级", priorityInput, mobile: false),
+                    Field("标签", tags, mobile: false),
+                    Field("备注", note, mobile: false),
+                    error,
+                    buttons,
+                },
+            };
+
             View = new ScrollViewer
             {
                 MaxHeight = 620,
@@ -177,12 +306,14 @@ internal sealed class TodoEditorForm
                 return;
             }
 
-            var priorityValue = priority.SelectedIndex switch
-            {
-                0 => TodoPriority.High,
-                2 => TodoPriority.Low,
-                _ => TodoPriority.Normal,
-            };
+            var priorityValue = priorityCombo is not null
+                ? priorityCombo.SelectedIndex switch
+                {
+                    0 => TodoPriority.High,
+                    2 => TodoPriority.Low,
+                    _ => TodoPriority.Normal,
+                }
+                : selectedPriority;
 
             Result = new MainViewModel.ManualTodoDraft(
                 text,
@@ -203,6 +334,54 @@ internal sealed class TodoEditorForm
 
     public event EventHandler? Completed;
 
+    private static Control BuildMobilePrioritySegment(TodoPriority initial, Action<TodoPriority> onChanged)
+    {
+        var items = new (TodoPriority Value, string Label)[]
+        {
+            (TodoPriority.Low, "低"),
+            (TodoPriority.Normal, "普通"),
+            (TodoPriority.High, "高"),
+        };
+
+        var buttons = new Button[items.Length];
+        var grid = new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("*,*,*"),
+            ColumnSpacing = 4,
+        };
+
+        void ApplyActive(TodoPriority current)
+        {
+            for (var i = 0; i < items.Length; i++)
+                buttons[i].Classes.Set("active", items[i].Value == current);
+        }
+
+        for (var i = 0; i < items.Length; i++)
+        {
+            var entry = items[i];
+            var btn = new Button
+            {
+                Content = entry.Label,
+                Classes = { "m3-seg-btn" },
+            };
+            btn.Click += (_, _) =>
+            {
+                onChanged(entry.Value);
+                ApplyActive(entry.Value);
+            };
+            Grid.SetColumn(btn, i);
+            buttons[i] = btn;
+            grid.Children.Add(btn);
+        }
+
+        ApplyActive(initial);
+        return new Border
+        {
+            Classes = { "m3-seg-track" },
+            Child = grid,
+        };
+    }
+
     private static IBrush Res(string key, string fallback)
     {
         var app = Application.Current;
@@ -211,15 +390,16 @@ internal sealed class TodoEditorForm
         return SolidColorBrush.Parse(fallback);
     }
 
-    private static Control Field(string label, Control input) => new StackPanel
+    private static Control Field(string label, Control input, bool mobile) => new StackPanel
     {
-        Spacing = 4,
+        Spacing = mobile ? 6 : 4,
         Children =
         {
             new TextBlock
             {
                 Text = label,
-                FontSize = 12,
+                FontSize = mobile ? 12.5 : 12,
+                FontWeight = mobile ? FontWeight.Medium : FontWeight.Normal,
                 Foreground = Res("TodoTextSecondary", "#5C5C5C"),
             },
             input,

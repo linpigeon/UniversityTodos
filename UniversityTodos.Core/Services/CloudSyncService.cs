@@ -367,6 +367,11 @@ public sealed class CloudSyncEngine
         string? termStartDate,
         IReadOnlyList<PeriodSlot> periods,
         IReadOnlyList<PeriodScheduleProfile> periodSchedules,
+        IReadOnlyList<ScheduleItem>? items = null,
+        IReadOnlyList<ScheduleOverride>? overrides = null,
+        int? totalWeeks = null,
+        string? activeTimetableId = null,
+        IReadOnlyList<NamedTimetable>? timetables = null,
         CancellationToken ct = default)
     {
         await LoadAsync(ct).ConfigureAwait(false);
@@ -382,7 +387,9 @@ public sealed class CloudSyncEngine
                 BaseRev = baseRev,
                 UpdatedAtMs = _nowMs(),
                 Deleted = false,
-                Schedule = ToSchedulePayload(termStartDate, periods, periodSchedules),
+                Schedule = ToSchedulePayload(
+                    termStartDate, periods, periodSchedules,
+                    items, overrides, totalWeeks, activeTimetableId, timetables),
             };
             await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
         }
@@ -394,6 +401,8 @@ public sealed class CloudSyncEngine
 
     public async Task RecordOverviewCardsUpsertAsync(
         IReadOnlyList<OverviewCardConfig> cards,
+        CloudSyncAppConfigPayload? appConfig = null,
+        IReadOnlyList<string>? widgetMiniCards = null,
         CancellationToken ct = default)
     {
         await LoadAsync(ct).ConfigureAwait(false);
@@ -409,7 +418,7 @@ public sealed class CloudSyncEngine
                 BaseRev = baseRev,
                 UpdatedAtMs = _nowMs(),
                 Deleted = false,
-                OverviewCards = ToOverviewCardsPayload(cards),
+                OverviewCards = ToOverviewCardsPayload(cards, widgetMiniCards, appConfig),
             };
             await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
         }
@@ -610,6 +619,7 @@ public sealed class CloudSyncEngine
             var flagChanged = false;
             var scheduleChanged = false;
             var overviewCardsChanged = false;
+            var appConfigChanged = false;
             var pulledCount = 0;
 
             foreach (var remote in resp.Changes ?? [])
@@ -639,8 +649,9 @@ public sealed class CloudSyncEngine
                 else if (string.Equals(remote.Kind, CloudSyncProtocol.KindOverviewCards, StringComparison.Ordinal)
                          && string.Equals(remote.Id, CloudSyncProtocol.OverviewCardsRecordId, StringComparison.Ordinal))
                 {
-                    if (ApplyRemoteOverviewCards(bag, remote))
-                        overviewCardsChanged = true;
+                    var (cardsUpdated, configUpdated) = ApplyRemoteOverviewCards(bag, remote);
+                    if (cardsUpdated) overviewCardsChanged = true;
+                    if (configUpdated) appConfigChanged = true;
                 }
             }
 
@@ -653,7 +664,7 @@ public sealed class CloudSyncEngine
             var msg = $"同步完成（版本 #{_state.CursorRev}，推送 {pushedAccepted} 条，拉取 {pulledCount} 条）";
             return new CloudSyncOutcome(
                 true, manualChanged, flagChanged, scheduleChanged, overviewCardsChanged,
-                pushedAccepted, pulledCount, _state.CursorRev, msg);
+                pushedAccepted, pulledCount, _state.CursorRev, msg, appConfigChanged);
         }
         finally
         {
@@ -695,7 +706,13 @@ public sealed class CloudSyncEngine
             SeedBucket("myday", bag.LocalState.InMyDay, nowMs);
         }
 
-        if (scope.PeriodSchedules && (bag.Periods.Count > 0 || bag.PeriodSchedules.Count > 0 || !string.IsNullOrWhiteSpace(bag.TermStartDate)))
+        if (scope.PeriodSchedules
+            && (bag.Periods.Count > 0
+                || bag.PeriodSchedules.Count > 0
+                || !string.IsNullOrWhiteSpace(bag.TermStartDate)
+                || bag.ScheduleItems is { Count: > 0 }
+                || bag.ScheduleOverrides is { Count: > 0 }
+                || bag.NamedTimetables is { Count: > 0 }))
         {
             var skey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindSchedule, CloudSyncProtocol.ScheduleRecordId);
             if (!_state.Pending.ContainsKey(skey))
@@ -707,12 +724,15 @@ public sealed class CloudSyncEngine
                     BaseRev = 0,
                     UpdatedAtMs = nowMs,
                     Deleted = false,
-                    Schedule = ToSchedulePayload(bag.TermStartDate, bag.Periods, bag.PeriodSchedules),
+                    Schedule = ToSchedulePayload(
+                        bag.TermStartDate, bag.Periods, bag.PeriodSchedules,
+                        bag.ScheduleItems, bag.ScheduleOverrides, bag.TotalWeeks,
+                        bag.ActiveTimetableId, bag.NamedTimetables),
                 };
             }
         }
 
-        if (scope.OverviewCards && bag.OverviewCards.Count > 0)
+        if (scope.OverviewCards && (bag.OverviewCards.Count > 0 || bag.AppConfig is not null))
         {
             var okey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindOverviewCards, CloudSyncProtocol.OverviewCardsRecordId);
             if (!_state.Pending.ContainsKey(okey))
@@ -724,7 +744,7 @@ public sealed class CloudSyncEngine
                     BaseRev = 0,
                     UpdatedAtMs = nowMs,
                     Deleted = false,
-                    OverviewCards = ToOverviewCardsPayload(bag.OverviewCards),
+                    OverviewCards = ToOverviewCardsPayload(bag.OverviewCards, bag.WidgetMiniCards, bag.AppConfig),
                 };
             }
         }
@@ -890,10 +910,101 @@ public sealed class CloudSyncEngine
         return payload.Enabled ? set.Add(targetId) : set.Remove(targetId);
     }
 
+    private static CloudSyncScheduleItemDto ToScheduleItemDto(ScheduleItem item) => new()
+    {
+        Id = item.Id,
+        Name = item.Name,
+        Teacher = string.IsNullOrWhiteSpace(item.Teacher) ? null : item.Teacher.Trim(),
+        Location = string.IsNullOrWhiteSpace(item.Location) ? null : item.Location.Trim(),
+        Weekday = Math.Clamp(item.Weekday, 1, 7),
+        StartPeriod = Math.Clamp(item.StartPeriod, 1, Timetable.MaxPeriod),
+        EndPeriod = Math.Clamp(Math.Max(item.StartPeriod, item.EndPeriod), 1, Timetable.MaxPeriod),
+        StartWeek = Math.Clamp(item.StartWeek, 1, Timetable.MaxWeek),
+        EndWeek = Math.Clamp(Math.Max(item.StartWeek, item.EndWeek), 1, Timetable.MaxWeek),
+        WeekParity = item.WeekParity switch
+        {
+            WeekParity.Odd => "Odd",
+            WeekParity.Even => "Even",
+            _ => "Every",
+        },
+        StartTime = string.IsNullOrWhiteSpace(item.StartTime) ? "08:00" : item.StartTime.Trim(),
+        EndTime = string.IsNullOrWhiteSpace(item.EndTime) ? "09:40" : item.EndTime.Trim(),
+        Term = item.Term,
+        CustomColor = string.IsNullOrWhiteSpace(item.CustomColor) ? null : item.CustomColor.Trim(),
+        Credit = item.Credit,
+        Note = string.IsNullOrWhiteSpace(item.Note) ? null : item.Note.Trim(),
+    };
+
+    private static ScheduleItem FromScheduleItemDto(CloudSyncScheduleItemDto dto) => new()
+    {
+        Id = string.IsNullOrWhiteSpace(dto.Id) ? $"sync-{Guid.NewGuid():N}"[..16] : dto.Id.Trim(),
+        Name = (dto.Name ?? string.Empty).Trim(),
+        Teacher = string.IsNullOrWhiteSpace(dto.Teacher) ? null : dto.Teacher.Trim(),
+        Location = string.IsNullOrWhiteSpace(dto.Location) ? null : dto.Location.Trim(),
+        Weekday = Math.Clamp(dto.Weekday, 1, 7),
+        StartPeriod = Math.Clamp(dto.StartPeriod, 1, Timetable.MaxPeriod),
+        EndPeriod = Math.Clamp(Math.Max(dto.StartPeriod, dto.EndPeriod), 1, Timetable.MaxPeriod),
+        StartWeek = Math.Clamp(dto.StartWeek, 1, Timetable.MaxWeek),
+        EndWeek = Math.Clamp(Math.Max(dto.StartWeek, dto.EndWeek), 1, Timetable.MaxWeek),
+        WeekParity = (dto.WeekParity ?? string.Empty).Trim() switch
+        {
+            "Odd" => WeekParity.Odd,
+            "Even" => WeekParity.Even,
+            _ => WeekParity.Every,
+        },
+        StartTime = string.IsNullOrWhiteSpace(dto.StartTime) ? "08:00" : dto.StartTime.Trim(),
+        EndTime = string.IsNullOrWhiteSpace(dto.EndTime) ? "09:40" : dto.EndTime.Trim(),
+        Term = dto.Term,
+        CustomColor = string.IsNullOrWhiteSpace(dto.CustomColor) ? null : dto.CustomColor.Trim(),
+        Credit = dto.Credit,
+        Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim(),
+    };
+
+    private static CloudSyncScheduleOverrideDto ToScheduleOverrideDto(ScheduleOverride ov) => new()
+    {
+        Id = ov.Id,
+        Date = ov.Date,
+        Kind = ov.Kind switch
+        {
+            ScheduleOverrideKind.ModifyCourse => "ModifyCourse",
+            ScheduleOverrideKind.SwapWeekday => "SwapWeekday",
+            _ => "CancelCourse",
+        },
+        ScheduleItemId = string.IsNullOrWhiteSpace(ov.ScheduleItemId) ? null : ov.ScheduleItemId.Trim(),
+        SubstituteWeekday = Math.Clamp(ov.SubstituteWeekday, 0, 7),
+        OverrideLocation = string.IsNullOrWhiteSpace(ov.OverrideLocation) ? null : ov.OverrideLocation.Trim(),
+        OverrideStartPeriod = ov.OverrideStartPeriod,
+        OverrideEndPeriod = ov.OverrideEndPeriod,
+        Note = string.IsNullOrWhiteSpace(ov.Note) ? null : ov.Note.Trim(),
+    };
+
+    private static ScheduleOverride FromScheduleOverrideDto(CloudSyncScheduleOverrideDto dto) => new()
+    {
+        Id = string.IsNullOrWhiteSpace(dto.Id) ? $"ov-{Guid.NewGuid():N}"[..16] : dto.Id.Trim(),
+        Date = (dto.Date ?? string.Empty).Trim(),
+        Kind = (dto.Kind ?? string.Empty).Trim() switch
+        {
+            "ModifyCourse" => ScheduleOverrideKind.ModifyCourse,
+            "SwapWeekday" => ScheduleOverrideKind.SwapWeekday,
+            _ => ScheduleOverrideKind.CancelCourse,
+        },
+        ScheduleItemId = string.IsNullOrWhiteSpace(dto.ScheduleItemId) ? null : dto.ScheduleItemId.Trim(),
+        SubstituteWeekday = Math.Clamp(dto.SubstituteWeekday, 0, 7),
+        OverrideLocation = string.IsNullOrWhiteSpace(dto.OverrideLocation) ? null : dto.OverrideLocation.Trim(),
+        OverrideStartPeriod = dto.OverrideStartPeriod,
+        OverrideEndPeriod = dto.OverrideEndPeriod,
+        Note = string.IsNullOrWhiteSpace(dto.Note) ? null : dto.Note.Trim(),
+    };
+
     private static CloudSyncSchedulePayload ToSchedulePayload(
         string? termStartDate,
         IReadOnlyList<PeriodSlot> periods,
-        IReadOnlyList<PeriodScheduleProfile> periodSchedules)
+        IReadOnlyList<PeriodScheduleProfile> periodSchedules,
+        IReadOnlyList<ScheduleItem>? items = null,
+        IReadOnlyList<ScheduleOverride>? overrides = null,
+        int? totalWeeks = null,
+        string? activeTimetableId = null,
+        IReadOnlyList<NamedTimetable>? timetables = null)
     {
         var normalizedProfiles = Timetable.NormalizePeriodSchedules(periodSchedules, periods);
         var defaultPeriods = Timetable.GetDefaultPeriods(normalizedProfiles, periods);
@@ -920,10 +1031,27 @@ public sealed class CloudSyncEngine
                     EndTime = p.EndTime,
                 }).ToList(),
             }).ToList(),
+            Items = items?.Where(i => !string.IsNullOrWhiteSpace(i.Name)).Select(ToScheduleItemDto).ToList(),
+            Overrides = overrides?.Where(o => !string.IsNullOrWhiteSpace(o.Date)).Select(ToScheduleOverrideDto).ToList(),
+            TotalWeeks = totalWeeks is > 0 ? Math.Clamp(totalWeeks.Value, 1, Timetable.MaxWeek) : null,
+            ActiveTimetableId = string.IsNullOrWhiteSpace(activeTimetableId) ? null : activeTimetableId.Trim(),
+            Timetables = timetables?.Select(t => new CloudSyncNamedTimetableDto
+            {
+                Id = string.IsNullOrWhiteSpace(t.Id) ? "default" : t.Id.Trim(),
+                Name = string.IsNullOrWhiteSpace(t.Name) ? "主课表" : t.Name.Trim(),
+                Term = t.Term,
+                TermStartDate = string.IsNullOrWhiteSpace(t.TermStartDate) ? null : t.TermStartDate.Trim(),
+                TotalWeeks = Math.Clamp(t.TotalWeeks <= 0 ? 20 : t.TotalWeeks, 1, Timetable.MaxWeek),
+                Items = t.Items.Where(i => !string.IsNullOrWhiteSpace(i.Name)).Select(ToScheduleItemDto).ToList(),
+                Overrides = t.Overrides.Where(o => !string.IsNullOrWhiteSpace(o.Date)).Select(ToScheduleOverrideDto).ToList(),
+            }).ToList(),
         };
     }
 
-    private static CloudSyncOverviewCardsPayload ToOverviewCardsPayload(IReadOnlyList<OverviewCardConfig> cards) => new()
+    private static CloudSyncOverviewCardsPayload ToOverviewCardsPayload(
+        IReadOnlyList<OverviewCardConfig> cards,
+        IReadOnlyList<string>? widgetMiniCards = null,
+        CloudSyncAppConfigPayload? appConfig = null) => new()
     {
         Cards = cards.Select(c => new CloudSyncOverviewCardDto
         {
@@ -938,6 +1066,8 @@ public sealed class CloudSyncEngine
             TargetUrl = c.TargetUrl,
             AccentKind = c.AccentKind,
         }).ToList(),
+        WidgetMiniCards = widgetMiniCards?.ToList(),
+        AppConfig = appConfig,
     };
 
     private static bool ApplyRemoteSchedule(CloudSyncDataBag bag, CloudSyncRemoteChange remote)
@@ -1018,40 +1148,146 @@ public sealed class CloudSyncEngine
             catch (ArgumentException) { }
         }
 
+        // 3) 具体课表条目、自定义配色、单次停课/调休与多课表（仅当远端载荷显式携带时覆盖，兼容只同步作息表的旧版/鸿蒙端）
+        var hasRemoteCourses = payload.Items is not null
+                               || payload.Overrides is not null
+                               || payload.Timetables is not null
+                               || payload.TotalWeeks is not null
+                               || !string.IsNullOrWhiteSpace(payload.ActiveTimetableId);
+        if (hasRemoteCourses)
+        {
+            var beforeCourseJson = JsonSerializer.Serialize(
+                ToSchedulePayload(
+                    bag.TermStartDate, bag.Periods, bag.PeriodSchedules,
+                    bag.ScheduleItems, bag.ScheduleOverrides, bag.TotalWeeks,
+                    bag.ActiveTimetableId, bag.NamedTimetables),
+                AppJsonContext.Default.CloudSyncSchedulePayload);
+
+            if (payload.Items is not null)
+            {
+                bag.ScheduleItems = payload.Items
+                    .Where(i => !string.IsNullOrWhiteSpace(i.Name))
+                    .Select(FromScheduleItemDto)
+                    .ToList();
+            }
+
+            if (payload.Overrides is not null)
+            {
+                bag.ScheduleOverrides = payload.Overrides
+                    .Where(o => Timetable.ParseDate(o.Date) is not null)
+                    .Select(FromScheduleOverrideDto)
+                    .ToList();
+            }
+
+            if (payload.TotalWeeks is > 0 and <= Timetable.MaxWeek)
+            {
+                bag.TotalWeeks = payload.TotalWeeks.Value;
+            }
+
+            if (!string.IsNullOrWhiteSpace(payload.ActiveTimetableId))
+            {
+                bag.ActiveTimetableId = payload.ActiveTimetableId.Trim();
+            }
+
+            if (payload.Timetables is not null)
+            {
+                bag.NamedTimetables = payload.Timetables.Select(t => new NamedTimetable
+                {
+                    Id = string.IsNullOrWhiteSpace(t.Id) ? "default" : t.Id.Trim(),
+                    Name = string.IsNullOrWhiteSpace(t.Name) ? "主课表" : t.Name.Trim(),
+                    Term = t.Term,
+                    TermStartDate = string.IsNullOrWhiteSpace(t.TermStartDate) ? null : t.TermStartDate.Trim(),
+                    TotalWeeks = Math.Clamp(t.TotalWeeks <= 0 ? 20 : t.TotalWeeks, 1, Timetable.MaxWeek),
+                    Items = (t.Items ?? [])
+                        .Where(i => !string.IsNullOrWhiteSpace(i.Name))
+                        .Select(FromScheduleItemDto)
+                        .ToList(),
+                    Overrides = (t.Overrides ?? [])
+                        .Where(o => Timetable.ParseDate(o.Date) is not null)
+                        .Select(FromScheduleOverrideDto)
+                        .ToList(),
+                }).ToList();
+            }
+
+            var afterCourseJson = JsonSerializer.Serialize(
+                ToSchedulePayload(
+                    bag.TermStartDate, bag.Periods, bag.PeriodSchedules,
+                    bag.ScheduleItems, bag.ScheduleOverrides, bag.TotalWeeks,
+                    bag.ActiveTimetableId, bag.NamedTimetables),
+                AppJsonContext.Default.CloudSyncSchedulePayload);
+            if (!string.Equals(beforeCourseJson, afterCourseJson, StringComparison.Ordinal))
+            {
+                bag.RemoteIncludedScheduleCourses = true;
+                changed = true;
+            }
+        }
+
         return changed;
     }
 
-    private static bool ApplyRemoteOverviewCards(CloudSyncDataBag bag, CloudSyncRemoteChange remote)
+    private static (bool CardsChanged, bool AppConfigChanged) ApplyRemoteOverviewCards(
+        CloudSyncDataBag bag, CloudSyncRemoteChange remote)
     {
         if (remote.Deleted || remote.Payload is not { ValueKind: JsonValueKind.Object } el)
-            return false;
+            return (false, false);
         var payload = el.Deserialize(AppJsonContext.Default.CloudSyncOverviewCardsPayload);
-        if (payload?.Cards is null) return false;
+        if (payload is null) return (false, false);
 
-        var incoming = payload.Cards.Select(c => new OverviewCardConfig
+        var cardsChanged = false;
+        if (payload.Cards is not null)
         {
-            Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString("N")[..8] : c.Id.Trim(),
-            Kind = string.IsNullOrWhiteSpace(c.Kind) ? OverviewCardConfig.KindCustom : c.Kind.Trim(),
-            Title = c.Title ?? string.Empty,
-            Value = c.Value ?? string.Empty,
-            Unit = c.Unit ?? string.Empty,
-            Subtitle = c.Subtitle ?? string.Empty,
-            TagText = c.TagText ?? string.Empty,
-            TargetDate = string.IsNullOrWhiteSpace(c.TargetDate) ? null : c.TargetDate.Trim(),
-            TargetUrl = string.IsNullOrWhiteSpace(c.TargetUrl) ? null : c.TargetUrl.Trim(),
-            AccentKind = c.AccentKind is "accent" or "warn" or "ok" ? c.AccentKind : "accent",
-        }).ToList();
+            var incoming = payload.Cards.Select(c => new OverviewCardConfig
+            {
+                Id = string.IsNullOrWhiteSpace(c.Id) ? Guid.NewGuid().ToString("N")[..8] : c.Id.Trim(),
+                Kind = string.IsNullOrWhiteSpace(c.Kind) ? OverviewCardConfig.KindCustom : c.Kind.Trim(),
+                Title = c.Title ?? string.Empty,
+                Value = c.Value ?? string.Empty,
+                Unit = c.Unit ?? string.Empty,
+                Subtitle = c.Subtitle ?? string.Empty,
+                TagText = c.TagText ?? string.Empty,
+                TargetDate = string.IsNullOrWhiteSpace(c.TargetDate) ? null : c.TargetDate.Trim(),
+                TargetUrl = string.IsNullOrWhiteSpace(c.TargetUrl) ? null : c.TargetUrl.Trim(),
+                AccentKind = c.AccentKind is "accent" or "warn" or "ok" ? c.AccentKind : "accent",
+            }).ToList();
 
-        var beforeJson = JsonSerializer.Serialize(
-            ToOverviewCardsPayload(bag.OverviewCards),
-            AppJsonContext.Default.CloudSyncOverviewCardsPayload);
-        var afterJson = JsonSerializer.Serialize(
-            ToOverviewCardsPayload(incoming),
-            AppJsonContext.Default.CloudSyncOverviewCardsPayload);
-        if (string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
-            return false;
+            var beforeJson = JsonSerializer.Serialize(
+                ToOverviewCardsPayload(bag.OverviewCards),
+                AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+            var afterJson = JsonSerializer.Serialize(
+                ToOverviewCardsPayload(incoming),
+                AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+            if (!string.Equals(beforeJson, afterJson, StringComparison.Ordinal))
+            {
+                bag.OverviewCards = incoming;
+                cardsChanged = true;
+            }
+        }
 
-        bag.OverviewCards = incoming;
-        return true;
+        var configChanged = false;
+        if (payload.WidgetMiniCards is not null)
+        {
+            var beforeMini = string.Join(",", bag.WidgetMiniCards ?? []);
+            var afterMini = string.Join(",", payload.WidgetMiniCards);
+            if (!string.Equals(beforeMini, afterMini, StringComparison.Ordinal))
+            {
+                bag.WidgetMiniCards = payload.WidgetMiniCards.ToList();
+                configChanged = true;
+            }
+        }
+
+        if (payload.AppConfig is not null)
+        {
+            var beforeCfg = bag.AppConfig is null
+                ? string.Empty
+                : JsonSerializer.Serialize(bag.AppConfig, AppJsonContext.Default.CloudSyncAppConfigPayload);
+            var afterCfg = JsonSerializer.Serialize(payload.AppConfig, AppJsonContext.Default.CloudSyncAppConfigPayload);
+            if (!string.Equals(beforeCfg, afterCfg, StringComparison.Ordinal))
+            {
+                bag.AppConfig = payload.AppConfig;
+                configChanged = true;
+            }
+        }
+
+        return (cardsChanged, configChanged);
     }
 }

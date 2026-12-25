@@ -10,21 +10,49 @@ using UniversityTodos.Services;
 
 namespace UniversityTodos.ViewModels;
 
-public sealed class GradeListItemViewModel(GradeInfo item)
+public sealed class GradeListItemViewModel
 {
-    public string CourseName => item.CourseName;
-    public string CourseCodeText => string.IsNullOrWhiteSpace(item.CourseCode) ? "" : $"课程代码 {item.CourseCode}";
-    public string GradeText => string.IsNullOrWhiteSpace(item.GradeText) ? "暂无成绩" : item.GradeText;
-    public string PercentScoreText => item.PercentScore is { } score ? $"{score:0.##} 分" : GradeText;
-    public string CreditsText => $"{item.Credits:0.##} 学分";
-    public string GradePointText => $"绩点 {item.GradePoint:0.00}";
-    public string CreditPointText => $"学分绩点 {item.CreditPoint:0.##}";
-    public string CourseNatureText => item.CourseNature;
-    public string AssessmentText => string.IsNullOrWhiteSpace(item.Assessment) ? "考核方式未注明" : item.Assessment;
-    public string TeacherText => string.IsNullOrWhiteSpace(item.Teacher) ? "" : $"教师 {item.Teacher}";
-    public string CollegeText => item.College;
-    public bool IsVoid => item.IsVoid;
-    public bool IsLowGrade => item.PercentScore is < 60 || item.GradePoint <= 0;
+    public GradeListItemViewModel(GradeInfo item)
+    {
+        CourseName = item.CourseName;
+        CourseCodeText = string.IsNullOrWhiteSpace(item.CourseCode) ? "" : $"课程代码 {item.CourseCode}";
+        GradeText = string.IsNullOrWhiteSpace(item.GradeText) ? "暂无成绩" : item.GradeText;
+        PercentScoreText = item.PercentScore is { } score ? $"{score:0.##} 分" : GradeText;
+        CreditsText = $"{item.Credits:0.##} 学分";
+        GradePointText = $"绩点 {item.GradePoint:0.00}";
+        CreditPointText = $"学分绩点 {item.CreditPoint:0.##}";
+        CourseNatureText = item.CourseNature;
+        AssessmentText = string.IsNullOrWhiteSpace(item.Assessment) ? "考核方式未注明" : item.Assessment;
+        TeacherText = string.IsNullOrWhiteSpace(item.Teacher) ? "" : $"教师 {item.Teacher}";
+        CollegeText = item.College;
+        IsVoid = item.IsVoid;
+        IsLowGrade = item.PercentScore is < 60 || item.GradePoint <= 0;
+
+        CreditSummaryLine = $"{CreditsText} · {GradePointText} · {CreditPointText}";
+        var metaParts = new List<string>(3);
+        if (!string.IsNullOrWhiteSpace(CollegeText)) metaParts.Add(CollegeText);
+        if (!string.IsNullOrWhiteSpace(TeacherText)) metaParts.Add(TeacherText);
+        if (!string.IsNullOrWhiteSpace(CourseCodeText)) metaParts.Add(CourseCodeText);
+        MetaDetailLine = string.Join(" · ", metaParts);
+        HasMetaDetailLine = metaParts.Count > 0;
+    }
+
+    public string CourseName { get; }
+    public string CourseCodeText { get; }
+    public string GradeText { get; }
+    public string PercentScoreText { get; }
+    public string CreditsText { get; }
+    public string GradePointText { get; }
+    public string CreditPointText { get; }
+    public string CreditSummaryLine { get; }
+    public string MetaDetailLine { get; }
+    public bool HasMetaDetailLine { get; }
+    public string CourseNatureText { get; }
+    public string AssessmentText { get; }
+    public string TeacherText { get; }
+    public string CollegeText { get; }
+    public bool IsVoid { get; }
+    public bool IsLowGrade { get; }
 }
 
 public sealed partial class GradeInfoViewModel : ViewModelBase

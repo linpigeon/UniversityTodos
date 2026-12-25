@@ -1,13 +1,15 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:views="using:UniversityTodos.Views"
              x:Class="UniversityTodos.Views.YktPptView"
              x:DataType="vm:MainViewModel">
   <Border Background="{DynamicResource TodoDialogBackground}">
     <Grid RowDefinitions="Auto,*">
 
-      <!-- 页面头 -->
-      <Grid x:Name="HeaderGrid" Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="24,18,24,10">
+      <!-- 页面头（独立页显示；嵌入到「雨课堂 → 课堂课件」时隐藏，由上方平台头与 Tab 栏承接） -->
+      <Grid x:Name="HeaderGrid" Grid.Row="0" ColumnDefinitions="*" ColumnSpacing="10" Margin="24,18,24,10"
+            IsVisible="{Binding !EmbeddedMode, RelativeSource={RelativeSource AncestorType=views:YktPptView}}">
         <StackPanel Grid.Column="0" Spacing="3">
           <TextBlock Text="雨课堂历史课件" FontSize="22" FontWeight="SemiBold"
                      TextTrimming="CharacterEllipsis"
@@ -15,10 +17,6 @@
           <TextBlock Text="浏览历次上课回放 PPT 与独立课件，支持高清预览、单份或批量合成 PPTX / PDF 与存图"
                      FontSize="12" TextWrapping="Wrap"
                      Foreground="{DynamicResource TodoTextTertiary}" />
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-          <Button Classes="outline" Content="返回" Padding="11,6" FontSize="12"
-                  Click="OnCloseClick" />
         </StackPanel>
       </Grid>
 
@@ -119,7 +117,7 @@
                          Foreground="{DynamicResource TodoTextSecondary}" />
             </Grid>
 
-            <ProgressBar IsIndeterminate="True" Height="3"
+            <ProgressBar IsIndeterminate="{Binding YktPpt.IsBusy}" Height="3"
                          IsVisible="{Binding YktPpt.IsBusy}" />
 
             <!-- 导出进度（单份导出与多课批量合成共用） -->
@@ -207,57 +205,67 @@
                   </StackPanel>
                 </Grid>
 
-                <ScrollViewer x:Name="LessonListScroll" Grid.Row="1"
-                              HorizontalScrollBarVisibility="Disabled"
-                              VerticalScrollBarVisibility="Auto">
-                  <StackPanel Spacing="6">
-                    <ItemsControl ItemsSource="{Binding YktPpt.Lessons}">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate x:DataType="vm:YktPptLessonOption">
-                          <Border Classes="navrow"
-                                  Classes.selected="{Binding IsSelected}"
-                                  Padding="8,8" Margin="0,0,0,4"
-                                  Tapped="OnLessonItemTapped">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                              <CheckBox Grid.Column="0"
-                                        IsChecked="{Binding IsChecked, Mode=TwoWay}"
-                                        Click="OnLessonCheckClick"
-                                        VerticalAlignment="Top"
-                                        Margin="0,-2,0,0"
-                                        ToolTip.Tip="勾选以加入批量合并或批量导出" />
-                              <StackPanel Grid.Column="1" Spacing="5">
-                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium"
-                                           TextWrapping="Wrap"
-                                           Foreground="{DynamicResource TodoTextPrimary}" />
-                                <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="4">
-                                  <Border Classes="badge progress" IsVisible="{Binding !IsCoursewareCard}">
-                                    <TextBlock Text="{Binding KindLabel}" />
-                                  </Border>
-                                  <Border Classes="badge warn" IsVisible="{Binding IsCoursewareCard}">
-                                    <TextBlock Text="{Binding KindLabel}" />
-                                  </Border>
-                                  <TextBlock Text="{Binding DateText}" FontSize="11"
-                                             VerticalAlignment="Center"
-                                             Foreground="{DynamicResource TodoTextTertiary}" />
-                                </WrapPanel>
+                <Grid x:Name="LessonListHost" Grid.Row="1">
+                  <ListBox x:Name="LessonListBox"
+                           Classes="virtual-feed"
+                           ItemsSource="{Binding YktPpt.Lessons}"
+                           IsVisible="{Binding YktPpt.HasLessons}"
+                           AutoScrollToSelectedItem="False"
+                           IsTextSearchEnabled="False"
+                           ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           ScrollViewer.VerticalScrollBarVisibility="Auto">
+                    <ListBox.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <VirtualizingStackPanel />
+                      </ItemsPanelTemplate>
+                    </ListBox.ItemsPanel>
+                    <ListBox.ItemTemplate>
+                      <DataTemplate x:DataType="vm:YktPptLessonOption">
+                        <Border Classes="navrow"
+                                Classes.selected="{Binding IsSelected}"
+                                Padding="8,8" Margin="0,0,0,4"
+                                Tapped="OnLessonItemTapped">
+                          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                            <CheckBox Grid.Column="0"
+                                      IsChecked="{Binding IsChecked, Mode=TwoWay}"
+                                      Click="OnLessonCheckClick"
+                                      VerticalAlignment="Top"
+                                      Margin="0,-2,0,0"
+                                      ToolTip.Tip="勾选以加入批量合并或批量导出" />
+                            <StackPanel Grid.Column="1" Spacing="5">
+                              <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium"
+                                         TextWrapping="Wrap"
+                                         Foreground="{DynamicResource TodoTextPrimary}" />
+                              <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Border Classes="badge progress" IsVisible="{Binding !IsCoursewareCard}">
+                                  <TextBlock Text="{Binding KindLabel}" />
+                                </Border>
+                                <Border Classes="badge warn" IsVisible="{Binding IsCoursewareCard}">
+                                  <TextBlock Text="{Binding KindLabel}" />
+                                </Border>
+                                <TextBlock Text="{Binding DateText}" FontSize="11"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Foreground="{DynamicResource TodoTextTertiary}" />
                               </StackPanel>
-                            </Grid>
-                          </Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                            </StackPanel>
+                          </Grid>
+                        </Border>
+                      </DataTemplate>
+                    </ListBox.ItemTemplate>
+                  </ListBox>
 
-                    <!-- 空课堂提示 -->
-                    <StackPanel Spacing="6" Margin="12,24" HorizontalAlignment="Center"
-                                IsVisible="{Binding YktPpt.ShowEmptyLessons}">
-                      <TextBlock Classes="icon" Text="&#xF15C;" FontSize="24" HorizontalAlignment="Center"
-                                 Foreground="{DynamicResource TodoTextTertiary}" />
-                      <TextBlock Text="暂无可显示的历史课堂或课件" FontSize="12.5"
-                                 HorizontalAlignment="Center" TextWrapping="Wrap"
-                                 Foreground="{DynamicResource TodoTextTertiary}" />
-                    </StackPanel>
+                  <!-- 空课堂提示 -->
+                  <StackPanel Spacing="6" Margin="12,24" HorizontalAlignment="Center"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding YktPpt.ShowEmptyLessons}">
+                    <TextBlock Classes="icon" Text="&#xF15C;" FontSize="24" HorizontalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                    <TextBlock Text="暂无可显示的历史课堂或课件" FontSize="12.5"
+                               HorizontalAlignment="Center" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
                   </StackPanel>
-                </ScrollViewer>
+                </Grid>
               </Grid>
             </Border>
 

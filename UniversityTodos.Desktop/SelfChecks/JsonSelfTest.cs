@@ -1885,35 +1885,39 @@ public static class JsonSelfTest
 
             Check("学习通课程列表解析（backclazzdata）", () =>
             {
-                // 样本照抄真实响应结构：content.id 是 clazzId、content.cpi 是 personId、
-                // course.data[0].id 是 courseId。三者混用会拿到空白页。
+                // 样本照抄真实响应结构：content.id 是 clazzId、content.cpi（回退 channel.cpi）是 personId、
+                // course.data[0].id 是 courseId、content.state == 1 才是结课（isretire 不代表结课）。
                 const string json = """
                     {"result":1,"msg":"获取成功","channelList":[
                       {"cfid":-1,"cataName":"课程","cpi":500602665,"id":0,"content":{
-                        "id":153050293,"cpi":500602665,"name":"2026-2027-1-通信","isretire":1,
+                        "id":153050293,"cpi":500602665,"name":"2026-2027-1-通信","isretire":1,"state":0,
                         "course":{"data":[{"id":244459960,"name":"信号与系统"}]}}},
                       {"cfid":-1,"cataName":"课程","cpi":500602665,"id":0,"content":{
-                        "id":152328665,"cpi":500602665,"name":"2026秋","isretire":0,
-                        "course":{"data":[{"id":266218466,"name":"人工智能与法律"}]}}},
+                        "id":153050293,"cpi":500602665,"name":"重复班级条目","state":0,
+                        "course":{"data":[{"id":244459960,"name":"信号与系统"}]}}},
+                      {"cfid":-1,"cataName":"课程","cpi":500602665,"id":0,"content":{
+                        "id":152328665,"cpi":0,"name":"2026秋","isretire":0,"state":1,"enddate":1767139200000,
+                        "course":{"data":[{"id":266218466,"name":" 人工智能与法律 "}]}}},
                       {"cfid":-1,"cataName":"课程","id":0,"content":{
                         "id":1,"name":"缺 cpi 的条目","course":{"data":[{"id":2,"name":"X"}]}}}
                     ]}
                     """;
 
                 var courses = ChaoxingApiClient.ParseCourses(json);
-                Assert(courses.Count == 2, $"应解析出 2 门（缺 cpi 的应被丢弃），实际 {courses.Count}");
+                Assert(courses.Count == 2, $"应解析出 2 门（去重重复项并丢弃缺 cpi 条目），实际 {courses.Count}");
 
                 var ykt = courses[0];
                 Assert(ykt.CourseId == 244459960 && ykt.ClazzId == 153050293 && ykt.PersonId == 500602665,
                     $"三元组解析错位：course={ykt.CourseId} clazz={ykt.ClazzId} person={ykt.PersonId}");
                 Assert(ykt.CourseName == "信号与系统" && ykt.ClazzName == "2026-2027-1-通信",
                     "课程名/班级名不符");
-                Assert(ykt.IsRetired, "isretire=1 应识别为已结课");
-                Assert(!courses[1].IsRetired, "isretire=0 不应识别为已结课");
+                Assert(!ykt.IsRetired, "state=0 且 isretire=1 属于在修课程，不应误判为已结课");
                 var second = courses[1];
+                Assert(second.IsRetired, "state=1 应识别为已结课");
+                Assert(second.CourseName == "人工智能与法律", "课程名应去除首尾空白");
                 Assert(second.CourseId == 266218466 && second.ClazzId == 152328665
-                       && second.PersonId == 500602665,
-                    $"第二个班级三元组解析错位：course={second.CourseId} clazz={second.ClazzId} person={second.PersonId}");
+                       && second.PersonId == 500602665 && second.EndDate is not null,
+                    $"第二个班级应回退 channel.cpi 并解析 enddate：course={second.CourseId} clazz={second.ClazzId} person={second.PersonId}");
             });
 
             Check("学习通课程直达链接（courseid/clazzid/vc/cpi）", () =>
@@ -4014,6 +4018,292 @@ public static class JsonSelfTest
             Assert(ScheduleImport.NormalizeTime("8:00") == "08:00"
                    && ScheduleImport.NormalizeTime("23:60") is null,
                 "时间规范化不符");
+
+            // 兼容 WakeUp 7 列标准 CSV（含多段周数、单双周、中文星期）与导出无损往返
+            const string wakeupCsv = """
+                课程名称,星期,开始节数,结束节数,老师,地点,周数
+                信号与系统,1,1,2,王教授,教三-201,"1-8、10-16单"
+                大学英语,周三,3,4,李老师,外语楼 105,2-16双
+                """;
+            var wkRows = ScheduleImport.Parse(wakeupCsv, 202601, periods);
+            Assert(wkRows.Count == 3 && wkRows.All(r => r.Item is not null),
+                $"WakeUp CSV 多段周数应拆出 3 条有效课程，实际 {wkRows.Count}");
+            Assert(wkRows[0].Item is { Name: "信号与系统", Weekday: 1, StartWeek: 1, EndWeek: 8, WeekParity: WeekParity.Every, StartTime: "08:00", EndTime: "09:40" },
+                "首段 1-8 周解析不符");
+            Assert(wkRows[1].Item is { Name: "信号与系统", StartWeek: 10, EndWeek: 16, WeekParity: WeekParity.Odd },
+                "第二段 10-16单 解析不符");
+            Assert(wkRows[2].Item is { Name: "大学英语", Weekday: 3, StartPeriod: 3, EndPeriod: 4, StartWeek: 2, EndWeek: 16, WeekParity: WeekParity.Even },
+                "中文星期与双周解析不符");
+
+            var exported = ScheduleImport.ExportCsv(wkRows.Select(r => r.Item!).ToList());
+            var reimported = ScheduleImport.Parse(exported, 202601, periods);
+            Assert(reimported.Count == 3 && reimported.All(r => r.Item is not null),
+                $"CSV 导出再导入应无损还原 3 条，实际 {reimported.Count}");
+            Assert(reimported[1].Item is { Name: "信号与系统", StartWeek: 10, EndWeek: 16, WeekParity: WeekParity.Odd, StartTime: "08:00" },
+                "CSV 导出再导入往返字段不符");
+        });
+
+        Check("课表：点击课程后编辑保存与单时段/同名全删", () =>
+        {
+            var vm = new MainViewModel();
+            var term = vm.CurrentTerm;
+            var seedFile = new Services.ScheduleFile
+            {
+                Items =
+                [
+                    new ScheduleItem
+                    {
+                        Id = "course-edit-1",
+                        Name = "高等数学",
+                        Teacher = "张老师",
+                        Location = "教一 101",
+                        Weekday = 1,
+                        StartPeriod = 1,
+                        EndPeriod = 2,
+                        StartWeek = 1,
+                        EndWeek = 16,
+                        StartTime = "08:00",
+                        EndTime = "09:40",
+                        Term = term,
+                        CustomColor = "#3B82F6",
+                        Credit = 4.0,
+                    },
+                    new ScheduleItem
+                    {
+                        Id = "course-edit-2",
+                        Name = "高等数学",
+                        Teacher = "张老师",
+                        Location = "教一 202",
+                        Weekday = 3,
+                        StartPeriod = 3,
+                        EndPeriod = 4,
+                        StartWeek = 1,
+                        EndWeek = 16,
+                        StartTime = "10:00",
+                        EndTime = "11:40",
+                        Term = term,
+                    },
+                    new ScheduleItem
+                    {
+                        Id = "course-keep-3",
+                        Name = "大学物理",
+                        Teacher = "李老师",
+                        Location = "实验楼 301",
+                        Weekday = 2,
+                        StartPeriod = 1,
+                        EndPeriod = 2,
+                        StartWeek = 1,
+                        EndWeek = 16,
+                        StartTime = "08:00",
+                        EndTime = "09:40",
+                        Term = term,
+                    },
+                ],
+                Overrides =
+                [
+                    new ScheduleOverride
+                    {
+                        Id = "ov-1",
+                        Date = "2026-10-12",
+                        Kind = ScheduleOverrideKind.CancelCourse,
+                        ScheduleItemId = "course-edit-1",
+                    },
+                ],
+            };
+            vm.LoadScheduleForCheck(seedFile);
+            Assert(vm.CountSameNameCoursesInTerm("高等数学") == 2, "同名课程应统计到 2 个时段");
+
+            var editRes = vm.UpdateCourseAsync(
+                "course-edit-1", "高等数学（上）", weekday: 4, startPeriod: 3, endPeriod: 4,
+                startWeek: 1, endWeek: 18, parity: WeekParity.Odd, location: "明德楼 405", teacher: "王教授", note: "带教材")
+                .GetAwaiter().GetResult();
+            Assert(editRes.Ok, $"编辑课程应成功：{editRes.Message}");
+            var updated = vm.CurrentSchedule.Items.Single(i => i.Id == "course-edit-1");
+            Assert(updated.Name == "高等数学（上）" && updated.Weekday == 4 && updated.StartPeriod == 3 && updated.EndPeriod == 4
+                   && updated.EndWeek == 18 && updated.WeekParity == WeekParity.Odd
+                   && updated.Location == "明德楼 405" && updated.Teacher == "王教授" && updated.Note == "带教材",
+                "编辑后的课程字段未正确保存");
+            Assert(updated.CustomColor == "#3B82F6" && updated.Credit == 4.0,
+                "编辑课程应保留原有的自定义颜色与学分");
+
+            // 单时段删除应一并清理关联的失效单日停课记录
+            var delOne = vm.DeleteCourseAsync("course-edit-1", deleteSameNameInTerm: false).GetAwaiter().GetResult();
+            Assert(delOne.Ok && delOne.RemovedCount == 1
+                   && !vm.CurrentSchedule.Items.Any(i => i.Id == "course-edit-1")
+                   && vm.CurrentSchedule.Overrides.Count == 0,
+                "单时段删除应移除目标条目并清理关联的单日停课记录");
+
+            // 再补一条同名物理课，验证同名全删不影响其它课程
+            var addDup = vm.QuickAddCourseAsync("大学物理", 5, 5, 6, 1, 16, WeekParity.Every, "实验楼 302", "李老师", null)
+                .GetAwaiter().GetResult();
+            Assert(addDup.Ok && vm.CountSameNameCoursesInTerm("大学物理") == 2, "新增同名课后应为 2 个时段");
+            var delAll = vm.DeleteCourseAsync("course-keep-3", deleteSameNameInTerm: true).GetAwaiter().GetResult();
+            Assert(delAll.Ok && delAll.RemovedCount == 2
+                   && !vm.CurrentSchedule.Items.Any(i => i.Name == "大学物理")
+                   && vm.CurrentSchedule.Items.Any(i => i.Id == "course-edit-2"),
+                "删除全部同名时段应清除该课程全部时段且保留其它课程");
+        });
+
+        Check("作息编辑器：启用周次与启用星期控件勾选、预设与表达式往返", () =>
+        {
+            var editor = new PeriodsEditorViewModel();
+            editor.Load(Timetable.CreateDefaultPeriods());
+            Assert(editor.IsAllWeeksSelected && editor.IsAllWeekdaysSelected, "初始应为全部周与每天");
+
+            editor.ApplyWeeksPreset("odd");
+            Assert(editor.ActiveWeeksInput == "1-15(单)" && !editor.IsAllWeeksSelected,
+                $"单周预设应生成 1-15(单)，实际「{editor.ActiveWeeksInput}」");
+            Assert(editor.WeekChoices.Count(c => c.IsSelected) == 8, "单周预设应选中 8 个奇数周");
+
+            editor.ApplyWeeksPreset("first8");
+            Assert(editor.ActiveWeeksInput == "1-8", $"前 8 周预设应生成 1-8，实际「{editor.ActiveWeeksInput}」");
+            editor.ToggleWeek(10);
+            Assert(editor.ActiveWeeksInput == "1-8,10", $"再点选第 10 周应生成 1-8,10，实际「{editor.ActiveWeeksInput}」");
+            editor.ApplyWeeksPreset("all");
+            Assert(string.IsNullOrEmpty(editor.ActiveWeeksInput) && editor.IsAllWeeksSelected, "全部周预设应清空表达式");
+
+            editor.ApplyWeekdaysPreset("workday");
+            Assert(editor.ActiveWeekdaysInput == "1-5" && editor.IsWorkdaysSelected,
+                $"工作日预设应生成 1-5，实际「{editor.ActiveWeekdaysInput}」");
+            editor.ToggleWeekday(6);
+            Assert(editor.ActiveWeekdaysInput == "1-6", $"追加周六应生成 1-6，实际「{editor.ActiveWeekdaysInput}」");
+            editor.ToggleWeekday(7);
+            Assert(string.IsNullOrEmpty(editor.ActiveWeekdaysInput) && editor.IsAllWeekdaysSelected,
+                "全选 7 天应自动归一化为每天（留空）");
+
+            // 加载已有表达式时控件应正确反显
+            editor.LoadProfiles(
+            [
+                new PeriodScheduleProfile
+                {
+                    Id = "test-p",
+                    Name = "测试作息",
+                    ActiveWeeks = "2-16(双)",
+                    ActiveWeekdays = "6-7",
+                    Periods = Timetable.CreateDefaultPeriods(),
+                },
+            ]);
+            Assert(editor.WeekChoices.Where(c => c.IsSelected).Select(c => c.Value).SequenceEqual([2, 4, 6, 8, 10, 12, 14, 16]),
+                "加载 2-16(双) 时应反显 8 个偶数周");
+            Assert(editor.IsWeekendSelected && editor.WeekdayChoices.Where(c => c.IsSelected).Select(c => c.Value).SequenceEqual([6, 7]),
+                "加载 6-7 时应反显周六周日");
+        });
+
+        Check("安卓云推送与通用课程实况：外部通道构建与课前/课中/待机状态规划", () =>
+        {
+            var settings = new AppSettings
+            {
+                Term = 202601,
+                TermStartDate = "2026-09-07", // 周一（第 1 周）
+                CloudSyncEnabled = true,
+                CloudPushEnabled = true,
+                CloudPushExternalChannelType = "ntfy",
+                CloudPushExternalChannelUrl = "https://ntfy.sh/utodo-demo",
+                CloudPushExternalChannelToken = "tk_123",
+                AndroidLiveClassNotificationEnabled = true,
+                AndroidLiveClassLeadMinutes = 45,
+                AndroidLiveClassKeepAliveSse = false,
+            };
+
+            var channels = MainViewModel.BuildExternalPushChannels(settings, isAndroid: true);
+            Assert(channels.Count == 1 && channels[0].Type == "ntfy" && channels[0].Url == "https://ntfy.sh/utodo-demo"
+                   && channels[0].Token == "tk_123" && channels[0].Name == "安卓端 ntfy",
+                "安卓外部推送通道构建不符");
+            var desktopChannels = MainViewModel.BuildExternalPushChannels(settings, isAndroid: false);
+            Assert(desktopChannels.Count == 1 && desktopChannels[0].Name == "电脑端 ntfy",
+                "桌面端外部推送通道名称不应标为手机端");
+
+            Assert(MainViewModel.ResolvePushCategory(supportsBackgroundPush: true, hasExternalChannels: false) == "android_pull",
+                "安卓无外部通道应解析为 android_pull");
+            Assert(MainViewModel.ResolvePushCategory(supportsBackgroundPush: false, hasExternalChannels: false) == "sse_only",
+                "桌面端无外部通道应解析为 sse_only，不得误报 android_pull");
+            Assert(MainViewModel.ResolvePushCategory(supportsBackgroundPush: true, hasExternalChannels: true) == "auto"
+                   && MainViewModel.ResolvePushCategory(supportsBackgroundPush: false, hasExternalChannels: true) == "auto",
+                "配置外部通道时两端均应解析为 auto");
+
+            // 设备专属通知隔离：另一台设备的测试推送与会话过期提醒必须被过滤，共享新作业提醒应保留
+            var otherTest = new CloudNotificationItem
+            {
+                Seq = 1, Id = "test-push:android-25e4549b9fd6:1798184600000", Kind = "todo",
+                SourceDeviceId = "android-25e4549b9fd6", Title = "控制台测试通知", Body = "test",
+            };
+            var otherExpired = new CloudNotificationItem
+            {
+                Seq = 2, Id = "session-expired:ykt", Kind = "sessionExpired",
+                SourceDeviceId = "android-25e4549b9fd6", Title = "雨课堂", Body = "Cookie 已过期",
+            };
+            var sharedHomework = new CloudNotificationItem
+            {
+                Seq = 3, Id = "ykt:new-hw-1", Kind = "homework",
+                SourceDeviceId = "android-25e4549b9fd6", Title = "新作业", Body = "高等数学",
+            };
+            var selfTest = new CloudNotificationItem
+            {
+                Seq = 4, Id = "test-push:win-e244d38fdd9946cf:1798184601000", Kind = "todo",
+                SourceDeviceId = "win-e244d38fdd9946cf", Title = "控制台测试通知", Body = "self",
+            };
+            Assert(!CloudNotificationClient.ShouldDeliverToDevice(otherTest, "win-e244d38fdd9946cf"),
+                "电脑端不得弹出安卓端的测试推送");
+            Assert(!CloudNotificationClient.ShouldDeliverToDevice(otherExpired, "win-e244d38fdd9946cf"),
+                "电脑端不得弹出安卓端的 Cookie 会话过期提醒");
+            Assert(CloudNotificationClient.ShouldDeliverToDevice(sharedHomework, "win-e244d38fdd9946cf"),
+                "共享的新作业提醒应对电脑端可见");
+            Assert(CloudNotificationClient.ShouldDeliverToDevice(selfTest, "win-e244d38fdd9946cf"),
+                "发给本机的测试推送必须正常放行");
+
+            var schedule = new Services.ScheduleFile
+            {
+                Items =
+                [
+                    new ScheduleItem
+                    {
+                        Id = "live-c1",
+                        Name = "信号与系统",
+                        Teacher = "王教授",
+                        Location = "明德楼 302",
+                        Weekday = 1,
+                        StartPeriod = 1,
+                        EndPeriod = 2,
+                        StartWeek = 1,
+                        EndWeek = 16,
+                        StartTime = "08:00",
+                        EndTime = "09:40",
+                        Term = 202601,
+                    },
+                ],
+            };
+
+            // 1) 课前 20 分钟（在 45 分钟提前窗口内）→ Upcoming
+            var offset = TimeSpan.FromHours(8);
+            var snapUpcoming = LiveClassNotificationPlanner.Build(
+                schedule, settings, new DateTimeOffset(2026, 9, 7, 7, 40, 0, offset));
+            Assert(snapUpcoming.Phase == LiveClassPhase.Upcoming
+                   && snapUpcoming.Title.Contains("信号与系统", StringComparison.Ordinal)
+                   && snapUpcoming.ChipText == "20分后"
+                   && snapUpcoming.Progress is > 50 and < 60,
+                $"课前 20 分钟应进入 Upcoming：{snapUpcoming}");
+
+            // 2) 上课中（08:50，整节 100 分钟恰好过半）→ Ongoing 50%
+            var snapOngoing = LiveClassNotificationPlanner.Build(
+                schedule, settings, new DateTimeOffset(2026, 9, 7, 8, 50, 0, offset));
+            Assert(snapOngoing.Phase == LiveClassPhase.Ongoing
+                   && snapOngoing.Progress == 50
+                   && snapOngoing.ChipText == "剩50分"
+                   && snapOngoing.Body.Contains("明德楼 302", StringComparison.Ordinal),
+                $"上课中点应进入 Ongoing 50%：{snapOngoing}");
+
+            // 3) 下午无课且未开保活 → None（自动收起）
+            var snapNone = LiveClassNotificationPlanner.Build(
+                schedule, settings, new DateTimeOffset(2026, 9, 7, 15, 0, 0, offset));
+            Assert(snapNone.Phase == LiveClassPhase.None, $"无课且未开保活应返回 None，实际 {snapNone.Phase}");
+
+            // 4) 开启云推送保活 → StandbyKeepAlive
+            settings.AndroidLiveClassKeepAliveSse = true;
+            var snapStandby = LiveClassNotificationPlanner.Build(
+                schedule, settings, new DateTimeOffset(2026, 9, 7, 15, 0, 0, offset), cloudSseOnline: true);
+            Assert(snapStandby.Phase == LiveClassPhase.StandbyKeepAlive
+                   && snapStandby.Body.Contains("云推送实时在线", StringComparison.Ordinal),
+                $"开启保活后无课时应进入 StandbyKeepAlive：{snapStandby}");
         });
 
         Check("截止提醒：窗口 / 改期 / 补发 / 显式提醒", () =>
@@ -4557,18 +4847,157 @@ public static class JsonSelfTest
             Assert(AppSettings.NormalizeListSortMode(9) == 1, "排序索引上界应夹到 1");
         });
 
-        Check("导航：学习通网课保留 course Key", () =>
+        Check("导航：三大平台专页与小项拆分（雨课堂 / 学习通 / 批改网）", () =>
         {
             var vm = new MainViewModel();
-            var nav = vm.NavItems.Single(n => n.Key == "course");
-            Assert(nav.Label == "学习通网课", $"课程导航名称应为「学习通网课」，实际「{nav.Label}」");
-            Assert(vm.NavItems.Count(n => n.Label == "学习通网课") == 1,
-                "「学习通网课」导航不应重复");
+            var keys = vm.NavItems.Select(n => n.Key).ToList();
+            Assert(keys.Contains("myday") && keys.Contains("planned") && keys.Contains("completed"),
+                "总览视图应保留我的一天 / 计划内 / 已完成");
+            Assert(keys.Contains(MainViewModel.NavKeyYkt)
+                   && keys.Contains(MainViewModel.NavKeyChaoxing)
+                   && keys.Contains(MainViewModel.NavKeyPigai),
+                "应包含雨课堂 / 学习通 / 批改网三个独立平台入口");
+            Assert(!keys.Contains("homework") && !keys.Contains("course")
+                   && !keys.Contains("announcement") && !keys.Contains("all")
+                   && !keys.Contains("ykt-ppt"),
+                "旧的混合视图（作业 / 公告 / 学习通网课 / 课堂课件 / 全部）应已精简并入平台专页");
 
-            vm.SelectedNav = nav;
+            var now = DateTimeOffset.Now;
+            var seed = new SyncResult
+            {
+                Homework =
+                [
+                    new TodoItem { Id = "hw-100-1", Kind = TodoKind.Homework, Title = "雨课堂高数习题", CourseName = "高等数学", DueAt = now.AddDays(2), Status = TodoStatus.NotStarted },
+                    new TodoItem { Id = "hw-cx-work-201", Kind = TodoKind.Homework, Title = "学习通普通作业", CourseName = "信号与系统", DueAt = now.AddDays(3), Status = TodoStatus.NotStarted },
+                    new TodoItem { Id = "hw-cx-group-202", Kind = TodoKind.Homework, Title = "学习通分组任务", CourseName = "信号与系统", DueAt = now.AddDays(4), Status = TodoStatus.NotStarted },
+                    new TodoItem { Id = "hw-cx-discuss-203", Kind = TodoKind.Homework, Title = "学习通主题讨论", CourseName = "信号与系统", DueAt = now.AddDays(5), Status = TodoStatus.NotStarted },
+                    new TodoItem { Id = "hw-cx-exam-301", Kind = TodoKind.Homework, Title = "学习通期中考试", CourseName = "信号与系统", DueAt = now.AddDays(1), Status = TodoStatus.NotStarted },
+                    new TodoItem { Id = "hw-pg-401", Kind = TodoKind.Homework, Title = "批改网待写作文", CourseName = "大学英语", DueAt = now.AddDays(2), Status = TodoStatus.NotStarted },
+                    new TodoItem { Id = "hw-pg-402", Kind = TodoKind.Homework, Title = "批改网已完成作文", CourseName = "大学英语", DueAt = now.AddDays(-1), Status = TodoStatus.Completed },
+                ],
+                Announcements =
+                [
+                    new TodoItem { Id = "ann-100-1", Kind = TodoKind.Announcement, Title = "雨课堂调课公告", CourseName = "高等数学", PublishedAt = now.AddHours(-1) },
+                    new TodoItem { Id = "ann-cx-501", Kind = TodoKind.Announcement, Title = "学习通实验公告", CourseName = "信号与系统", PublishedAt = now.AddHours(-2) },
+                ],
+                ChaoxingCourses =
+                [
+                    new ChaoxingCourse { CourseId = 10, ClazzId = 20, CourseName = "信号与系统", PendingTaskPoints = 3 },
+                ],
+            };
+            typeof(MainViewModel)
+                .GetMethod("BuildCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(vm, [seed]);
+            vm.List.ReplaceCourseModels(seed.ChaoxingCourses);
+            vm.RefreshNavStateForCheck();
+
+            // 雨课堂：作业 / 公告 / 课堂课件
+            vm.SelectedNav = vm.NavItems.Single(n => n.Key == "myday");
             vm.OnNavChanged();
-            Assert(vm.ListTitle == "学习通网课",
-                $"列表标题应跟随导航显示「学习通网课」，实际「{vm.ListTitle}」");
+            Assert(vm.ShowQuickAddBar, "我的一天应显示右下角新建悬浮加号");
+            vm.SelectedNav = vm.NavItems.Single(n => n.Key == "planned");
+            vm.OnNavChanged();
+            Assert(vm.ShowQuickAddBar, "计划内应显示右下角新建悬浮加号");
+            vm.SelectedNav = vm.NavItems.Single(n => n.Key == "completed");
+            vm.OnNavChanged();
+            Assert(!vm.ShowQuickAddBar, "已完成不应显示右下角新建悬浮加号");
+
+            vm.NavigateToPlatform(MainViewModel.NavKeyYkt, MainViewModel.SubTabHomework);
+            Assert(!vm.ShowQuickAddBar, "平台专页不应显示右下角新建悬浮加号");
+            Assert(vm.ListTitle == "雨课堂" && vm.ShowPlatformTabs && vm.ActivePlatformTabs.Count == 3,
+                $"雨课堂页应有 3 个小项 Tab，实际 {vm.ActivePlatformTabs.Count}");
+            Assert(vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "hw-100-1", "雨课堂作业 Tab 应只显示雨课堂作业");
+            Assert(!vm.ShowQuickFilterChips && vm.ShowListLayoutControls && vm.ShowHideDoneToggle,
+                "雨课堂作业 Tab 应隐藏跨平台来源筛选，保留分组/排序/隐藏已完成");
+
+            vm.SelectPlatformSubTab(MainViewModel.SubTabAnnouncement);
+            Assert(vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "ann-100-1" && vm.ShowMarkAllReadButton,
+                "雨课堂公告 Tab 应只显示雨课堂公告并显示一键全部已读");
+
+            vm.OpenYktPpt();
+            Assert(vm.SelectedNav?.Key == MainViewModel.NavKeyYkt && vm.ShowEmbeddedYktPpt && !vm.YktPptOpen,
+                "OpenYktPpt 应直接切到「雨课堂 → 课堂课件」内嵌小项");
+
+            // 学习通：作业（含分组与讨论）/ 考试 / 网课 / 公告
+            vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabHomework);
+            Assert(vm.ListTitle == "学习通" && vm.ActivePlatformTabs.Count == 4,
+                $"学习通页应有 4 个小项 Tab，实际 {vm.ActivePlatformTabs.Count}");
+            Assert(vm.List.Count == 3 && vm.List.VisibleItems.All(i => !MainViewModel.IsChaoxingExam(i)),
+                $"学习通作业 Tab 应含普通作业+分组+讨论共 3 条，实际 {vm.List.Count}");
+
+            vm.SelectPlatformSubTab(MainViewModel.SubTabExam);
+            Assert(vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "hw-cx-exam-301",
+                "学习通考试 Tab 应只显示学习通在线考试");
+
+            vm.SelectPlatformSubTab(MainViewModel.SubTabCourse);
+            Assert(vm.List.ShowCourseList && vm.List.CourseCount == 1,
+                "学习通网课 Tab 应切换至课程任务点通道");
+
+            vm.SelectPlatformSubTab(MainViewModel.SubTabAnnouncement);
+            Assert(!vm.List.ShowCourseList && vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "ann-cx-501",
+                "学习通公告 Tab 应只显示学习通公告");
+
+            // 批改网：待完成 / 已完成
+            vm.NavigateToPlatform(MainViewModel.NavKeyPigai, MainViewModel.SubTabPending);
+            Assert(vm.ListTitle == "批改网" && vm.ActivePlatformTabs.Count == 2,
+                $"批改网页应有 2 个小项 Tab，实际 {vm.ActivePlatformTabs.Count}");
+            Assert(vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "hw-pg-401", "批改网待完成 Tab 应只显示未完成作文");
+
+            vm.SelectPlatformSubTab(MainViewModel.SubTabCompleted);
+            Assert(vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "hw-pg-402", "批改网已完成 Tab 应完整展示已完成作文");
+
+            // 角标验证：雨课堂 1+1=2，学习通 4+1+1=6，批改网 1
+            Assert(vm.NavItems.Single(n => n.Key == MainViewModel.NavKeyYkt).BadgeText == "2", "雨课堂侧栏角标应为 2");
+            Assert(vm.NavItems.Single(n => n.Key == MainViewModel.NavKeyChaoxing).BadgeText == "6", "学习通侧栏角标应为 6");
+            Assert(vm.NavItems.Single(n => n.Key == MainViewModel.NavKeyPigai).BadgeText == "1", "批改网侧栏角标应为 1");
+        });
+
+        Check("公告分类：雨课堂 / 学习通 5 类智能识别、分类筛选、分组与仅未读", () =>
+        {
+            var vm = new MainViewModel();
+            var now = DateTimeOffset.Now;
+            var seed = new SyncResult
+            {
+                Announcements =
+                [
+                    new TodoItem { Id = "ann-cx-1", Kind = TodoKind.Announcement, Title = "周五课程调课到教三 201", CourseName = "数字电路", Subject = "数字电路", ClassroomId = 1, PublishedAt = now.AddHours(-1), IsRead = false },
+                    new TodoItem { Id = "ann-cx-2", Kind = TodoKind.Announcement, Title = "期末考试时间安排通知", CourseName = "数字电路", Subject = "数字电路", ClassroomId = 1, PublishedAt = now.AddHours(-2), IsRead = true },
+                    new TodoItem { Id = "ann-cx-3", Kind = TodoKind.Announcement, Title = "第三章复习提纲与 PPT 课件已上传", CourseName = "概率论", Subject = "概率论", ClassroomId = 2, PublishedAt = now.AddHours(-3), IsRead = false },
+                    new TodoItem { Id = "ann-cx-4", Kind = TodoKind.Announcement, Title = "本学期课程导学说明", CourseName = "概率论", Subject = "概率论", ClassroomId = 2, PublishedAt = now.AddHours(-4), IsRead = false },
+                    new TodoItem { Id = "ann-cx-5", Kind = TodoKind.Announcement, Title = "教务处系统维护通知", CourseName = "系统消息", Subject = null, ClassroomId = 0, PublishedAt = now.AddHours(-5), IsRead = false },
+                ],
+            };
+            typeof(MainViewModel)
+                .GetMethod("BuildCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .Invoke(vm, [seed]);
+            vm.RefreshNavStateForCheck();
+
+            vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabAnnouncement);
+            Assert(vm.ShowAnnouncementFilters && vm.List.Count == 5, $"学习通公告页应显示 5 条公告，实际 {vm.List.Count}");
+            Assert(vm.AnnCatScheduleLabel == "调课考勤 1"
+                   && vm.AnnCatExamLabel == "作业考试 1"
+                   && vm.AnnCatMaterialLabel == "课件资料 1"
+                   && vm.AnnCatCourseLabel == "课程通知 1"
+                   && vm.AnnCatSystemLabel == "系统通知 1",
+                $"5 类公告计数应均为 1，实际：{vm.AnnCatScheduleLabel}/{vm.AnnCatExamLabel}/{vm.AnnCatMaterialLabel}/{vm.AnnCatCourseLabel}/{vm.AnnCatSystemLabel}");
+
+            vm.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeySchedule);
+            Assert(vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "ann-cx-1", "调课考勤筛选应只命中调课公告");
+
+            vm.SetAnnouncementCategoryFilter(AnnouncementClassifier.KeyAll);
+            vm.AnnouncementUnreadOnly = true;
+            Assert(vm.List.Count == 4 && vm.List.VisibleItems.All(i => !i.IsDone), "仅未读筛选应过滤掉已读的期末考试公告");
+
+            vm.AnnouncementUnreadOnly = false;
+            vm.AnnouncementGroupModeIndex = 2;
+            Assert(vm.List.GroupMode == TodoGroupMode.AnnouncementCategory
+                   && vm.List.VisibleItems.Count(i => i.IsGroupStart) == 5,
+                "按分类分组应生成 5 个公告分类组头");
+
+            vm.AnnouncementGroupModeIndex = 1;
+            Assert(vm.List.GroupMode == TodoGroupMode.Course
+                   && vm.List.VisibleItems.Count(i => i.IsGroupStart) == 3,
+                "按科目分组应按 数字电路 / 概率论 / 未分类科目 生成 3 个组头");
         });
 
         Check("导航：考试信息独立入口与返回路径", () =>
@@ -4584,7 +5013,7 @@ public static class JsonSelfTest
             vm.CloseExamInfo();
             Assert(!vm.ExamInfoOpen && !vm.TimetableOpen && vm.SelectedNav.Key == "myday",
                 "点击考试页返回应直接回到「我的一天」");
-            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "homework");
+            vm.SelectedNav = vm.NavItems.Single(item => item.Key == MainViewModel.NavKeyYkt);
             vm.OnNavChanged();
             vm.SelectedNav = vm.NavItems.Single(item => item.Key == "exam-info");
             vm.OnNavChanged();
@@ -4635,6 +5064,8 @@ public static class JsonSelfTest
             typeof(MainViewModel)
                 .GetMethod("BuildCache", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
                 .Invoke(vm, [seed]);
+            vm.List.ReplaceCourseModels(seed.ChaoxingCourses);
+            vm.RefreshNavStateForCheck();
 
             vm.SelectedNav = vm.NavItems.Single(item => item.Key == "timetable");
             vm.OnNavChanged();
@@ -4661,19 +5092,18 @@ public static class JsonSelfTest
             Assert(vm.SettingsOpen && !vm.ShowTodoPane, "清空后应返回设置页");
 
             vm.SearchText = "数据结构";
-            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "homework");
+            vm.SelectedNav = vm.NavItems.Single(item => item.Key == MainViewModel.NavKeyYkt);
             vm.OnNavChanged();
             Assert(!vm.IsSearching && !vm.SettingsOpen && vm.ShowTodoPane,
                 "搜索态下点击侧栏导航应退出搜索并停留在目标列表");
 
-            vm.SelectedNav = vm.NavItems.Single(item => item.Key == "course");
-            vm.OnNavChanged();
-            Assert(vm.List.ShowCourseList, "网课视图默认显示课程通道");
+            vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabCourse);
+            Assert(vm.List.ShowCourseList, "学习通网课小项默认显示课程通道");
             vm.SearchText = "实验报告三";
             Assert(!vm.List.ShowCourseList && vm.List.Count == 1 && vm.List.VisibleItems[0].Id == "search-hw-pending",
-                "在网课视图搜索应切回待办通道并显示匹配结果");
+                "在学习通网课小项搜索应切回待办通道并显示匹配结果");
             vm.ClearSearch();
-            Assert(vm.List.ShowCourseList, "清空搜索后应恢复网课视图");
+            Assert(vm.List.ShowCourseList, "清空搜索后应恢复学习通网课小项");
         });
 
         Check("新手向导与快捷入口多开：步骤切换、一键直达与独立事件派发", () =>
@@ -5618,6 +6048,7 @@ public static class JsonSelfTest
             var vm = new MainViewModel();
             var prevWidgetCards = AppSettings.Current.WidgetMiniCards;
             var prevUtil = AppSettings.Current.EnableUtilityModule;
+            var prevZcst = AppSettings.Current.EnableZcstCampusServices;
             try
             {
                 vm.SetQuickSourceFilter("starred");
@@ -5627,6 +6058,9 @@ public static class JsonSelfTest
 
                 // 桌面小组件自定义迷你卡增删与水电模块联动
                 AppSettings.Current.EnableUtilityModule = false;
+                AppSettings.Current.EnableZcstCampusServices = false;
+                vm.EnableUtilityModule = false;
+                vm.EnableZcstCampusServices = false;
                 AppSettings.Current.WidgetMiniCards = null;
                 var wvm = new WidgetViewModel(vm);
                 Assert(wvm.MiniCards.Count == 2 && wvm.MiniCards.All(c => c.Kind != OverviewCardConfig.KindUtility),
@@ -5644,6 +6078,7 @@ public static class JsonSelfTest
             {
                 AppSettings.Current.WidgetMiniCards = prevWidgetCards;
                 AppSettings.Current.EnableUtilityModule = prevUtil;
+                AppSettings.Current.EnableZcstCampusServices = prevZcst;
             }
         });
 
@@ -7450,6 +7885,619 @@ public static class JsonSelfTest
                 try { if (File.Exists(tmpRulesPath)) File.Delete(tmpRulesPath); } catch { }
                 AcademicRulesService.ApplyPackInMemory(prevPack);
             }
+        });
+
+        Check("android-widget/schedule-snapshot", () =>
+        {
+            var settings = new AppSettings
+            {
+                Term = 202601,
+                TermStartDate = "2026-09-07", // 第 1 周周一
+            };
+            var schedule = new ScheduleFile
+            {
+                Periods = Timetable.CreateDefaultPeriods(),
+                PeriodSchedules = Timetable.CreateUniversalPeriodSchedules(),
+                Items =
+                [
+                    // 周一 5 节课：验证超 4 节时优先展示「上课中 + 后续课程」
+                    new ScheduleItem { Id = "c1", Name = "早八高数", Location = "一教101", Weekday = 1, StartPeriod = 1, EndPeriod = 2, StartWeek = 1, EndWeek = 16, Term = 202601 },
+                    new ScheduleItem { Id = "c2", Name = "大学物理", Location = "二教202", Weekday = 1, StartPeriod = 3, EndPeriod = 4, StartWeek = 1, EndWeek = 16, Term = 202601 },
+                    new ScheduleItem { Id = "c3", Name = "数据结构", Location = "机房301", Weekday = 1, StartPeriod = 5, EndPeriod = 6, StartWeek = 1, EndWeek = 16, Term = 202601 },
+                    new ScheduleItem { Id = "c4", Name = "线性代数", Location = "三教105", Weekday = 1, StartPeriod = 7, EndPeriod = 8, StartWeek = 1, EndWeek = 16, Term = 202601 },
+                    new ScheduleItem { Id = "c5", Name = "通识选修", Location = "礼堂", Weekday = 1, StartPeriod = 9, EndPeriod = 10, StartWeek = 1, EndWeek = 16, Term = 202601 },
+                    // 周二 1 节课：验证切到明日与空日预告
+                    new ScheduleItem { Id = "c6", Name = "英语视听说", Location = "语音室401", Weekday = 2, StartPeriod = 1, EndPeriod = 2, StartWeek = 1, EndWeek = 16, Term = 202601 },
+                ],
+            };
+
+            // 第 2 周周一 10:30（第 1-2 节已结束，第 3-4 节正在上课中）
+            var monNow = new DateTimeOffset(2026, 9, 14, 10, 30, 0, TimeSpan.FromHours(8));
+            var todaySnap = AndroidWidgetDataBuilder.BuildScheduleSnapshot(schedule, settings, monNow, dayOffset: 0);
+            Assert(todaySnap.Title == "今日课表"
+                   && todaySnap.HeaderSubtitle.Contains("第 2 周")
+                   && todaySnap.TotalCount == 5
+                   && todaySnap.Rows.Count == 4
+                   && todaySnap.HiddenCount == 1,
+                $"今日超 4 节裁剪不符：total={todaySnap.TotalCount}, rows={todaySnap.Rows.Count}, hidden={todaySnap.HiddenCount}");
+            Assert(todaySnap.Rows[0].Name == "大学物理"
+                   && todaySnap.Rows[0].State == WidgetClassState.Ongoing
+                   && todaySnap.Rows[0].StateBadge == "上课中",
+                $"应优先展示正在上课中的课程，实际首行={todaySnap.Rows[0].Name}/{todaySnap.Rows[0].StateBadge}");
+            Assert(todaySnap.Rows[1].Name == "数据结构"
+                   && todaySnap.Rows[1].State == WidgetClassState.Upcoming
+                   && todaySnap.Rows[1].StateBadge == "下节",
+                $"应标出下节，实际第二行={todaySnap.Rows[1].Name}/{todaySnap.Rows[1].StateBadge}");
+
+            var tomorrowSnap = AndroidWidgetDataBuilder.BuildScheduleSnapshot(schedule, settings, monNow, dayOffset: 1);
+            Assert(tomorrowSnap.Title == "明日课表"
+                   && tomorrowSnap.ToggleButtonText == "今日"
+                   && tomorrowSnap.Rows.Count == 1
+                   && tomorrowSnap.Rows[0].Name == "英语视听说",
+                $"明日课表切换不符：rows={tomorrowSnap.Rows.Count}");
+
+            // 周日无课，应预告周一首节
+            var sunNow = new DateTimeOffset(2026, 9, 13, 15, 0, 0, TimeSpan.FromHours(8));
+            var emptySnap = AndroidWidgetDataBuilder.BuildScheduleSnapshot(schedule, settings, sunNow, dayOffset: 0);
+            Assert(emptySnap.Rows.Count == 0 && emptySnap.EmptySubtitle.Contains("早八高数"),
+                $"空日应预告明日首节，实际 subtitle={emptySnap.EmptySubtitle}");
+
+            // 未设开学日期时应降级按星期匹配，而不是整张变空
+            var noStartSettings = new AppSettings { Term = 202601, TermStartDate = null };
+            var fallbackSnap = AndroidWidgetDataBuilder.BuildScheduleSnapshot(schedule, noStartSettings, monNow, dayOffset: 0);
+            Assert(fallbackSnap.IsFallbackNoTermStart && fallbackSnap.Rows.Count == 4,
+                $"未设开学日期应按星期回退，实际 rows={fallbackSnap.Rows.Count}");
+
+            // 2x2 下节课小组件：上课中 / 即将上课倒计时 / 结课后预告明日首节
+            var ncOngoing = AndroidWidgetDataBuilder.BuildNextClassSnapshot(schedule, settings, monNow);
+            Assert(ncOngoing.HasClass && ncOngoing.StatusBadge == "上课中" && ncOngoing.CourseName == "大学物理",
+                $"2x2 正在上课时应展示大学物理，实际={ncOngoing.StatusBadge}/{ncOngoing.CourseName}");
+
+            var monPre = new DateTimeOffset(2026, 9, 14, 9, 50, 0, TimeSpan.FromHours(8));
+            var ncSoon = AndroidWidgetDataBuilder.BuildNextClassSnapshot(schedule, settings, monPre);
+            Assert(ncSoon.HasClass && ncSoon.StatusBadge == "10 分钟后" && ncSoon.CourseName == "大学物理",
+                $"2x2 课前 10 分钟应显示倒计时，实际={ncSoon.StatusBadge}/{ncSoon.CourseName}");
+
+            var monLate = new DateTimeOffset(2026, 9, 14, 21, 30, 0, TimeSpan.FromHours(8));
+            var ncTomorrow = AndroidWidgetDataBuilder.BuildNextClassSnapshot(schedule, settings, monLate);
+            Assert(ncTomorrow.HasClass && ncTomorrow.IsTomorrow && ncTomorrow.StatusBadge == "明日首节" && ncTomorrow.CourseName == "英语视听说",
+                $"2x2 今日结课后应预告明日首节，实际={ncTomorrow.StatusBadge}/{ncTomorrow.CourseName}");
+        });
+
+        Check("android-widget/todo-snapshot-and-checkoff", () =>
+        {
+            var tmpDir = Path.Combine(Path.GetTempPath(), $"utodo-widget-test-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                var now = new DateTimeOffset(2026, 9, 14, 10, 0, 0, TimeSpan.FromHours(8));
+                var cache = new TodoCacheFile
+                {
+                    SyncedAt = now,
+                    Homework =
+                    [
+                        new TodoItem { Id = "hw-1", Kind = TodoKind.Homework, Title = "逾期作业", CourseName = "高数", DueAt = now.AddHours(-3), Status = TodoStatus.NotStarted },
+                        new TodoItem { Id = "hw-2", Kind = TodoKind.Homework, Title = "已完成作业", CourseName = "高数", DueAt = now.AddHours(2), Status = TodoStatus.Completed },
+                        new TodoItem { Id = "hw-3", Kind = TodoKind.Homework, Title = "星标作业", CourseName = "物理", DueAt = now.AddDays(5), Status = TodoStatus.NotStarted },
+                    ],
+                    Chaoxing =
+                    [
+                        new TodoItem { Id = "hw-cx-1", Kind = TodoKind.Homework, Title = "学习通任务", CourseName = "英语", DueAt = now.AddHours(6), Status = TodoStatus.NotStarted },
+                    ],
+                    Announcements =
+                    [
+                        new TodoItem { Id = "ann-1", Kind = TodoKind.Announcement, Title = "公告不应入待办小组件", CourseName = "教务", Status = TodoStatus.NotStarted },
+                    ],
+                };
+                var manuals = new List<TodoItem>
+                {
+                    new() { Id = "man-1", Kind = TodoKind.Custom, Title = "买实验报告本", Priority = TodoPriority.Normal },
+                    new() { Id = "man-2", Kind = TodoKind.Custom, Title = "明天交论文", DueAt = now.AddDays(1), Priority = TodoPriority.High },
+                };
+                var localState = new LocalState
+                {
+                    Starred = ["hw-3"],
+                    Done = [],
+                };
+
+                new TodoCacheStore(tmpDir).SaveAsync(cache).GetAwaiter().GetResult();
+                new ManualTodoStore(tmpDir).SaveAsync(manuals).GetAwaiter().GetResult();
+                new LocalStateStore(tmpDir).SaveAsync(localState).GetAwaiter().GetResult();
+
+                var snap1 = AndroidWidgetDataBuilder.LoadTodoSnapshotAsync(now, tmpDir).GetAwaiter().GetResult();
+                Assert(snap1.TotalPendingCount == 5
+                       && snap1.OverdueCount == 1
+                       && snap1.Rows.Count == 4
+                       && snap1.HiddenCount == 1,
+                    $"待办小组件统计不符：total={snap1.TotalPendingCount}, overdue={snap1.OverdueCount}, rows={snap1.Rows.Count}");
+                // 排序：星标置顶 -> 逾期 -> 6h后 -> 1天后
+                Assert(snap1.Rows[0].Id == "hw-3" && snap1.Rows[0].DisplayTitle.StartsWith("★ ")
+                       && snap1.Rows[1].Id == "hw-1" && snap1.Rows[1].IsOverdue
+                       && snap1.Rows[2].Id == "hw-cx-1"
+                       && snap1.Rows[3].Id == "man-2",
+                    $"待办排序不符：实际={string.Join(",", snap1.Rows.Select(r => r.Id))}");
+
+                // 直接在小组件上勾选完成第一条（hw-3）并验证落盘与重算
+                var marked = AndroidWidgetDataBuilder.MarkTodoDoneFromWidgetAsync("hw-3", tmpDir).GetAwaiter().GetResult();
+                var markedAgain = AndroidWidgetDataBuilder.MarkTodoDoneFromWidgetAsync("hw-3", tmpDir).GetAwaiter().GetResult();
+                Assert(marked && !markedAgain, "首次勾选应返回 true，重复勾选应幂等返回 false");
+
+                var snap2 = AndroidWidgetDataBuilder.LoadTodoSnapshotAsync(now, tmpDir).GetAwaiter().GetResult();
+                Assert(snap2.TotalPendingCount == 4
+                       && snap2.Rows.All(r => r.Id != "hw-3")
+                       && snap2.Rows[0].Id == "hw-1"
+                       && snap2.Rows[3].Id == "man-1",
+                    $"勾选后应立刻移除并递补第 5 条，实际={string.Join(",", snap2.Rows.Select(r => r.Id))}");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
+        });
+
+        Check("cloud-sync/unified-app-config-roundtrip", () =>
+        {
+            var tmpDir = Path.Combine(Path.GetTempPath(), $"utodo-cfg-sync-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                var remotePayload = new CloudSyncOverviewCardsPayload
+                {
+                    Cards = [new CloudSyncOverviewCardDto { Id = "c-1", Kind = OverviewCardConfig.KindNextClass, Title = "下节课" }],
+                    WidgetMiniCards = ["next-class", "pending"],
+                    AppConfig = new CloudSyncAppConfigPayload
+                    {
+                        CampusProfile = CampusProfiles.Zcst,
+                        YktBaseUrl = YktUrls.ChangjiangBase,
+                        ThemeModeIndex = 1,
+                        AutoRefreshMinutes = 15,
+                        ClassReminderMinutes = 10,
+                        NotifyDueSoon = true,
+                        DueSoonMinutes = 90,
+                        ElectricityLowThreshold = 25,
+                    },
+                };
+                var remoteEl = JsonSerializer.SerializeToElement(remotePayload, AppJsonContext.Default.CloudSyncOverviewCardsPayload);
+
+                CloudSyncRequest? capturedReq = null;
+                using var handler = new FakeCloudSyncHandler(req =>
+                {
+                    capturedReq = req;
+                    return new CloudSyncResponse
+                    {
+                        Protocol = CloudSyncProtocol.Version,
+                        ServerRev = 7,
+                        ServerTimeMs = 1_798_000_000_000,
+                        Acks = req.Changes.Select(c => new CloudSyncAck { Kind = c.Kind, Id = c.Id, Rev = 6, Accepted = true }).ToList(),
+                        Changes =
+                        [
+                            new CloudSyncRemoteChange
+                            {
+                                Kind = CloudSyncProtocol.KindOverviewCards,
+                                Id = CloudSyncProtocol.OverviewCardsRecordId,
+                                Rev = 7,
+                                UpdatedAtMs = 1_798_000_000_000,
+                                UpdatedBy = "android-test",
+                                Deleted = false,
+                                Payload = remoteEl,
+                            },
+                        ],
+                    };
+                });
+
+                using var client = new CloudSyncClient(handler);
+                var engine = new CloudSyncEngine(new CloudSyncStateStore(tmpDir), client, () => 1_798_000_000_000);
+                var bag = new CloudSyncDataBag
+                {
+                    ManualTodos = [],
+                    LocalState = new LocalState(),
+                    OverviewCards = [],
+                    AppConfig = new CloudSyncAppConfigPayload { CampusProfile = CampusProfiles.General, ThemeModeIndex = 0 },
+                };
+
+                var outcome = engine.SyncOnceAsync(
+                    "https://sync.pigeon-lin.top",
+                    new string('t', 40),
+                    "win-test",
+                    bag,
+                    new CloudSyncScope(ManualTodos: true, PeriodSchedules: true, OverviewCards: true))
+                    .GetAwaiter().GetResult();
+
+                Assert(outcome.Succeeded && outcome.AppConfigChanged && outcome.OverviewCardsChanged,
+                    $"统一配置云同步应同时应用卡片与软件配置，实际={outcome}");
+                Assert(capturedReq is not null
+                       && capturedReq.Changes.Any(c => c.Kind == CloudSyncProtocol.KindOverviewCards && c.Id == CloudSyncProtocol.OverviewCardsRecordId),
+                    "首次同步应通过既有 overview_cards|default 白名单记录推送 appConfig");
+                Assert(bag.AppConfig?.CampusProfile == CampusProfiles.Zcst
+                       && bag.AppConfig.ThemeModeIndex == 1
+                       && bag.AppConfig.AutoRefreshMinutes == 15
+                       && bag.AppConfig.ElectricityLowThreshold == 25
+                       && bag.WidgetMiniCards is ["next-class", "pending"],
+                    "拉取回来的软件配置与小组件迷你卡不符");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
+        });
+
+        Check("cloud-sync/full-schedule-courses-roundtrip", () =>
+        {
+            var tmpDir = Path.Combine(Path.GetTempPath(), $"utodo-sched-sync-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(tmpDir);
+            try
+            {
+                var remoteSchedule = new CloudSyncSchedulePayload
+                {
+                    TermStartDate = "2026-09-01",
+                    Periods =
+                    [
+                        new CloudSyncPeriodSlotDto { Period = 1, StartTime = "08:00", EndTime = "08:45" },
+                        new CloudSyncPeriodSlotDto { Period = 2, StartTime = "08:55", EndTime = "09:40" },
+                    ],
+                    PeriodSchedules =
+                    [
+                        new CloudSyncPeriodProfileDto
+                        {
+                            Id = "default",
+                            Name = "标准作息",
+                            Periods =
+                            [
+                                new CloudSyncPeriodSlotDto { Period = 1, StartTime = "08:00", EndTime = "08:45" },
+                                new CloudSyncPeriodSlotDto { Period = 2, StartTime = "08:55", EndTime = "09:40" },
+                            ],
+                        },
+                    ],
+                    TotalWeeks = 18,
+                    ActiveTimetableId = "default",
+                    Items =
+                    [
+                        new CloudSyncScheduleItemDto
+                        {
+                            Id = "manual-m1",
+                            Name = "高等数学",
+                            Teacher = "王老师",
+                            Location = "明德楼 302",
+                            Weekday = 2,
+                            StartPeriod = 1,
+                            EndPeriod = 2,
+                            StartWeek = 1,
+                            EndWeek = 16,
+                            WeekParity = "Odd",
+                            StartTime = "08:00",
+                            EndTime = "09:40",
+                            Term = 202601,
+                            CustomColor = "#3B82F6",
+                            Credit = 4,
+                            Note = "手动快速加课",
+                        },
+                    ],
+                    Overrides =
+                    [
+                        new CloudSyncScheduleOverrideDto
+                        {
+                            Id = "ov-swap",
+                            Date = "2026-10-01",
+                            Kind = "SwapWeekday",
+                            SubstituteWeekday = 0,
+                            Note = "国庆放假",
+                        },
+                        new CloudSyncScheduleOverrideDto
+                        {
+                            Id = "ov-cancel",
+                            Date = "2026-09-15",
+                            Kind = "CancelCourse",
+                            ScheduleItemId = "manual-m1",
+                            Note = "单次停课",
+                        },
+                    ],
+                    Timetables =
+                    [
+                        new CloudSyncNamedTimetableDto
+                        {
+                            Id = "default",
+                            Name = "主课表",
+                            Term = 202601,
+                            TotalWeeks = 18,
+                            Items =
+                            [
+                                new CloudSyncScheduleItemDto
+                                {
+                                    Id = "manual-m1",
+                                    Name = "高等数学",
+                                    Weekday = 2,
+                                    StartPeriod = 1,
+                                    EndPeriod = 2,
+                                    StartWeek = 1,
+                                    EndWeek = 16,
+                                    WeekParity = "Odd",
+                                    StartTime = "08:00",
+                                    EndTime = "09:40",
+                                    Term = 202601,
+                                    CustomColor = "#3B82F6",
+                                },
+                            ],
+                            Overrides = [],
+                        },
+                        new CloudSyncNamedTimetableDto
+                        {
+                            Id = "tt-minor",
+                            Name = "辅修课表",
+                            Term = 202601,
+                            TotalWeeks = 16,
+                            Items = [],
+                            Overrides = [],
+                        },
+                    ],
+                };
+                var remoteEl = JsonSerializer.SerializeToElement(remoteSchedule, AppJsonContext.Default.CloudSyncSchedulePayload);
+
+                CloudSyncRequest? capturedReq = null;
+                using var handler = new FakeCloudSyncHandler(req =>
+                {
+                    capturedReq = req;
+                    return new CloudSyncResponse
+                    {
+                        Protocol = CloudSyncProtocol.Version,
+                        ServerRev = 9,
+                        ServerTimeMs = 1_798_100_000_000,
+                        Acks = req.Changes.Select(c => new CloudSyncAck { Kind = c.Kind, Id = c.Id, Rev = 8, Accepted = true }).ToList(),
+                        Changes =
+                        [
+                            new CloudSyncRemoteChange
+                            {
+                                Kind = CloudSyncProtocol.KindSchedule,
+                                Id = CloudSyncProtocol.ScheduleRecordId,
+                                Rev = 9,
+                                UpdatedAtMs = 1_798_100_000_000,
+                                UpdatedBy = "android-test",
+                                Deleted = false,
+                                Payload = remoteEl,
+                            },
+                        ],
+                    };
+                });
+
+                using var client = new CloudSyncClient(handler);
+                var engine = new CloudSyncEngine(new CloudSyncStateStore(tmpDir), client, () => 1_798_100_000_000);
+                var bag = new CloudSyncDataBag
+                {
+                    ManualTodos = [],
+                    LocalState = new LocalState(),
+                    Periods = Timetable.ClonePeriods(Timetable.DefaultPeriods),
+                    PeriodSchedules = Timetable.CreateDefaultPeriodSchedules(),
+                    ScheduleItems =
+                    [
+                        new ScheduleItem
+                        {
+                            Id = "local-1",
+                            Name = "本机旧课",
+                            Weekday = 1,
+                            StartPeriod = 1,
+                            EndPeriod = 2,
+                            StartWeek = 1,
+                            EndWeek = 16,
+                        },
+                    ],
+                    ScheduleOverrides = [],
+                    TotalWeeks = 20,
+                    ActiveTimetableId = "default",
+                    NamedTimetables = [],
+                };
+
+                var outcome = engine.SyncOnceAsync(
+                    "https://sync.pigeon-lin.top",
+                    new string('t', 40),
+                    "win-test",
+                    bag,
+                    new CloudSyncScope(ManualTodos: true, PeriodSchedules: true, OverviewCards: true))
+                    .GetAwaiter().GetResult();
+
+                Assert(outcome.Succeeded && outcome.ScheduleChanged && bag.RemoteIncludedScheduleCourses,
+                    $"课表完整同步应应用课程条目与调休，实际={outcome}");
+                Assert(capturedReq is not null
+                       && capturedReq.Changes.Any(c => c.Kind == CloudSyncProtocol.KindSchedule
+                                                       && c.Payload is { ValueKind: JsonValueKind.Object } p
+                                                       && p.TryGetProperty("items", out var itemsProp)
+                                                       && itemsProp.GetArrayLength() == 1),
+                    "首次推送 schedule 时必须携带本机已有课程条目 items");
+                Assert(bag.ScheduleItems is { Count: 1 }
+                       && bag.ScheduleItems[0].Name == "高等数学"
+                       && bag.ScheduleItems[0].CustomColor == "#3B82F6"
+                       && bag.ScheduleItems[0].WeekParity == WeekParity.Odd
+                       && bag.ScheduleItems[0].Credit == 4,
+                    "拉取回来的课程名称、自定义配色、单双周或学分不符");
+                Assert(bag.ScheduleOverrides is { Count: 2 }
+                       && bag.ScheduleOverrides[0].Kind == ScheduleOverrideKind.SwapWeekday
+                       && bag.ScheduleOverrides[1].Kind == ScheduleOverrideKind.CancelCourse,
+                    "拉取回来的调休与单次停课记录不符");
+                Assert(bag.TotalWeeks == 18 && bag.NamedTimetables is { Count: 2 } && bag.NamedTimetables[1].Name == "辅修课表",
+                    "拉取回来的总周数与多课表集合不符");
+
+                // 兼容验证：旧客户端仅下发作息时间表（无 items）时，不得清空本机已同步的课程条目
+                var legacyOnlyPeriods = new CloudSyncSchedulePayload
+                {
+                    TermStartDate = "2026-09-07",
+                    Periods = [new CloudSyncPeriodSlotDto { Period = 1, StartTime = "08:10", EndTime = "08:55" }],
+                    PeriodSchedules = [],
+                };
+                var legacyEl = JsonSerializer.SerializeToElement(legacyOnlyPeriods, AppJsonContext.Default.CloudSyncSchedulePayload);
+                using var legacyHandler = new FakeCloudSyncHandler(_ => new CloudSyncResponse
+                {
+                    Protocol = CloudSyncProtocol.Version,
+                    ServerRev = 10,
+                    ServerTimeMs = 1_798_100_005_000,
+                    Acks = [],
+                    Changes =
+                    [
+                        new CloudSyncRemoteChange
+                        {
+                            Kind = CloudSyncProtocol.KindSchedule,
+                            Id = CloudSyncProtocol.ScheduleRecordId,
+                            Rev = 10,
+                            UpdatedAtMs = 1_798_100_005_000,
+                            UpdatedBy = "legacy-harmony",
+                            Deleted = false,
+                            Payload = legacyEl,
+                        },
+                    ],
+                });
+                using var legacyClient = new CloudSyncClient(legacyHandler);
+                var legacyEngine = new CloudSyncEngine(new CloudSyncStateStore(tmpDir), legacyClient, () => 1_798_100_005_000);
+                bag.RemoteIncludedScheduleCourses = false;
+                var legacyOutcome = legacyEngine.SyncOnceAsync(
+                    "https://sync.pigeon-lin.top",
+                    new string('t', 40),
+                    "win-test",
+                    bag,
+                    new CloudSyncScope(ManualTodos: true, PeriodSchedules: true, OverviewCards: true))
+                    .GetAwaiter().GetResult();
+                Assert(legacyOutcome.Succeeded && !bag.RemoteIncludedScheduleCourses
+                       && bag.TermStartDate == "2026-09-07"
+                       && bag.ScheduleItems is { Count: 1 } && bag.ScheduleItems[0].Name == "高等数学",
+                    "旧客户端仅同步作息时间表时不得清空本机课程条目");
+            }
+            finally
+            {
+                try { if (Directory.Exists(tmpDir)) Directory.Delete(tmpDir, recursive: true); } catch { }
+            }
+        });
+
+        Check("update/source-preference-selection", () =>
+        {
+            Assert(UpdateService.NormalizeSourcePreference(null) == UpdateService.SourceAuto, "空值应归一化为 auto");
+            Assert(UpdateService.NormalizeSourcePreference(" GITEA ") == UpdateService.SourceGitea, "大小写/空白应归一化为 gitea");
+            Assert(UpdateService.NormalizeSourcePreference("GitHub") == UpdateService.SourceGitHub, "GitHub 应归一化为 github");
+            Assert(UpdateService.NormalizeSourcePreference("unknown") == UpdateService.SourceAuto, "非法值应回落 auto");
+
+            var autoSources = UpdateService.ResolveSources(UpdateService.SourceAuto);
+            Assert(autoSources.Count == 2, $"auto 应包含双源，实际 {autoSources.Count}");
+
+            var giteaSources = UpdateService.ResolveSources(UpdateService.SourceGitea);
+            Assert(giteaSources.Count == 1 && giteaSources[0].Name == "Gitea", "gitea 偏好应只查 Gitea");
+
+            var ghSources = UpdateService.ResolveSources(UpdateService.SourceGitHub);
+            Assert(ghSources.Count == 1 && ghSources[0].Name == "GitHub", "github 偏好应只查 GitHub");
+        });
+
+        Check("chaoxing/p0-p1-audit-fixes", () =>
+        {
+            // 1. 任务点：父节点缺计数不跨节点误读 + 同章 2.1 叶子不被后续 2.2.1 误杀 + HTML 实体解码
+            const string taskPointsHtml = """
+                <div>待完成任务点</div>
+                <div class="units">
+                  <div class="levelfirst"><span class="chapterNumber">2</span><span class="articlename" title="第二章">第二章</span></div>
+                  <div class="leveltwo"><span class="chapterNumber">2.1</span><span class="articlename" title="A&amp;B&nbsp;基础"></span><input type="hidden" value="2" class="knowledgeJobCount" /></div>
+                  <div class="leveltwo"><span class="chapterNumber">2.2</span><span class="articlename" title="父汇总"></span><input type="hidden" value="3" class="knowledgeJobCount" /></div>
+                  <div class="levelthree"><span class="chapterNumber">2.2.1</span><span class="articlename" title="子节一"></span><input type="hidden" value="3" class="knowledgeJobCount" /></div>
+                </div>
+                """;
+            var tp = ChaoxingApiClient.ParseTaskPoints(taskPointsHtml, 999);
+            Assert(tp.PendingTotal == 5 && tp.Leaves.Count == 2
+                   && tp.Leaves[0].ChapterNumber == "2.1" && tp.Leaves[0].Name == "A&B 基础" && tp.Leaves[0].PendingCount == 2
+                   && tp.Leaves[1].ChapterNumber == "2.2.1" && tp.Leaves[1].PendingCount == 3,
+                $"任务点应保留 2.1(2) 与 2.2.1(3) 合计 5，实际 total={tp.PendingTotal}, count={tp.Leaves.Count}");
+
+            // 2. 全局作业：<li> 边界隔离不跨条目错配 + 过滤 taskrefId=0 + &nbsp; 解码
+            const string hwHtml = """
+                <ul>
+                  <li data="https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=101&courseId=200">缺 aria-label</li>
+                  <li data="https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=0&courseId=200">
+                    <div aria-label="作业名称无效项作业状态未提交所属课程《测试》"></div>
+                  </li>
+                  <li data="https://mooc1-api.chaoxing.com/mooc-ans/android/mtaskmsgspecial?taskrefId=102&courseId=200">
+                    <div aria-label="作业名称实验&nbsp;1作业状态未提交所属课程《信号&amp;系统》剩余时间1天2小时"></div>
+                  </li>
+                </ul>
+                """;
+            var hws = ChaoxingApiClient.ParseHomework(hwHtml);
+            Assert(hws.Count == 1 && hws[0].TaskRefId == 102 && hws[0].Title == "实验 1" && hws[0].CourseName == "信号&系统",
+                $"ParseHomework 应严格隔离 <li> 并过滤无效 id，实际 count={hws.Count}");
+
+            // 3. Cookie 域名优先级去重 + 跳过过期项 + 粘贴解析
+            var nowUtc = new DateTimeOffset(2026, 12, 25, 0, 0, 0, TimeSpan.Zero);
+            var extracted = ChaoxingCookieHelper.ExtractSession([
+                ("JSESSIONID", "from-passport", "passport2.chaoxing.com", nowUtc.AddHours(1)),
+                ("JSESSIONID", "from-mooc-api", "mooc1-api.chaoxing.com", nowUtc.AddHours(1)),
+                ("_uid", "123456", ".chaoxing.com", null),
+                ("fid", "999", ".chaoxing.com", nowUtc.AddHours(1)),
+                ("expiredKey", "bad", "mooc1-api.chaoxing.com", nowUtc.AddMinutes(-5)),
+            ], nowUtc);
+            Assert(extracted is not null
+                   && extracted.Value.Uid == "123456"
+                   && ChaoxingCookieHelper.GetCookieValue(extracted.Value.CookieHeader, "JSESSIONID") == "from-mooc-api"
+                   && ChaoxingCookieHelper.GetCookieValue(extracted.Value.CookieHeader, "expiredKey") is null,
+                "ChaoxingCookieHelper 应按业务域优先去重并跳过过期 Cookie");
+
+            var pasted = ChaoxingCookieHelper.ParsePastedCookieHeader("Cookie: \"_uid=888; fid=777\nvc3=abc\"");
+            Assert(pasted is { Uid: "888" }
+                   && ChaoxingCookieHelper.GetCookieValue(pasted.Value.CookieHeader, "vc3") == "abc",
+                "ParsePastedCookieHeader 应兼容前缀/引号/换行");
+
+            // 4. 课程任务页：分组任务(35)与主题讨论(5)解析、提交状态核验、topicV3Url 补 cpi
+            const string activeJson = """
+                {"data":{"activeList":[
+                  {"id":5001,"activeType":35,"nameOne":"小组&nbsp;报告","nameFour":"剩余2天","status":1,"startTime":1766500000000,"endTime":1798500000000},
+                  {"id":5002,"activeType":5,"nameOne":"课堂讨论","status":1},
+                  {"id":5003,"activeType":2,"nameOne":"普通签到应忽略","status":1},
+                  {"id":5004,"activeType":35,"nameOne":"很久前已结束","status":2,"endTime":1700000000000}
+                ]}}
+                """;
+            var acts = ChaoxingApiClient.ParseCourseActivities(activeJson, 200, 300, "信号与系统", "999", 500602665);
+            Assert(acts.Count == 3 && acts[0].Kind == ChaoxingActivityKind.GroupTask && acts[0].Title == "小组 报告"
+                   && acts[1].Kind == ChaoxingActivityKind.TopicDiscuss && acts[2].Status == TodoStatus.Completed,
+                $"ParseCourseActivities 应仅提取 35/5 活动，实际 {acts.Count}");
+
+            var (sub, marked) = ChaoxingApiClient.ParseGroupTaskSubmissionStatus("""{"data":{"taskGroupInfo":{"submitStatus":1,"ifMark":1}}}""");
+            Assert(sub && marked, "getMyGroupInfo 应识别已提交且已批阅");
+
+            var topicUrl = ChaoxingApiClient.ParseTopicDiscussUrl("""{"data":{"topicV3Url":"https://mobilelearn.chaoxing.com/topic?cpi=&id=1"}}""", 500602665);
+            Assert(topicUrl == "https://mobilelearn.chaoxing.com/topic?cpi=500602665&id=1", "应补全空 cpi= 参数");
+
+            // 5. MergeAll：考试按 rawCourses 回填课程名 + 过滤 7 天前已结束活动
+            var measured = new DateTimeOffset(2026, 12, 25, 12, 0, 0, TimeSpan.FromHours(8));
+            var rawCourses = new List<ChaoxingApiClient.ChaoxingCourse>
+            {
+                new(200, 300, 500602665, "通信1班", "信号与系统", false),
+            };
+            var exams = new List<ChaoxingApiClient.ChaoxingTask>
+            {
+                new(8001, 200, "期末闭卷考试", "期末闭卷考试", "未开始", TimeSpan.FromDays(3), "https://mooc1-api.chaoxing.com/exam", true),
+            };
+            var (mergedItems, _, _) = ChaoxingSyncService.MergeAll(
+                [], exams, [], [], measured, measured, null, rawCourses, acts);
+            Assert(mergedItems.Any(i => i.Id == "hw-cx-exam-8001" && i.CourseName == "信号与系统"),
+                "考试条目应通过课程列表回填真实课程名");
+            Assert(mergedItems.Any(i => i.Id == "hw-cx-group-5001")
+                   && mergedItems.Any(i => i.Id == "hw-cx-discuss-5002")
+                   && !mergedItems.Any(i => i.Id == "hw-cx-group-5004"),
+                "应保留进行中分组任务与主题讨论，并过滤 7 天前已结束的历史活动");
+
+            // 6. 智能活跃课程筛选：归一化课表名匹配 + 结课跳过 + 无锚点 15 门兜底
+            Assert(ChaoxingSyncService.NormalizeCourseName("2026-2027-1 高等数学（A）II") == "高等数学",
+                $"课程名归一化异常：{ChaoxingSyncService.NormalizeCourseName("2026-2027-1 高等数学（A）II")}");
+
+            var sampleCourses = new List<ChaoxingApiClient.ChaoxingCourse>
+            {
+                new(1, 10, 100, "", "2026秋 高等数学(1)", false),
+                new(2, 20, 100, "", "旧结课课程", true),
+                new(3, 30, 100, "", "历史未结课", false),
+            };
+            var classified = ChaoxingSyncService.ClassifyCourses(
+                sampleCourses,
+                activeTaskCourseIds: new HashSet<long>(),
+                timetableCourseNames: ["高等数学A"]);
+            Assert(classified["1-10"] == ChaoxingCourseSyncReason.CurrentTimetable
+                   && classified["2-20"] == ChaoxingCourseSyncReason.Retired
+                   && classified["3-30"] == ChaoxingCourseSyncReason.InactiveHistory,
+                "课程分类优先级不符合预期");
+
+            var twentyActive = Enumerable.Range(1, 20)
+                .Select(i => new ChaoxingApiClient.ChaoxingCourse(i, i * 10, 100, "", $"课程{i}", false))
+                .ToList();
+            var fallback = ChaoxingSyncService.ClassifyCourses(twentyActive, new HashSet<long>());
+            Assert(fallback.Values.Count(r => r == ChaoxingCourseSyncReason.FallbackRecent) == ChaoxingSyncService.FallbackCourseLimit,
+                $"无显式锚点时应仅兜底前 {ChaoxingSyncService.FallbackCourseLimit} 门未结课课程");
         });
 
         await Task.CompletedTask.ConfigureAwait(false);

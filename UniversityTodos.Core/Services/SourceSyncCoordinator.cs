@@ -51,12 +51,13 @@ internal static class SourceSyncCoordinator
         string? pigaiCookie,
         IProgress<string>? progress,
         CancellationToken ct,
-        SourceSyncDependencies? dependencies = null)
+        SourceSyncDependencies? dependencies = null,
+        IReadOnlyCollection<string>? timetableCourseNames = null)
     {
         var yktTask = SyncYktAsync(api, previousCache, progress, ct, dependencies?.Ykt);
         var chaoxingTask = dependencies?.Chaoxing is { } chaoxingSync
             ? chaoxingSync(chaoxingCookie, previousCache, DateTimeOffset.Now, ct)
-            : SyncChaoxingAsync(chaoxingCookie, previousCache, DateTimeOffset.Now, ct);
+            : SyncChaoxingAsync(chaoxingCookie, previousCache, DateTimeOffset.Now, timetableCourseNames, ct);
         var pigaiTask = dependencies?.Pigai is { } pigaiSync
             ? pigaiSync(pigaiCookie, ct)
             : SyncPigaiAsync(pigaiCookie, ct);
@@ -146,14 +147,18 @@ internal static class SourceSyncCoordinator
         string? cookie,
         TodoCacheFile? previousCache,
         DateTimeOffset syncedAt,
+        IReadOnlyCollection<string>? timetableCourseNames,
         CancellationToken ct)
     {
         if (cookie is null) return new([], [], [], [], ExtraSourceState.NotLoggedIn, false, []);
 
         try
         {
+            var options = timetableCourseNames is { Count: > 0 }
+                ? new ChaoxingSyncOptions(TimetableCourseNames: timetableCourseNames)
+                : null;
             var full = await ChaoxingSyncService.SyncAllAsync(
-                cookie, syncedAt, previousCache?.ChaoxingCourses, null, ct).ConfigureAwait(false);
+                cookie, syncedAt, previousCache?.ChaoxingCourses, options, null, ct).ConfigureAwait(false);
             return new(full.Items, full.ForCache, full.Announcements, full.Courses,
                 ExtraSourceState.Success, false, full.Warnings);
         }

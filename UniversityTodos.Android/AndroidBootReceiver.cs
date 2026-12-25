@@ -18,6 +18,8 @@ internal sealed class AndroidBootReceiver : BroadcastReceiver
         {
             AndroidPlatformHooks.Register();
             AndroidBackgroundPushManager.RestoreAfterBoot(context);
+            AndroidLiveClassService.Sync(context);
+            Widgets.AndroidWidgetUpdater.RefreshAll(context);
         }
         catch (Exception)
         {

@@ -1,5 +1,6 @@
 using System;
 using Android.App;
+using Android.Content;
 using Android.Runtime;
 using Avalonia;
 using Avalonia.Android;
@@ -30,14 +31,32 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
         ViewModels.MainViewModel.Notifier = new AndroidNotifier();
     }
 
+    public override void OnTrimMemory(TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        // 退后台或系统内存吃紧时，释放隐藏的子页面缓存并温和归还 Mono 闲置堆内存
+        if (level >= TrimMemory.UiHidden)
+        {
+            var aggressive = level >= TrimMemory.RunningLow || level >= TrimMemory.Moderate;
+            UniversityTodos.Views.MobileShellView.NotifyPlatformTrimMemory(aggressive);
+            if (aggressive || level == TrimMemory.UiHidden)
+            {
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+            }
+        }
+    }
+
     protected override AppBuilder CustomizeAppBuilder(AppBuilder builder)
     {
         return base.CustomizeAppBuilder(builder)
             .WithInterFont()
-            // Android 的系统 CJK 字体没有可直接引用的 family 名。这里把官方
-            // Noto Sans CJK SC Regular（SIL OFL 1.1）作为 AvaloniaResource 随应用嵌入，
+            // 56 MB Skia GPU 资源缓存：兼顾中文列表字形图集命中率与移动端显存占用
+            .With(new SkiaOptions
+            {
+                MaxGpuResourceSizeBytes = 56 * 1024 * 1024,
+            })
+            // 仅在 Android 端嵌入子集化后的 Noto Sans CJK SC Regular（3.39 MB，覆盖完整 GB2312 + 项目全部字符），
             // 通过 FontManager fallback 承担 CJK 字形；不修改任何控件的 FontFamily。
-            // 桌面 Program.cs 仍单独使用 Inter，不受这里影响。
             .With(new FontManagerOptions
             {
                 DefaultFamilyName = "avares://Avalonia.Fonts.Inter/Assets#Inter",
@@ -46,7 +65,7 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
                     new FontFallback
                     {
                         FontFamily = new FontFamily(
-                            "avares://UniversityTodos/Assets/Fonts/NotoSansCJKsc-Regular.otf#Noto Sans CJK SC"),
+                            "avares://UniversityTodos.Android/Assets/Fonts/NotoSansCJKsc-Regular.otf#Noto Sans CJK SC"),
                         UnicodeRange = UnicodeRange.Parse(
                             "U+3000-303F,U+3400-4DBF,U+4E00-9FFF,U+F900-FAFF,U+FF00-FFEF"),
                     },

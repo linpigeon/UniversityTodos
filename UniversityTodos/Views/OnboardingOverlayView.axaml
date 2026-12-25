@@ -112,10 +112,10 @@
                   <TextBlock Text="1. 选择学校模式" FontSize="12.5" FontWeight="SemiBold"
                              Foreground="{DynamicResource TodoTextPrimary}" />
                   <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsCampusGeneral}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsCampusGeneral}"
                             Content="其他高校（通用）" Padding="11,5" FontSize="12"
                             Command="{Binding SelectCampusGeneralCommand}" />
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsCampusZcst}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsCampusZcst}"
                             Content="珠海科技学院预设" Padding="11,5" FontSize="12"
                             Command="{Binding SelectCampusZcstCommand}" />
                   </WrapPanel>
@@ -130,19 +130,19 @@
                   <TextBlock Text="2. 选择你的雨课堂站点" FontSize="12.5" FontWeight="SemiBold"
                              Foreground="{DynamicResource TodoTextPrimary}" />
                   <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktChangjiang}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktChangjiang}"
                             Content="长江" Padding="10,4" FontSize="12"
                             Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="changjiang" />
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktHetang}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktHetang}"
                             Content="荷塘" Padding="10,4" FontSize="12"
                             Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="pro" />
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktHuanghe}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktHuanghe}"
                             Content="黄河" Padding="10,4" FontSize="12"
                             Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="huanghe" />
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktStandard}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktStandard}"
                             Content="标准版" Padding="10,4" FontSize="12"
                             Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="www" />
-                    <Button Classes="outline m3-chip" Classes.selected="{Binding IsYktCustomEdition}"
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktCustomEdition}"
                             Content="自定义校域" Padding="10,4" FontSize="12"
                             Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="custom" />
                   </WrapPanel>

@@ -4,33 +4,38 @@
              xmlns:views="using:UniversityTodos.Views"
              x:Class="UniversityTodos.Views.ExamInfoView"
              x:DataType="vm:MainViewModel">
-  <Border Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="exam-root" Background="{DynamicResource TodoDialogBackground}">
     <Grid RowDefinitions="Auto,*">
-      <!-- 页面头 + 二级页签 -->
-      <Grid Grid.Row="0" ColumnDefinitions="*,Auto" Margin="24,18,24,0">
-        <StackPanel Grid.Column="0" Spacing="6">
-          <TextBlock Text="考试与成绩" FontSize="22" FontWeight="SemiBold"
+      <!-- 页面头 + M3 分段页签 -->
+      <StackPanel Grid.Row="0" Margin="16,14,16,4" Spacing="12">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <Button Grid.Column="0" Classes="tool" Width="38" Height="38"
+                  Click="OnCloseClick" ToolTip.Tip="返回">
+            <TextBlock Classes="icon" Text="&#xF060;" FontSize="15" />
+          </Button>
+          <TextBlock Grid.Column="1" Text="考试与成绩" FontSize="20" FontWeight="SemiBold"
+                     VerticalAlignment="Center"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-          <StackPanel Orientation="Horizontal" Spacing="6">
-            <Button Classes="settab" Content="考试信息" Click="OnExamTabClick"
-                    Classes.active="{Binding ExamScheduleActive}" />
-            <Button Classes="settab" Content="学分与成绩" Click="OnGradeTabClick"
-                    Classes.active="{Binding GradeActive}" />
-          </StackPanel>
-        </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Top">
-          <Button Classes="outline" Content="申请适配" Padding="10,6" FontSize="12"
+          <Button Grid.Column="2" Classes="m3-tonal-btn" Content="申请适配"
+                  Padding="14,6" FontSize="12.5" VerticalAlignment="Center"
                   Click="OnRequestAdaptClick"
                   ToolTip.Tip="考试或成绩页无法解析时，脱敏上传 HTML 申请本校适配" />
-          <Button Classes="outline" Content="返回" Padding="11,6" FontSize="12"
-                  Click="OnCloseClick" />
-        </StackPanel>
-      </Grid>
+        </Grid>
+
+        <Border Classes="m3-seg-track">
+          <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+            <Button Grid.Column="0" Classes="m3-seg-btn" Content="考试信息" Click="OnExamTabClick"
+                    Classes.active="{Binding ExamScheduleActive}" />
+            <Button Grid.Column="1" Classes="m3-seg-btn" Content="学分与成绩" Click="OnGradeTabClick"
+                    Classes.active="{Binding GradeActive}" />
+          </Grid>
+        </Border>
+      </StackPanel>
 
       <Grid Grid.Row="1">
         <ScrollViewer IsVisible="{Binding ExamScheduleActive}"
                       Classes.pagefadein="{Binding ExamScheduleActive}"
-                      Margin="24,12,24,22" HorizontalScrollBarVisibility="Disabled">
+                      Margin="16,8,16,22" HorizontalScrollBarVisibility="Disabled">
           <StackPanel Spacing="12">
 
             <!-- 查询条件卡片 -->
@@ -53,24 +58,29 @@
                   </Border>
                 </Grid>
 
-                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
-                  <StackPanel Orientation="Horizontal" Spacing="6">
-                    <TextBlock Text="学年" FontSize="12" VerticalAlignment="Center"
+                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="10">
+                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                    <TextBlock Text="学年" FontSize="12.5" VerticalAlignment="Center"
                                Foreground="{DynamicResource TodoTextSecondary}" />
                     <NumericUpDown Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
-                                   Width="136" Value="{Binding ExamInfo.AcademicYear, Mode=TwoWay}"
+                                   Width="132" VerticalAlignment="Center"
+                                   Value="{Binding ExamInfo.AcademicYear, Mode=TwoWay}"
                                    IsEnabled="{Binding !ExamInfo.IsLoading}" />
                   </StackPanel>
-                  <ComboBox Width="118" SelectedIndex="{Binding ExamInfo.SemesterIndex, Mode=TwoWay}"
+                  <ComboBox MinWidth="138" VerticalAlignment="Center"
+                            SelectedIndex="{Binding ExamInfo.SemesterIndex, Mode=TwoWay}"
                             IsEnabled="{Binding !ExamInfo.IsLoading}">
                     <ComboBoxItem Content="第 1 学期" />
                     <ComboBoxItem Content="第 2 学期" />
                     <ComboBoxItem Content="第 3 学期" />
                   </ComboBox>
-                  <Button Classes="primary" Content="从教务获取" Padding="14,6" FontSize="12"
+                </WrapPanel>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+                  <Button Classes="primary" Content="从教务获取" Padding="18,8" FontSize="13"
                           Click="OnImportClick"
                           IsEnabled="{Binding !ExamInfo.IsLoading}" />
-                  <Button Classes="outline" Content="＋ 手动添加" Padding="12,6" FontSize="12"
+                  <Button Classes="outline" Content="＋ 手动添加" Padding="16,8" FontSize="13"
                           Click="OnOpenManualExamClick"
                           ToolTip.Tip="手动补录只在课程群或学院通知里公布的考试安排" />
                 </WrapPanel>
@@ -97,7 +107,7 @@
               </Grid>
             </Border>
 
-            <ProgressBar IsIndeterminate="True" Height="3" IsVisible="{Binding ExamInfo.IsLoading}" />
+            <ProgressBar IsIndeterminate="{Binding ExamInfo.IsLoading}" Height="3" IsVisible="{Binding ExamInfo.IsLoading}" />
 
             <!-- 考试卡片列表 -->
             <ItemsControl ItemsSource="{Binding ExamInfo.Items}">
@@ -202,8 +212,9 @@
           </StackPanel>
         </ScrollViewer>
 
-        <views:GradeInfoView IsVisible="{Binding GradeActive}"
-                             Classes.pagefadein="{Binding GradeActive}" />
+        <ContentControl x:Name="GradeInfoContentHost"
+                        IsVisible="{Binding GradeActive}"
+                        Classes.pagefadein="{Binding GradeActive}" />
       </Grid>
 
       <!-- 手动添加考试轻弹窗（桌面与 Android 通用） -->

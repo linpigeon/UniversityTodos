@@ -73,8 +73,8 @@ public partial class TimetableView : UserControl
         // 并加一条设备日志：这类几何在真机上出错时，只有实测量能定位。
         LayoutUpdated += (_, _) =>
         {
+            if (!IsVisible) return;
             SyncGridDimensions();
-            ApplyEmptyStateBounds();
             if (Vm?.Timetable.HasSelection == true) ApplyDetailCardWidth();
             else _detailCard = null;
         };
@@ -95,6 +95,15 @@ public partial class TimetableView : UserControl
                 Canvas.SetTop(c, periods[e.Index].Top);
             }
         };
+        PeriodGuideItems.ContainerPrepared += (_, e) =>
+        {
+            var periods = Vm?.Timetable.Periods;
+            if (e.Container is Control c && periods is not null && e.Index >= 0 && e.Index < periods.Count)
+            {
+                Canvas.SetLeft(c, 0);
+                Canvas.SetTop(c, periods[e.Index].Top);
+            }
+        };
         BlockItems.ContainerPrepared += (_, e) =>
         {
             var blocks = Vm?.Timetable.Blocks;
@@ -107,8 +116,12 @@ public partial class TimetableView : UserControl
 
         // 点空白处收起详情：详情面板本身与网格同级，所以在整个控件上监听。
         AddHandler(PointerPressedEvent, OnSurfacePressed, RoutingStrategies.Tunnel);
-        AddHandler(PointerPressedEvent, OnWeekSwipePressed, RoutingStrategies.Tunnel);
-        AddHandler(PointerReleasedEvent, OnWeekSwipeReleased, RoutingStrategies.Tunnel);
+        // 周次左右滑动手势：必须传 handledEventsToo: true 并同时追踪 PointerMoved / PointerCaptureLost，
+        // 否则 Android 触摸横滑时 ScrollViewer 的 ScrollGestureRecognizer 会抢占指针并取消/吞掉 PointerReleased。
+        AddHandler(PointerPressedEvent, OnWeekSwipePressed, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerMovedEvent, OnWeekSwipeMoved, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerReleasedEvent, OnWeekSwipeReleased, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerCaptureLostEvent, OnWeekSwipeCaptureLost, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -127,8 +140,12 @@ public partial class TimetableView : UserControl
 
     private MainViewModel? Vm => DataContext as MainViewModel;
     private TimetableViewModels? _observedTimetable;
-    private bool _trackingWeekSwipe;
+    private int? _weekSwipePointerId;
     private Avalonia.Point _weekSwipeStart;
+    private Avalonia.Point _weekSwipeLast;
+    private double _weekSwipeStartScrollY;
+    private bool _weekSwipeTriggered;
+    private bool _weekSwipeWasDrag;
 
     private void BindTimetablePropertyChanged()
     {
@@ -157,39 +174,16 @@ public partial class TimetableView : UserControl
         Canvas.SetLeft(CurrentTimeLineMarker, Math.Max(0, tt.CurrentTimeLineX - 3.5));
         Canvas.SetTop(CurrentTimeLineMarker, Math.Max(0, tt.CurrentTimeLineY - 4));
         CurrentTimeLineMarker.Width = Math.Max(8, tt.CurrentTimeLineWidth + 3.5);
+
+        Canvas.SetLeft(TodayColumnHighlight, Math.Max(0, tt.CurrentTimeLineX));
+        Canvas.SetTop(TodayColumnHighlight, 0);
+        TodayColumnHighlight.Width = Math.Max(0, tt.CurrentTimeLineWidth);
     }
 
-    /// <summary>
-    /// 空状态提示的左右边界：**用实测 Bounds 直接写**，不用绑定。
-    /// <para>
-    /// 为什么不用绑定（这是真机实测的结论，不是偏好）：
-    /// 先写过固定 <c>Margin="94"</c> —— 94 是手算的「26 外边距 + 68 刻度列」，
-    /// 而刻度列实际占位是 74（68 + 6 间距），于是左边多伸出 6dp 切进刻度列；
-    /// 再改成 <c>ElementName=PeriodScroll</c> 绑刻度列宽度 —— **在 Android 真机上没生效**：
-    /// 设备实测叠加层左边缘停在 x=308px（77dp），而节次块占 x=104..375px（26..94dp），
-    /// 横向压住 17dp，第 3、4 节的时间被切成「10:00-10:4」「10:55-11:4」。
-    /// </para>
-    /// <para>
-    /// 绑定的求值时机不可靠：刻度列自身宽度的变化不一定能把外层这个绑定重新求值。
-    /// 这里改为在 <see cref="LayoutUpdated"/> 里读两边**已经布置完**的 Bounds：
-    /// 左边界 = 刻度列右边界（自带 6dp 间距），右边界 = 课块区右边界 - 2dp。
-    /// 值没变就不写，避免 LayoutUpdated 自激。
-    /// </para>
-    /// </summary>
-    private void ApplyEmptyStateBounds()
+    private void OnEmptyShowOtherWeeksClick(object? sender, RoutedEventArgs e)
     {
-        if (!EmptyStateBox.IsVisible) return;
-
-        var left = PeriodScroll.Bounds.Width + PeriodScroll.Margin.Right;
-        var right = Bounds.Width - GridScroll.Bounds.Width - GridScroll.Margin.Right + 2;
-        if (left <= 0 || right <= 0 || Bounds.Width <= 0) return;
-
-        var thickness = new Thickness(left, 0, right, 0);
-        if (EmptyStateBox.Margin == thickness) return;
-
-        EmptyStateBox.Margin = thickness;
-        TimetableLayoutTrace($"空状态边界: 本视图宽={Bounds.Width:0.#} 刻度列={PeriodScroll.Bounds.Width:0.#} "
-                             + $"课块区={GridScroll.Bounds.Width:0.#} → margin=({thickness.Left:0.#},0,{thickness.Right:0.#},0)");
+        if (Vm is { } vm)
+            vm.Timetable.ShowOtherWeeks = true;
     }
 
     private Border? _detailCard;
@@ -211,7 +205,9 @@ public partial class TimetableView : UserControl
     {
         if (CompactMode) return;
         _detailCard ??= this.GetVisualDescendants().OfType<Border>()
-            .FirstOrDefault(b => b.Classes.Contains("tt-detail") && !b.Classes.Contains("tt-bottom-sheet"));
+            .FirstOrDefault(b => b.Classes.Contains("tt-detail")
+                                 && !b.Classes.Contains("tt-bottom-sheet")
+                                 && !b.Classes.Contains("tt-modal"));
         if (_detailCard is null) return;
 
         var width = Math.Clamp(GridScroll.Bounds.Width - 34, 200, 296);
@@ -263,20 +259,29 @@ public partial class TimetableView : UserControl
 
         var boundsW = GridScroll.Bounds.Width;
         var vpW = GridScroll.Viewport.Width;
+        // 移动端滚动条是 4dp 细条，不能让它显隐导致 availW 抖动 4dp 从而在切周后触发二次重建。
         var availW = boundsW > 0
-            ? (vpW > 0 && vpW <= boundsW && boundsW - vpW <= 20 ? vpW : boundsW)
+            ? (!CompactMode && vpW > 0 && vpW <= boundsW && boundsW - vpW <= 20 ? vpW : boundsW)
             : vpW;
 
         var boundsH = GridScroll.Bounds.Height;
         var vpH = GridScroll.Viewport.Height;
         var availH = boundsH > 0
-            ? (vpH > 0 && vpH <= boundsH && boundsH - vpH <= 20 ? vpH : boundsH)
+            ? (!CompactMode && vpH > 0 && vpH <= boundsH && boundsH - vpH <= 20 ? vpH : boundsH)
             : vpH;
 
         if (availW <= 0 && availH <= 0) return;
 
         var totalWidth = availW > 0 ? availW + vm.Timetable.VisiblePeriodColumnWidth : 0;
         vm.Timetable.UpdateViewportSize(totalWidth, availH);
+
+        // 移动紧凑模式七列同屏时关闭横向滚动条，避免 ScrollGestureRecognizer 拦截左右切周触摸手势；
+        // 若确实因极多并行课导致横向溢出（DaysWidth > availW + 2），仍自动恢复横向滚动。
+        var targetHBar = CompactMode && availW > 0 && vm.Timetable.DaysWidth <= availW + 2
+            ? Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+            : Avalonia.Controls.Primitives.ScrollBarVisibility.Auto;
+        if (GridScroll.HorizontalScrollBarVisibility != targetHBar)
+            GridScroll.HorizontalScrollBarVisibility = targetHBar;
     }
 
     private void SyncVertical(ScrollViewer source, ScrollViewer target)
@@ -332,11 +337,8 @@ public partial class TimetableView : UserControl
     }
 
     /// <summary>
-    /// 点课块 → 选中它；点其它任何位置 → 收起详情。
-    /// <para>
-    /// 用隧道阶段统一处理：课块自己在 <see cref="OnBlockPressed"/> 里标记已处理，
-    /// 因此这里只在「没点到课块」时收起，不必给详情面板之外的所有元素都挂事件。
-    /// </para>
+    /// 点空白处收起详情；课块本身改用 <see cref="OnBlockTapped"/> 响应点击，
+    /// 避免在 Android 上手指刚落到课块准备左右划切周就瞬间弹出详情页。
     /// </summary>
     private void OnSurfacePressed(object? sender, PointerPressedEventArgs e)
     {
@@ -352,9 +354,10 @@ public partial class TimetableView : UserControl
         vm.Timetable.SelectedBlock = null;
     }
 
-    /// <summary>点课块：选中并在详情面板里展示。</summary>
-    private void OnBlockPressed(object? sender, PointerPressedEventArgs e)
+    /// <summary>轻点课块：选中并在详情面板里展示（拖拽/横滑期间不误触）。</summary>
+    private void OnBlockTapped(object? sender, TappedEventArgs e)
     {
+        if (_weekSwipeWasDrag) return;
         if (sender is not Control { DataContext: TimetableBlockViewModel block }) return;
         if (Vm is not { } vm) return;
 
@@ -373,28 +376,110 @@ public partial class TimetableView : UserControl
         e.Handled = true;
     }
 
+    private bool HasBlockingOverlayOpen() =>
+        Vm?.Timetable.HasSelection == true
+        || QuickAddCourseOverlay.IsVisible
+        || DeleteCourseOverlay.IsVisible
+        || NewTimetableOverlay.IsVisible
+        || SwapOverrideOverlay.IsVisible;
+
     private void OnWeekSwipePressed(object? sender, PointerPressedEventArgs e)
     {
-        if (!CompactMode || !e.Pointer.IsPrimary) return;
-        if (e.Source is Visual visual && visual.FindAncestorOfType<Button>(true) is not null) return;
+        _weekSwipeWasDrag = false;
+        _weekSwipeTriggered = false;
+        _weekSwipePointerId = null;
 
-        _trackingWeekSwipe = true;
-        _weekSwipeStart = e.GetCurrentPoint(this).Position;
+        if (!CompactMode || !e.Pointer.IsPrimary || HasBlockingOverlayOpen()) return;
+        if (e.Source is Visual visual
+            && (visual.FindAncestorOfType<Button>(true) is not null
+                || visual.FindAncestorOfType<Avalonia.Controls.Primitives.ToggleButton>(true) is not null
+                || visual.FindAncestorOfType<TextBox>(true) is not null
+                || visual.FindAncestorOfType<ComboBox>(true) is not null
+                || visual.FindAncestorOfType<NumericUpDown>(true) is not null))
+            return;
+
+        // 若当前确实需要横向滚动且横向可滚，留给 ScrollViewer 处理横向拖动。
+        if (GridScroll.HorizontalScrollBarVisibility != Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled
+            && GridScroll.Extent.Width > GridScroll.Viewport.Width + 2)
+            return;
+
+        var pos = e.GetCurrentPoint(this).Position;
+        _weekSwipePointerId = e.Pointer.Id;
+        _weekSwipeStart = pos;
+        _weekSwipeLast = pos;
+        _weekSwipeStartScrollY = GridScroll.Offset.Y;
+    }
+
+    private void OnWeekSwipeMoved(object? sender, PointerEventArgs e)
+    {
+        if (_weekSwipePointerId != e.Pointer.Id || _weekSwipeTriggered) return;
+
+        var pos = e.GetCurrentPoint(this).Position;
+        _weekSwipeLast = pos;
+        var dx = pos.X - _weekSwipeStart.X;
+        var absX = Math.Abs(dx);
+        var absY = Math.Abs(pos.Y - _weekSwipeStart.Y);
+
+        if (absX > 12 || absY > 12)
+            _weekSwipeWasDrag = true;
+
+        // 已经在纵向大幅滚动时不再抢成横滑切周。
+        if (Math.Abs(GridScroll.Offset.Y - _weekSwipeStartScrollY) > 28)
+        {
+            _weekSwipePointerId = null;
+            return;
+        }
+
+        // 清晰水平滑动（≥ 52dp 且水平分量明显大于垂直漂移）：直接触发切周，
+        // 避免等待抬手时被 ScrollGestureRecognizer 吃掉 PointerReleased。
+        if (absX >= 52 && absX >= absY * 1.45)
+        {
+            TriggerWeekSwipe(dx);
+            e.Handled = true;
+        }
     }
 
     private void OnWeekSwipeReleased(object? sender, PointerReleasedEventArgs e)
     {
-        if (!_trackingWeekSwipe || !e.Pointer.IsPrimary) return;
-        _trackingWeekSwipe = false;
+        if (_weekSwipePointerId != e.Pointer.Id) return;
 
-        var end = e.GetCurrentPoint(this).Position;
-        var dx = end.X - _weekSwipeStart.X;
-        var dy = Math.Abs(end.Y - _weekSwipeStart.Y);
-        if (Math.Abs(dx) < 60 || dy > 40) return;
+        var pos = e.GetCurrentPoint(this).Position;
+        _weekSwipeLast = pos;
+        if (!_weekSwipeTriggered)
+            TryCompleteWeekSwipe();
+        _weekSwipePointerId = null;
+    }
 
-        SwipeTransition.Play(TimetableGrid, dx < 0 ? 48 : -48);
+    private void OnWeekSwipeCaptureLost(object? sender, PointerCaptureLostEventArgs e)
+    {
+        if (_weekSwipePointerId != e.Pointer.Id) return;
+
+        if (!_weekSwipeTriggered)
+            TryCompleteWeekSwipe();
+        _weekSwipePointerId = null;
+    }
+
+    private void TryCompleteWeekSwipe()
+    {
+        if (Math.Abs(GridScroll.Offset.Y - _weekSwipeStartScrollY) > 28) return;
+        var dx = _weekSwipeLast.X - _weekSwipeStart.X;
+        var absX = Math.Abs(dx);
+        var absY = Math.Abs(_weekSwipeLast.Y - _weekSwipeStart.Y);
+        if (absX >= 44 && absX >= absY * 1.35)
+            TriggerWeekSwipe(dx);
+    }
+
+    private void TriggerWeekSwipe(double dx)
+    {
+        _weekSwipeTriggered = true;
+        _weekSwipeWasDrag = true;
+        _weekSwipePointerId = null;
+        var fromX = dx < 0 ? 32 : -32;
         Vm?.ShiftTimetableWeek(dx < 0 ? 1 : -1);
-        e.Handled = true;
+        // 只滑动课块层与表头（背景水平参考线和左侧时间列全程静止，零闪烁）。
+        SwipeTransition.Play(DayHeaderItems, fromX, durationMs: 160);
+        SwipeTransition.Play(BlocksSlideLayer, fromX, durationMs: 160);
+        if (EmptyStateBox.IsVisible) SwipeTransition.Play(EmptyStateBox, fromX, durationMs: 160);
     }
 
     private void OnPrevWeekClick(object? sender, RoutedEventArgs e) => Vm?.ShiftTimetableWeek(-1);
@@ -405,7 +490,274 @@ public partial class TimetableView : UserControl
 
     private void OnImportClick(object? sender, RoutedEventArgs e) => Vm?.OpenJwImport();
 
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseTimetable();
+    /// <summary>若有课表内轻弹窗处于打开状态则收起并返回 true（供移动端返回键调用）。</summary>
+    public bool CloseOverlaysIfOpen()
+    {
+        if (DeleteCourseOverlay.IsVisible)
+        {
+            DeleteCourseOverlay.IsVisible = false;
+            _pendingDeleteCourseId = null;
+            return true;
+        }
+        if (QuickAddCourseOverlay.IsVisible)
+        {
+            QuickAddCourseOverlay.IsVisible = false;
+            _editingCourseId = null;
+            return true;
+        }
+        if (NewTimetableOverlay.IsVisible)
+        {
+            NewTimetableOverlay.IsVisible = false;
+            return true;
+        }
+        if (SwapOverrideOverlay.IsVisible)
+        {
+            SwapOverrideOverlay.IsVisible = false;
+            return true;
+        }
+        return false;
+    }
+
+    // ---------------- 快速增加 / 编辑课程轻弹窗 ----------------
+
+    /// <summary>null = 新增课程；非空 = 正在编辑的 ScheduleItem.Id。</summary>
+    private string? _editingCourseId;
+
+    /// <summary>待二次确认删除的 ScheduleItem.Id。</summary>
+    private string? _pendingDeleteCourseId;
+
+    private void OnQuickAddCourseClick(object? sender, RoutedEventArgs e)
+    {
+        _editingCourseId = null;
+        QuickAddTitleText.Text = "快速添加课程";
+        QuickAddSubtitleText.Text = "填好课程名与节次周次即可加入当前课表，自动按作息表计算上课时间。";
+        QuickAddConfirmButton.Content = "添加课程";
+
+        QuickAddNameBox.Text = string.Empty;
+        QuickAddLocationBox.Text = string.Empty;
+        QuickAddTeacherBox.Text = string.Empty;
+        QuickAddNoteBox.Text = string.Empty;
+
+        var todayIdx = ((int)DateTime.Today.DayOfWeek + 6) % 7; // 0=周一..6=周日
+        QuickAddWeekdayCombo.SelectedIndex = todayIdx;
+        QuickAddParityCombo.SelectedIndex = 0;
+
+        QuickAddStartPeriodBox.Maximum = Services.Timetable.MaxPeriod;
+        QuickAddEndPeriodBox.Maximum = Services.Timetable.MaxPeriod;
+        QuickAddStartPeriodBox.Value = 1;
+        QuickAddEndPeriodBox.Value = 2;
+
+        QuickAddStartWeekBox.Maximum = Services.Timetable.MaxWeek;
+        QuickAddEndWeekBox.Maximum = Services.Timetable.MaxWeek;
+        QuickAddStartWeekBox.Value = 1;
+        var defaultEndWeek = Vm is { } vm && vm.CurrentSchedule.TotalWeeks is >= 1 and <= Services.Timetable.MaxWeek
+            ? Math.Min(vm.CurrentSchedule.TotalWeeks, 16)
+            : 16;
+        QuickAddEndWeekBox.Value = defaultEndWeek;
+
+        QuickAddErrorText.Text = string.Empty;
+        QuickAddErrorText.IsVisible = false;
+        QuickAddCourseOverlay.IsVisible = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => QuickAddNameBox.Focus(), Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnEditSelectedCourseClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Timetable.SelectedBlock is not { } block) return;
+        var model = block.Model;
+
+        _editingCourseId = model.Id;
+        QuickAddTitleText.Text = "编辑课程";
+        QuickAddSubtitleText.Text = "修改后的节次与周次将即时生效，并同步更新上课提醒、桌面小组件与云端课表。";
+        QuickAddConfirmButton.Content = "保存修改";
+
+        QuickAddNameBox.Text = model.Name ?? string.Empty;
+        QuickAddLocationBox.Text = model.Location ?? string.Empty;
+        QuickAddTeacherBox.Text = model.Teacher ?? string.Empty;
+        QuickAddNoteBox.Text = model.Note ?? string.Empty;
+
+        QuickAddWeekdayCombo.SelectedIndex = Math.Clamp(model.Weekday - 1, 0, 6);
+        QuickAddParityCombo.SelectedIndex = model.WeekParity switch
+        {
+            WeekParity.Odd => 1,
+            WeekParity.Even => 2,
+            _ => 0,
+        };
+
+        QuickAddStartPeriodBox.Maximum = Services.Timetable.MaxPeriod;
+        QuickAddEndPeriodBox.Maximum = Services.Timetable.MaxPeriod;
+        QuickAddStartPeriodBox.Value = Math.Clamp(model.StartPeriod, 1, Services.Timetable.MaxPeriod);
+        QuickAddEndPeriodBox.Value = Math.Clamp(model.EndPeriod, model.StartPeriod, Services.Timetable.MaxPeriod);
+
+        QuickAddStartWeekBox.Maximum = Services.Timetable.MaxWeek;
+        QuickAddEndWeekBox.Maximum = Services.Timetable.MaxWeek;
+        QuickAddStartWeekBox.Value = Math.Clamp(model.StartWeek, 1, Services.Timetable.MaxWeek);
+        QuickAddEndWeekBox.Value = Math.Clamp(model.EndWeek, model.StartWeek, Services.Timetable.MaxWeek);
+
+        QuickAddErrorText.Text = string.Empty;
+        QuickAddErrorText.IsVisible = false;
+        QuickAddCourseOverlay.IsVisible = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(
+            () => QuickAddNameBox.Focus(), Avalonia.Threading.DispatcherPriority.Input);
+    }
+
+    private void OnCloseQuickAddCourseOverlay(object? sender, PointerPressedEventArgs e)
+    {
+        QuickAddCourseOverlay.IsVisible = false;
+        _editingCourseId = null;
+        e.Handled = true;
+    }
+
+    private void OnCloseQuickAddCourseClick(object? sender, RoutedEventArgs e)
+    {
+        QuickAddCourseOverlay.IsVisible = false;
+        _editingCourseId = null;
+    }
+
+    private void OnQuickAddStartPeriodChanged(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        if (e.NewValue is decimal start && QuickAddEndPeriodBox is not null
+            && (QuickAddEndPeriodBox.Value ?? 0) < start)
+        {
+            QuickAddEndPeriodBox.Value = start;
+        }
+    }
+
+    private void OnQuickAddStartWeekChanged(object? sender, NumericUpDownValueChangedEventArgs e)
+    {
+        if (e.NewValue is decimal start && QuickAddEndWeekBox is not null
+            && (QuickAddEndWeekBox.Value ?? 0) < start)
+        {
+            QuickAddEndWeekBox.Value = start;
+        }
+    }
+
+    private void OnQuickAddInputKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            OnConfirmQuickAddCourseClick(sender, e);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            QuickAddCourseOverlay.IsVisible = false;
+        }
+    }
+
+    private async void OnConfirmQuickAddCourseClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+
+        var name = QuickAddNameBox.Text ?? string.Empty;
+        var location = QuickAddLocationBox.Text;
+        var teacher = QuickAddTeacherBox.Text;
+        var note = QuickAddNoteBox.Text;
+        var weekday = Math.Clamp(QuickAddWeekdayCombo.SelectedIndex + 1, 1, 7);
+        var parity = QuickAddParityCombo.SelectedIndex switch
+        {
+            1 => WeekParity.Odd,
+            2 => WeekParity.Even,
+            _ => WeekParity.Every,
+        };
+        var startPeriod = (int)Math.Round(QuickAddStartPeriodBox.Value ?? 1m);
+        var endPeriod = (int)Math.Round(QuickAddEndPeriodBox.Value ?? startPeriod);
+        var startWeek = (int)Math.Round(QuickAddStartWeekBox.Value ?? 1m);
+        var endWeek = (int)Math.Round(QuickAddEndWeekBox.Value ?? startWeek);
+
+        try
+        {
+            var (ok, message) = string.IsNullOrWhiteSpace(_editingCourseId)
+                ? await vm.QuickAddCourseAsync(
+                    name, weekday, startPeriod, endPeriod, startWeek, endWeek, parity, location, teacher, note)
+                : await vm.UpdateCourseAsync(
+                    _editingCourseId, name, weekday, startPeriod, endPeriod, startWeek, endWeek, parity, location, teacher, note);
+            if (!ok)
+            {
+                QuickAddErrorText.Text = message;
+                QuickAddErrorText.IsVisible = true;
+                return;
+            }
+            QuickAddCourseOverlay.IsVisible = false;
+            _editingCourseId = null;
+        }
+        catch (Exception ex)
+        {
+            QuickAddErrorText.Text = string.IsNullOrWhiteSpace(_editingCourseId)
+                ? $"添加课程失败：{ex.Message}"
+                : $"保存课程失败：{ex.Message}";
+            QuickAddErrorText.IsVisible = true;
+        }
+    }
+
+    // ---------------- 删除课程二次确认轻弹窗 ----------------
+
+    private void OnDeleteSelectedCourseClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.Timetable.SelectedBlock is not { } block) return;
+        var model = block.Model;
+        _pendingDeleteCourseId = model.Id;
+
+        var dayLabel = Services.Timetable.WeekdayLabels[Math.Clamp(model.Weekday - 1, 0, 6)];
+        var periodLabel = model.StartPeriod == model.EndPeriod
+            ? $"第 {model.StartPeriod} 节"
+            : $"第 {model.StartPeriod}-{model.EndPeriod} 节";
+        var sameNameCount = vm.CountSameNameCoursesInTerm(model.Name);
+
+        if (sameNameCount > 1)
+        {
+            DeleteCourseMessageText.Text =
+                $"确定要删除「{model.Name}」（{dayLabel} {periodLabel}，{model.StartWeek}-{model.EndWeek} 周）吗？"
+                + $"该课程在本学期共有 {sameNameCount} 个时段，可选择仅删除此时段或一次删除全部时段。";
+            DeleteAllSameNameButton.Content = $"删除全部 {sameNameCount} 个时段";
+            DeleteAllSameNameButton.IsVisible = true;
+            DeleteSingleCourseButton.Content = "仅删此时段";
+        }
+        else
+        {
+            DeleteCourseMessageText.Text =
+                $"确定要删除「{model.Name}」（{dayLabel} {periodLabel}，{model.StartWeek}-{model.EndWeek} 周）吗？删除后将自动同步到课表与提醒。";
+            DeleteAllSameNameButton.IsVisible = false;
+            DeleteSingleCourseButton.Content = "确认删除";
+        }
+
+        DeleteCourseOverlay.IsVisible = true;
+    }
+
+    private void OnCloseDeleteCourseOverlay(object? sender, PointerPressedEventArgs e)
+    {
+        DeleteCourseOverlay.IsVisible = false;
+        _pendingDeleteCourseId = null;
+        e.Handled = true;
+    }
+
+    private void OnCloseDeleteCourseClick(object? sender, RoutedEventArgs e)
+    {
+        DeleteCourseOverlay.IsVisible = false;
+        _pendingDeleteCourseId = null;
+    }
+
+    private async void OnConfirmDeleteSingleCourseClick(object? sender, RoutedEventArgs e)
+    {
+        var id = _pendingDeleteCourseId;
+        DeleteCourseOverlay.IsVisible = false;
+        _pendingDeleteCourseId = null;
+        if (Vm is not { } vm || string.IsNullOrWhiteSpace(id)) return;
+        try { await vm.DeleteCourseAsync(id, deleteSameNameInTerm: false); }
+        catch (Exception ex) { vm.SetTimetableStatus($"删除课程失败：{ex.Message}"); }
+    }
+
+    private async void OnConfirmDeleteAllSameNameClick(object? sender, RoutedEventArgs e)
+    {
+        var id = _pendingDeleteCourseId;
+        DeleteCourseOverlay.IsVisible = false;
+        _pendingDeleteCourseId = null;
+        if (Vm is not { } vm || string.IsNullOrWhiteSpace(id)) return;
+        try { await vm.DeleteCourseAsync(id, deleteSameNameInTerm: true); }
+        catch (Exception ex) { vm.SetTimetableStatus($"删除课程失败：{ex.Message}"); }
+    }
 
     // ---------------- 导入 / 导出菜单 ----------------
 
@@ -537,6 +889,94 @@ public partial class TimetableView : UserControl
         }
     }
 
+    private async void OnImportCsvClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var picked = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "导入 CSV 课表 (.csv)",
+                AllowMultiple = false,
+                FileTypeFilter =
+                [
+                    new FilePickerFileType("CSV / 制表符课表文件")
+                    {
+                        Patterns = ["*.csv", "*.tsv", "*.txt"],
+                        MimeTypes = ["text/csv", "text/comma-separated-values", "text/tab-separated-values", "text/plain", "*/*"],
+                    },
+                ],
+            });
+            if (picked.Count == 0 || picked[0] is not { } file) return;
+            await using var stream = await file.OpenReadAsync();
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var text = DecodeCsvText(ms.ToArray());
+            await vm.ImportCsvScheduleAsync(text);
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导入 CSV 课表失败：{ex.Message}");
+        }
+    }
+
+    private async void OnExportCsvClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        try
+        {
+            var content = vm.ExportCsvScheduleText();
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "导出 CSV 课表 (.csv)",
+                SuggestedFileName = $"{vm.ActiveTimetableName}.csv",
+                DefaultExtension = "csv",
+                FileTypeChoices =
+                [
+                    new FilePickerFileType("CSV 课表文件")
+                    {
+                        Patterns = ["*.csv"],
+                        MimeTypes = ["text/csv", "text/plain"],
+                    },
+                ],
+            });
+            if (file is null) return;
+            await using var stream = await file.OpenWriteAsync();
+            // 写入 UTF-8 BOM，确保 Windows Excel 直接双击打开中文不乱码
+            await using var writer = new StreamWriter(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
+            await writer.WriteAsync(content);
+            await writer.FlushAsync();
+            vm.SetTimetableStatus($"已导出 CSV 课表到 {file.Name}（可用 Excel 编辑后重新导入）。");
+            vm.ShowToast("CSV 课表已导出");
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"导出 CSV 课表失败：{ex.Message}");
+        }
+    }
+
+    private static string DecodeCsvText(byte[] bytes)
+    {
+        if (bytes.Length == 0) return string.Empty;
+        // 优先严格 UTF-8（含 BOM）；若含非 UTF-8 字节（例如 Excel 另存为 GBK/ANSI），尝试系统本地编码回退。
+        try
+        {
+            var offset = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF ? 3 : 0;
+            return new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes, offset, bytes.Length - offset);
+        }
+        catch (DecoderFallbackException)
+        {
+            try
+            {
+                return Encoding.GetEncoding("GB18030").GetString(bytes);
+            }
+            catch
+            {
+                return Encoding.UTF8.GetString(bytes);
+            }
+        }
+    }
+
     // ---------------- 多课表与节假日调休菜单 ----------------
 
     private void OnMoreButtonClick(object? sender, RoutedEventArgs e)
@@ -552,6 +992,11 @@ public partial class TimetableView : UserControl
         if (sender is not Control anchor || Vm is not { } vm) return;
         var flyout = new MenuFlyout();
 
+        var quickAdd = new MenuItem { Header = "＋ 快速添加课程…" };
+        quickAdd.Click += OnQuickAddCourseClick;
+        flyout.Items.Add(quickAdd);
+        flyout.Items.Add(new Separator());
+
         var jw = new MenuItem { Header = "按高校索引 / 教务网址导入（300+ 高校）" };
         jw.Click += OnImportClick;
         flyout.Items.Add(jw);
@@ -564,6 +1009,10 @@ public partial class TimetableView : UserControl
         impIcs.Click += OnImportIcsClick;
         flyout.Items.Add(impIcs);
 
+        var impCsv = new MenuItem { Header = "导入 CSV 课表 (.csv)…" };
+        impCsv.Click += OnImportCsvClick;
+        flyout.Items.Add(impCsv);
+
         flyout.Items.Add(new Separator());
 
         var expIcs = new MenuItem { Header = "导出标准日历 (.ics)…" };
@@ -573,6 +1022,10 @@ public partial class TimetableView : UserControl
         var expWake = new MenuItem { Header = "导出 WakeUp 课表 (.wakeup_schedule)…" };
         expWake.Click += OnExportWakeUpClick;
         flyout.Items.Add(expWake);
+
+        var expCsv = new MenuItem { Header = "导出 CSV 课表 (.csv)…" };
+        expCsv.Click += OnExportCsvClick;
+        flyout.Items.Add(expCsv);
 
         flyout.Items.Add(new Separator());
         PopulateTimetableAndOverrideMenu(flyout, vm);

@@ -319,10 +319,13 @@ sealed class Program
     }
 
     public static AppBuilder BuildAvaloniaApp()
-        => AppBuilder.Configure<App>()
+    {
+        App.DesktopThemeHook ??= static app => app.Styles.Insert(0, new Avalonia.Themes.Fluent.FluentTheme());
+        return AppBuilder.Configure<App>()
             .UsePlatformDetect()
             .WithInterFont()
             .LogToTrace();
+    }
 
     private static void Log(string message) => StartupLog.Write(message);
 

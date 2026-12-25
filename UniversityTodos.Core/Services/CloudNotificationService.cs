@@ -215,11 +215,52 @@ public sealed class CloudNotificationClient : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("UniversityTodos-Push/1");
     }
 
+    /// <summary>
+    /// 判断通知是否属于设备强相关通知（测试推送 / 单设备会话过期提醒）。
+    /// 这类通知只应投递给触发它的设备，避免安卓端与电脑端互相串台弹窗。
+    /// </summary>
+    public static bool IsDeviceScopedNotification(CloudNotificationItem? item)
+    {
+        if (item is null) return false;
+        if (string.Equals(item.Kind, "sessionExpired", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (!string.IsNullOrWhiteSpace(item.Id)
+            && item.Id.StartsWith("test-push:", StringComparison.OrdinalIgnoreCase))
+            return true;
+        return false;
+    }
+
+    /// <summary>
+    /// 判断一条云端通知是否应当在当前设备上展示：
+    /// - 共享业务通知（新作业、水电预警、日程提醒等）：全端展示；
+    /// - 设备强相关通知（测试推送、平台 Cookie 会话过期）：仅当归属设备与当前设备一致（或未标注来源设备）时展示。
+    /// </summary>
+    public static bool ShouldDeliverToDevice(CloudNotificationItem? item, string? currentDeviceId)
+    {
+        if (item is null) return false;
+        if (!IsDeviceScopedNotification(item)) return true;
+
+        var selfId = (currentDeviceId ?? string.Empty).Trim();
+        if (selfId.Length == 0) return true;
+
+        var ownerId = (item.SourceDeviceId ?? string.Empty).Trim();
+        if (ownerId.Length == 0 && !string.IsNullOrWhiteSpace(item.Id)
+            && item.Id.StartsWith("test-push:", StringComparison.OrdinalIgnoreCase))
+        {
+            var parts = item.Id.Split(':', 3, StringSplitOptions.None);
+            if (parts.Length >= 2 && !string.IsNullOrWhiteSpace(parts[1]))
+                ownerId = parts[1].Trim();
+        }
+
+        return ownerId.Length == 0 || string.Equals(ownerId, selfId, StringComparison.Ordinal);
+    }
+
     public async Task<CloudNotificationsResponse> PullNotificationsAsync(
         string serverUrl,
         string token,
         long sinceSeq,
         int limit = 50,
+        string? deviceId = null,
         CancellationToken ct = default)
     {
         var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
@@ -234,6 +275,9 @@ public sealed class CloudNotificationClient : IDisposable
             $"{baseUrl}/v1/notifications?since={clampedSince}&limit={clampedLimit}");
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
         req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        var cleanDeviceId = (deviceId ?? string.Empty).Trim();
+        if (cleanDeviceId.Length > 0)
+            req.Headers.TryAddWithoutValidation("X-Device-Id", cleanDeviceId);
 
         using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -298,6 +342,90 @@ public sealed class CloudNotificationClient : IDisposable
         return resp.IsSuccessStatusCode;
     }
 
+    /// <summary>查询当前设备在云端的推送分配与最近轮询状态（<c>GET /v1/devices/:id</c>）。</summary>
+    public async Task<CloudPushDeviceStatusResponse?> GetPushDeviceStatusAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        CancellationToken ct = default)
+    {
+        var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
+        var cleanToken = (token ?? string.Empty).Trim();
+        var cleanDeviceId = (deviceId ?? string.Empty).Trim();
+        if (cleanToken.Length < 32 || cleanDeviceId.Length == 0) return null;
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, $"{baseUrl}/v1/devices/{Uri.EscapeDataString(cleanDeviceId)}");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation("X-Device-Id", cleanDeviceId);
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (resp.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.ServiceUnavailable)
+            return null;
+        EnsureSuccess(resp, body);
+
+        return JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudPushDeviceStatusResponse);
+    }
+
+    /// <summary>触发服务端立即向当前设备下发一条测试推送（<c>POST /v1/devices/:id/test-push</c>）。</summary>
+    public async Task<CloudPushTestResponse> SendTestPushAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        CancellationToken ct = default)
+    {
+        var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
+        var cleanToken = (token ?? string.Empty).Trim();
+        var cleanDeviceId = (deviceId ?? string.Empty).Trim();
+        if (cleanToken.Length < 32 || cleanDeviceId.Length == 0)
+            throw new ArgumentException("请先登录云账号并开启云同步");
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/devices/{Uri.EscapeDataString(cleanDeviceId)}/test-push")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation("X-Device-Id", cleanDeviceId);
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        EnsureSuccess(resp, body);
+
+        return JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudPushTestResponse)
+               ?? new CloudPushTestResponse { Ok = true };
+    }
+
+    /// <summary>触发服务端立即执行一轮云端作业/水电轮询（<c>POST /v1/devices/:id/poll</c>）。</summary>
+    public async Task<CloudPushPollResponse> TriggerCloudPollAsync(
+        string serverUrl,
+        string token,
+        string deviceId,
+        CancellationToken ct = default)
+    {
+        var baseUrl = CloudSyncProtocol.NormalizeServerUrl(serverUrl);
+        var cleanToken = (token ?? string.Empty).Trim();
+        var cleanDeviceId = (deviceId ?? string.Empty).Trim();
+        if (cleanToken.Length < 32 || cleanDeviceId.Length == 0)
+            throw new ArgumentException("请先登录云账号并开启云同步");
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl}/v1/devices/{Uri.EscapeDataString(cleanDeviceId)}/poll")
+        {
+            Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+        };
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cleanToken);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        req.Headers.TryAddWithoutValidation("X-Device-Id", cleanDeviceId);
+
+        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        EnsureSuccess(resp, body);
+
+        return JsonSerializer.Deserialize(body, AppJsonContext.Default.CloudPushPollResponse)
+               ?? new CloudPushPollResponse { Ok = true };
+    }
+
     /// <summary>
     /// 供前台启动补拉和 Android 后台 JobService 复用的单次收件箱拉取与弹窗入口。
     /// 返回本次实际弹出的新通知条数。
@@ -308,12 +436,21 @@ public sealed class CloudNotificationClient : IDisposable
         INotifier notifier,
         CloudNotificationCursorStore cursorStore,
         string attribution = "云端推送",
+        string? deviceId = null,
         CancellationToken ct = default)
     {
         var cursor = await cursorStore.LoadAsync(ct).ConfigureAwait(false);
-        var resp = await PullNotificationsAsync(serverUrl, token, cursor.LastSeq, limit: 50, ct: ct).ConfigureAwait(false);
-        var items = resp.Items ?? [];
-        var fresh = await cursorStore.FilterAndRecordAsync(items, resp.LatestSeq, ct).ConfigureAwait(false);
+        var resp = await PullNotificationsAsync(serverUrl, token, cursor.LastSeq, limit: 50, deviceId: deviceId, ct: ct).ConfigureAwait(false);
+        var allItems = resp.Items ?? [];
+        var maxSeq = resp.LatestSeq;
+        foreach (var item in allItems)
+        {
+            if (item is not null && item.Seq > maxSeq) maxSeq = item.Seq;
+        }
+        var relevantItems = allItems
+            .Where(item => ShouldDeliverToDevice(item, deviceId))
+            .ToList();
+        var fresh = await cursorStore.FilterAndRecordAsync(relevantItems, maxSeq, ct).ConfigureAwait(false);
         if (fresh.Count == 0 || !notifier.IsAvailable) return 0;
 
         var shown = 0;

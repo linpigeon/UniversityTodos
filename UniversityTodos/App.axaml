@@ -203,9 +203,9 @@
     </Application.Resources>
 
     <Application.Styles>
-        <FluentTheme />
+        <!-- FluentTheme 与桌面 WidgetTheme 在 App.Initialize() 按平台条件加载：
+             Android 端直接由 MobileThemeHook 挂载 MaterialTheme + MobileTheme，跳过整套 Fluent/Widget 样式解析。 -->
         <StyleInclude Source="avares://UniversityTodos/Styles/TodoTheme.axaml" />
-        <StyleInclude Source="avares://UniversityTodos/Styles/WidgetTheme.axaml" />
     </Application.Styles>
 
     <!--

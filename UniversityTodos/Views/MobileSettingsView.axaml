@@ -1,0 +1,1828 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:models="using:UniversityTodos.Models"
+             xmlns:views="using:UniversityTodos.Views"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="393" d:DesignHeight="780"
+             x:Class="UniversityTodos.Views.MobileSettingsView"
+             x:DataType="vm:MainViewModel">
+
+  <UserControl.Resources>
+    <views:StatusBrushConverter x:Key="ErrorToBrush" />
+    <DataTemplate x:Key="FlyoutTemplate_BatchGenerate" x:DataType="vm:MainViewModel">
+      <StackPanel x:Name="BatchGeneratePanel" Spacing="10" Width="320">
+        <TextBlock Text="一键批量生成作息表" FontSize="13.5" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TodoTextPrimary}" />
+        <TextBlock Text="填写各时段首节时间、节数与课长，系统自动排布全部节次。" FontSize="11.5"
+                   TextWrapping="Wrap" Foreground="{DynamicResource TodoTextTertiary}" />
+        <Grid ColumnDefinitions="Auto,*,Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto"
+              ColumnSpacing="8" RowSpacing="8">
+          <TextBlock Grid.Row="0" Grid.Column="0" Text="上午起" FontSize="12" VerticalAlignment="Center" />
+          <TextBox Grid.Row="0" Grid.Column="1" Text="{Binding PeriodsEditor.GenAmStart, Mode=TwoWay}" PlaceholderText="08:00" />
+          <TextBlock Grid.Row="0" Grid.Column="2" Text="节数" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="0" Grid.Column="3" MinWidth="96" Minimum="0" Maximum="8" Increment="1"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenAmCount, Mode=TwoWay}" />
+
+          <TextBlock Grid.Row="1" Grid.Column="0" Text="下午起" FontSize="12" VerticalAlignment="Center" />
+          <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding PeriodsEditor.GenPmStart, Mode=TwoWay}" PlaceholderText="14:00" />
+          <TextBlock Grid.Row="1" Grid.Column="2" Text="节数" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="1" Grid.Column="3" MinWidth="96" Minimum="0" Maximum="8" Increment="1"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenPmCount, Mode=TwoWay}" />
+
+          <TextBlock Grid.Row="2" Grid.Column="0" Text="晚上起" FontSize="12" VerticalAlignment="Center" />
+          <TextBox Grid.Row="2" Grid.Column="1" Text="{Binding PeriodsEditor.GenEveStart, Mode=TwoWay}" PlaceholderText="19:00" />
+          <TextBlock Grid.Row="2" Grid.Column="2" Text="节数" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="2" Grid.Column="3" MinWidth="96" Minimum="0" Maximum="6" Increment="1"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenEveCount, Mode=TwoWay}" />
+
+          <TextBlock Grid.Row="3" Grid.Column="0" Text="单节(分)" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="3" Grid.Column="1" MinWidth="96" Minimum="20" Maximum="120" Increment="5"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenClassMinutes, Mode=TwoWay}" />
+          <TextBlock Grid.Row="3" Grid.Column="2" Text="小课间" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="3" Grid.Column="3" MinWidth="96" Minimum="0" Maximum="45" Increment="5"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenShortBreakMinutes, Mode=TwoWay}" />
+
+          <TextBlock Grid.Row="4" Grid.Column="0" Text="大课间后" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="4" Grid.Column="1" MinWidth="96" Minimum="0" Maximum="6" Increment="1"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenLongBreakAfter, Mode=TwoWay}" />
+          <TextBlock Grid.Row="4" Grid.Column="2" Text="大课间" FontSize="12" VerticalAlignment="Center" />
+          <NumericUpDown Grid.Row="4" Grid.Column="3" MinWidth="96" Minimum="0" Maximum="60" Increment="5"
+                         FormatString="0" ParsingNumberStyle="Integer"
+                         Value="{Binding PeriodsEditor.GenLongBreakMinutes, Mode=TwoWay}" />
+        </Grid>
+        <Button Classes="primary" Content="生成并填充当前时间表" HorizontalAlignment="Stretch"
+                Click="OnGeneratePeriodsClick" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="FlyoutTemplate_ActiveWeeks" x:DataType="vm:MainViewModel">
+      <StackPanel Spacing="10" Width="286" Margin="2">
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" Text="选择启用周次" FontSize="13" FontWeight="SemiBold"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <TextBlock Grid.Column="1" Text="{Binding PeriodsEditor.ActiveWeeksSummary}"
+                     FontSize="11.5" VerticalAlignment="Center"
+                     Foreground="{DynamicResource TodoAccent}" />
+        </Grid>
+        <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+          <Button Classes="m3-chip" Classes.active="{Binding PeriodsEditor.IsAllWeeksSelected}"
+                  Content="全部周" MinHeight="28" Padding="10,0" FontSize="11.5" Tag="all"
+                  Click="OnWeeksPresetClick" />
+          <Button Classes="m3-chip" Content="1-8 周" MinHeight="28" Padding="10,0" FontSize="11.5" Tag="first8"
+                  Click="OnWeeksPresetClick" />
+          <Button Classes="m3-chip" Content="9-16 周" MinHeight="28" Padding="10,0" FontSize="11.5" Tag="second8"
+                  Click="OnWeeksPresetClick" />
+          <Button Classes="m3-chip" Content="单周" MinHeight="28" Padding="10,0" FontSize="11.5" Tag="odd"
+                  Click="OnWeeksPresetClick" />
+          <Button Classes="m3-chip" Content="双周" MinHeight="28" Padding="10,0" FontSize="11.5" Tag="even"
+                  Click="OnWeeksPresetClick" />
+        </WrapPanel>
+        <ItemsControl ItemsSource="{Binding PeriodsEditor.WeekChoices}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <UniformGrid Columns="5" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:SelectableSlotChip">
+              <Button Classes="grid-chip" Classes.active="{Binding IsSelected}"
+                      Content="{Binding Label}"
+                      Margin="2.5"
+                      Click="OnWeekChipClick" />
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+        <TextBlock Text="点击周次可自由多选；全部取消或全选均为「全部周」。" FontSize="11"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource TodoTextTertiary}" />
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_CloudAccount" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageCloudAccount"
+                      IsVisible="{Binding IsMobileSettingsCloudAccount}"
+                      Classes.pagefadein="{Binding IsMobileSettingsCloudAccount}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageCloudAccount}">
+
+            <!-- 个人资料与云账号概览 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <Panel Grid.Column="0" Width="46" Height="46" VerticalAlignment="Center">
+                    <Border CornerRadius="23" Background="{DynamicResource TodoAccent}"
+                            IsVisible="{Binding !HasAvatar}">
+                      <TextBlock Text="{Binding UserInitial}"
+                                 Foreground="{DynamicResource TodoAccentOnFill}"
+                                 FontSize="18" FontWeight="SemiBold"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <Border CornerRadius="23" ClipToBounds="True" IsVisible="{Binding HasAvatar}">
+                      <Image Source="{Binding UserAvatar}" Stretch="UniformToFill" />
+                    </Border>
+                  </Panel>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="3">
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                      <TextBlock Text="{Binding CloudAccountHeaderTitle}" FontSize="15" FontWeight="SemiBold"
+                                 VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextPrimary}" TextTrimming="CharacterEllipsis" />
+                      <Border CornerRadius="999" Padding="8,2"
+                              Background="{DynamicResource TodoHover}"
+                              VerticalAlignment="Center"
+                              IsVisible="{Binding IsCloudAccountSignedIn}">
+                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                          <Ellipse Width="7" Height="7" Fill="#16A34A" IsVisible="{Binding IsCloudSyncStateOk}" />
+                          <Ellipse Width="7" Height="7" Fill="#2563EB" IsVisible="{Binding IsCloudSyncing}" />
+                          <Ellipse Width="7" Height="7" Fill="#D97706" IsVisible="{Binding IsCloudSyncStatePending}" />
+                          <Ellipse Width="7" Height="7" Fill="#DC2626" IsVisible="{Binding IsCloudSyncStateError}" />
+                          <Ellipse Width="7" Height="7" Fill="#9CA3AF" IsVisible="{Binding IsCloudSyncStateIdle}" />
+                          <TextBlock Text="{Binding CloudSyncStateLabel}" FontSize="11" FontWeight="Medium"
+                                     Foreground="{DynamicResource TodoTextPrimary}" />
+                        </StackPanel>
+                      </Border>
+                    </WrapPanel>
+                    <TextBlock Text="{Binding CloudAccountHeaderSubtitle}" FontSize="12"
+                               Foreground="{DynamicResource TodoTextSecondary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="更换头像…" Click="OnPickAvatarClick" />
+                  <Button Classes="m3-subtle-btn" Content="恢复默认首字"
+                          IsVisible="{Binding HasAvatar}"
+                          Command="{Binding ClearCustomAvatarCommand}" />
+                  <Button Classes="m3-subtle-btn" Content="退出登录"
+                          IsVisible="{Binding IsCloudAccountSignedIn}"
+                          IsEnabled="{Binding !IsCloudAccountBusy}"
+                          Click="OnLogoutCloudAccountClick" />
+                </WrapPanel>
+                <TextBlock Text="支持 PNG / JPG / WebP，自动压缩并在已登录设备间同步"
+                           FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+                <TextBlock Text="{Binding AvatarStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           IsVisible="{Binding AvatarStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+
+            <!-- 状态 A：注册申请等待管理员审批 -->
+            <Border Classes="settings-card" IsVisible="{Binding HasPendingCloudRegistration}">
+              <StackPanel Spacing="10">
+                <TextBlock Text="注册申请等待管理员审批" FontSize="14.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <TextBlock Text="{Binding PendingRegistrationSummary}" FontSize="12.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Content="检查审批并领取令牌"
+                          IsEnabled="{Binding !IsCloudAccountBusy}"
+                          Command="{Binding CheckPendingRegistrationNowCommand}" />
+                  <Button Classes="m3-subtle-btn" Content="取消等待"
+                          IsEnabled="{Binding !IsCloudAccountBusy}"
+                          Command="{Binding CancelPendingRegistrationCommand}" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 状态 B：未登录 -> 直接展示登录 / 注册表单 -->
+            <Border Classes="settings-card" IsVisible="{Binding ShowCloudAuthForm}">
+              <StackPanel Spacing="12">
+                <Border Classes="m3-seg-track">
+                  <Grid ColumnDefinitions="*,*" ColumnSpacing="4">
+                    <Button Grid.Column="0" Classes="m3-seg-btn" Classes.active="{Binding IsCloudAuthLoginMode}"
+                            Content="账号登录"
+                            Command="{Binding SelectCloudAuthModeCommand}" CommandParameter="0" />
+                    <Button Grid.Column="1" Classes="m3-seg-btn" Classes.active="{Binding IsCloudAuthRegisterMode}"
+                            Content="注册新账号"
+                            Command="{Binding SelectCloudAuthModeCommand}" CommandParameter="1" />
+                  </Grid>
+                </Border>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="云服务地址" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Text="{Binding CloudAuthServerUrlInput, Mode=TwoWay}"
+                           HorizontalAlignment="Stretch"
+                           PlaceholderText="https://sync.example.com" />
+                </StackPanel>
+
+                <!-- 账号登录 -->
+                <StackPanel IsVisible="{Binding IsCloudAuthLoginMode}" Spacing="10">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="用户名" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthUsernameInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="例如：lin" />
+                  </StackPanel>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="密码" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthPasswordInput, Mode=TwoWay}"
+                             PasswordChar="&#x2022;"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="输入云账号密码" />
+                  </StackPanel>
+                  <Button Classes="primary" Content="登录并开启配置云同步"
+                          HorizontalAlignment="Stretch"
+                          IsEnabled="{Binding !IsCloudAccountBusy}"
+                          Command="{Binding LoginCloudAccountCommand}" />
+                </StackPanel>
+
+                <!-- 注册新账号 -->
+                <StackPanel IsVisible="{Binding IsCloudAuthRegisterMode}" Spacing="10">
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="用户名（2–32 位字母、数字、._-）" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthUsernameInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="例如：zhangsan" />
+                  </StackPanel>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="设置密码（至少 8 位）" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthPasswordInput, Mode=TwoWay}"
+                             PasswordChar="&#x2022;"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="输入登录密码" />
+                  </StackPanel>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="确认密码" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthConfirmPasswordInput, Mode=TwoWay}"
+                             PasswordChar="&#x2022;"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="再次输入密码" />
+                  </StackPanel>
+                  <StackPanel Spacing="4">
+                    <TextBlock Text="身份备注（可选，方便管理员审批）" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding CloudAuthNoteInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="例如：302 室友 / 个人主力机" />
+                  </StackPanel>
+                  <Button Classes="primary" Content="提交注册申请"
+                          HorizontalAlignment="Stretch"
+                          IsEnabled="{Binding !IsCloudAccountBusy}"
+                          Command="{Binding RegisterCloudAccountCommand}" />
+                  <TextBlock Text="待管理员审批通过后，当前设备将自动连接配置云同步"
+                             FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 状态 C：已登录 -> 统一配置云同步控制台 -->
+            <Border Classes="settings-card" IsVisible="{Binding IsCloudAccountSignedIn}">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="配置云同步" FontSize="15" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding CloudAccountDeviceSummary}"
+                             FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                  <TextBlock Text="{Binding CloudSyncMetaText}"
+                             FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             IsVisible="{Binding CloudSyncMetaText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+
+                <ToggleSwitch Content="自动同步自建待办、课表作息与全部配置"
+                              IsChecked="{Binding CloudSyncEnabled}" />
+
+                <StackPanel Spacing="10" IsVisible="{Binding CloudSyncEnabled}">
+                  <StackPanel Spacing="6">
+                    <TextBlock Text="定期同步间隔" FontSize="12.5"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                      <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval0}"
+                              Content="关闭定时"
+                              Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="0" />
+                      <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval1}"
+                              Content="1 分钟"
+                              Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="1" />
+                      <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval5}"
+                              Content="5 分钟"
+                              Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="5" />
+                      <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval15}"
+                              Content="15 分钟"
+                              Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="15" />
+                      <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval30}"
+                              Content="30 分钟"
+                              Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="30" />
+                    </WrapPanel>
+                  </StackPanel>
+
+                  <ToggleSwitch Content="实时推送与变更后自动同步"
+                                IsChecked="{Binding CloudSyncOnNewItem}" />
+                </StackPanel>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Content="立即同步"
+                          Command="{Binding SyncCloudNowCommand}"
+                          IsEnabled="{Binding !IsCloudSyncing}" />
+                  <Button Classes="m3-subtle-btn" Content="重拉全量"
+                          Command="{Binding ResetCloudSyncCursorCommand}"
+                          IsEnabled="{Binding !IsCloudSyncing}" />
+                </WrapPanel>
+
+                <TextBlock Text="{Binding CloudSyncStatusText}" FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           IsVisible="{Binding CloudSyncStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+
+            <TextBlock Text="{Binding CloudAccountStatusText}" FontSize="12" TextWrapping="Wrap"
+                       Margin="4,0"
+                       Foreground="{Binding CloudAccountStatusIsError, Converter={StaticResource ErrorToBrush}}"
+                       IsVisible="{Binding CloudAccountStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_PlatformAccounts" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpagePlatformAccounts"
+                      IsVisible="{Binding IsMobileSettingsPlatformAccounts}"
+                      Classes.pagefadein="{Binding IsMobileSettingsPlatformAccounts}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpagePlatformAccounts}">
+
+            <!-- 雨课堂 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF19D;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="{Binding YktAccountCardTitle}" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding LoginStatusText}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Content="扫码 / 重新登录" Click="OnYktLoginClick" />
+                  <Button Classes="m3-tonal-btn" Content="打开雨课堂" Click="OnOpenYktHomeClick" />
+                  <Button Classes="m3-subtle-btn" Content="跨端共享" Click="OnToggleYktShareClick" />
+                  <Button Classes="m3-subtle-btn" Content="退出登录"
+                          Click="OnYktLogoutClick"
+                          IsVisible="{Binding !NoYktAccount}" />
+                </WrapPanel>
+
+                <!-- 跨端共享雨课堂会话 -->
+                <Border Classes="account-subpanel" IsVisible="{Binding ShowYktSharePanel}">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="跨端共用同一登录态（电脑与手机不互踢）" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}"
+                               Text="一端扫码后复制会话到另一端导入，即可双端共用且不互踢。" />
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                      <Button Classes="m3-tonal-btn" Content="复制当前会话"
+                              Click="OnCopyYktSessionClick"
+                              IsVisible="{Binding !NoYktAccount}" />
+                      <Button Classes="primary" Content="从剪贴板导入"
+                              Click="OnImportYktSessionFromClipboardClick" />
+                    </WrapPanel>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBox Grid.Column="0" x:Name="YktShareCookieInput"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="粘贴另一台设备复制的会话（sessionid=...）" />
+                      <Button Grid.Column="1" Classes="m3-tonal-btn" Content="导入"
+                              VerticalAlignment="Center"
+                              Click="OnImportYktSessionInputClick" />
+                    </Grid>
+                    <TextBlock Text="{Binding YktShareStatus}" FontSize="11.5" TextWrapping="Wrap"
+                               IsVisible="{Binding HasYktShareStatus}"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </StackPanel>
+                </Border>
+
+                <TextBlock Text="{Binding LogoutCookieReport}" FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           IsVisible="{Binding LogoutCookieReport, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="支持应用内免登与跨端共享；外部浏览器重登可能顶掉当前会话。" />
+              </StackPanel>
+            </Border>
+
+            <!-- 学习通 -->
+            <Border Classes="settings-card" IsVisible="{Binding EnableChaoxing}">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon cx">
+                    <TextBlock Classes="icon" Text="&#xF02D;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="学习通（超星）" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding ChaoxingStatusText}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="WebView 登录" Click="OnChaoxingLoginClick" />
+                  <Button Classes="m3-subtle-btn" Content="退出登录"
+                          Click="OnChaoxingLogoutClick"
+                          IsVisible="{Binding HasChaoxingSession}" />
+                </WrapPanel>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="加密账密一键登录（可选）" FontSize="12.5" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding ChaoxingCredential.Status}" FontSize="11.5"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="学号" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding ChaoxingCredential.AccountInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch" PlaceholderText="输入学习通学号" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="密码" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding ChaoxingCredential.PasswordInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch" PlaceholderText="输入密码"
+                               PasswordChar="&#x2022;" />
+                    </StackPanel>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                      <Button Classes="primary" Content="账密一键登录"
+                              Command="{Binding OpenChaoxingCredentialLoginCommand}" />
+                      <Button Classes="m3-tonal-btn" Content="加密保存凭据"
+                              Command="{Binding SaveChaoxingCredentialsCommand}" />
+                      <Button Classes="m3-subtle-btn" Content="清除凭据"
+                              Command="{Binding ClearChaoxingCredentialsCommand}"
+                              IsVisible="{Binding ChaoxingCredential.HasCredential}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- 批改网 -->
+            <Border Classes="settings-card" IsVisible="{Binding EnablePigai}">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon pg">
+                    <TextBlock Classes="icon" Text="&#xF304;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="批改网（句酷）" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding PigaiStatusText}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="WebView 登录" Click="OnPigaiLoginClick" />
+                  <Button Classes="m3-tonal-btn" Content="微信授权"
+                          Command="{Binding OpenPigaiWeChatLoginCommand}" />
+                  <Button Classes="m3-subtle-btn" Content="退出登录"
+                          Click="OnPigaiLogoutClick"
+                          IsVisible="{Binding HasPigaiSession}" />
+                </WrapPanel>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="加密账密一键登录（可选）" FontSize="12.5" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding PigaiCredential.Status}" FontSize="11.5"
+                                 TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="账号 / 学号" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PigaiCredential.AccountInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch" PlaceholderText="输入批改网账号" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="密码" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PigaiCredential.PasswordInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch" PlaceholderText="输入密码"
+                               PasswordChar="&#x2022;" />
+                    </StackPanel>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                      <Button Classes="primary" Content="账密一键登录"
+                              Command="{Binding OpenPigaiCredentialLoginCommand}" />
+                      <Button Classes="m3-tonal-btn" Content="加密保存凭据"
+                              Command="{Binding SavePigaiCredentialsCommand}" />
+                      <Button Classes="m3-subtle-btn" Content="清除凭据"
+                              Command="{Binding ClearPigaiCredentialsCommand}"
+                              IsVisible="{Binding PigaiCredential.HasCredential}" />
+                    </WrapPanel>
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <!-- 教务系统网址 -->
+            <Border Classes="settings-card" IsVisible="{Binding EnableJwAcademic}">
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF19C;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="教务系统（课表 / 考试 / 成绩）" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="仅配置登录网址，导入时手动登录，不保存账密" FontSize="12"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Text="教务系统登录页网址" FontSize="12"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Text="{Binding JwLoginUrlInput, Mode=TwoWay}"
+                           HorizontalAlignment="Stretch"
+                           PlaceholderText="https://jw.example.edu.cn/" />
+                  <Button Classes="m3-tonal-btn" Content="保存网址"
+                          HorizontalAlignment="Left" Click="OnSaveJwUrlClick" />
+                  <TextBlock Text="{Binding TimetableStatus}" FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 统一身份认证（宿舍水费） -->
+            <Border Classes="settings-card" IsVisible="{Binding ShowWaterService}">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon water">
+                    <TextBlock Classes="icon" Text="&#xF043;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                    <TextBlock Text="统一身份认证（宿舍水费）" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding WaterCredentialStatus}" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Content="统一认证登录"
+                          Command="{Binding OpenWaterLoginCommand}" />
+                  <Button Classes="m3-subtle-btn" Content="清除凭据"
+                          Command="{Binding ClearWaterCredentialsCommand}"
+                          IsVisible="{Binding HasWaterCredentials}" />
+                </WrapPanel>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="统一认证凭据（可选加密保存）" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="学号" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding WaterAccountInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch" PlaceholderText="输入校园网学号" />
+                    </StackPanel>
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="密码" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding WaterPasswordInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch" PlaceholderText="输入统一认证密码"
+                               PasswordChar="&#x2022;" />
+                    </StackPanel>
+                    <Button Classes="m3-tonal-btn" Content="加密保存凭据" HorizontalAlignment="Left"
+                            Command="{Binding SaveWaterCredentialsCommand}" />
+                  </StackPanel>
+                </Border>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_Campus" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageCampus"
+                      IsVisible="{Binding IsMobileSettingsCampus}"
+                      Classes.pagefadein="{Binding IsMobileSettingsCampus}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageCampus}">
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="14">
+                <StackPanel Spacing="6">
+                  <TextBlock Text="学校预设" FontSize="13.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                    <Button Classes="m3-chip" Classes.active="{Binding IsCampusGeneral}"
+                            Content="全国高校通用（默认）"
+                            Command="{Binding SelectCampusGeneralCommand}" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsCampusZcst}"
+                            Content="珠海科技学院预设"
+                            Command="{Binding SelectCampusZcstCommand}" />
+                  </WrapPanel>
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <StackPanel Spacing="6">
+                  <TextBlock Text="雨课堂站点" FontSize="13.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktChangjiang}"
+                            Content="长江雨课堂"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="changjiang" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktHetang}"
+                            Content="荷塘雨课堂"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="pro" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktHuanghe}"
+                            Content="黄河雨课堂"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="huanghe" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktStandard}"
+                            Content="雨课堂标准版"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="www" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsYktCustomEdition}"
+                            Content="自定义校域"
+                            Command="{Binding SelectYktEditionPresetCommand}" CommandParameter="custom" />
+                  </WrapPanel>
+                  <StackPanel Spacing="8" IsVisible="{Binding IsYktCustomEdition}" Margin="0,4,0,0">
+                    <TextBox Text="{Binding YktCustomBaseUrlInput, Mode=TwoWay}"
+                             HorizontalAlignment="Stretch"
+                             PlaceholderText="https://xxx.yuketang.cn" />
+                    <Button Classes="primary" Content="保存站点" HorizontalAlignment="Left"
+                            Command="{Binding SaveYktCustomBaseUrlCommand}" />
+                  </StackPanel>
+                  <TextBlock Text="{Binding YktConfigStatus}" FontSize="11.5" TextWrapping="Wrap"
+                             IsVisible="{Binding HasYktConfigStatus}"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <StackPanel Spacing="8">
+                  <TextBlock Text="本校信息门户网址（可选）" FontSize="13.5" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBox Text="{Binding SchoolOaUrlInput, Mode=TwoWay}"
+                           HorizontalAlignment="Stretch"
+                           PlaceholderText="留空隐藏入口；可填 https://portal.example.edu.cn" />
+                  <Button Classes="m3-tonal-btn" Content="保存门户" HorizontalAlignment="Left"
+                          Command="{Binding SaveSchoolOaUrlCommand}" />
+                  <TextBlock Text="{Binding SchoolOaStatus}" FontSize="11.5" TextWrapping="Wrap"
+                             IsVisible="{Binding HasSchoolOaStatus}"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="6">
+                <TextBlock Text="功能模块显示开关" FontSize="14" FontWeight="SemiBold"
+                           Margin="0,0,0,4"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <ToggleSwitch Content="学习通" IsChecked="{Binding EnableChaoxing, Mode=TwoWay}" />
+                <ToggleSwitch Content="批改网" IsChecked="{Binding EnablePigai, Mode=TwoWay}" />
+                <ToggleSwitch Content="教务课表与考试成绩" IsChecked="{Binding EnableJwAcademic, Mode=TwoWay}" />
+                <ToggleSwitch Content="宿舍电费（完美校园）" IsChecked="{Binding EnableUtilityModule, Mode=TwoWay}" />
+                <ToggleSwitch Content="珠科校内服务（水费与门户 SSO）"
+                              IsChecked="{Binding EnableZcstCampusServices, Mode=TwoWay}" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_Timetable" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageTimetable"
+                      IsVisible="{Binding IsMobileSettingsTimetable}"
+                      Classes.pagefadein="{Binding IsMobileSettingsTimetable}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageTimetable}">
+
+            <!-- 学期与教学周基准 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="学期与教学周基准" FontSize="15" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="用于课程过滤、周次换算、今日课表与课前提醒" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <StackPanel Orientation="Horizontal" Spacing="8">
+                  <NumericUpDown Minimum="2020" Maximum="2035" FormatString="0" Width="136"
+                                 VerticalContentAlignment="Center"
+                                 Value="{Binding TermYear, Mode=TwoWay}" />
+                  <ComboBox SelectedIndex="{Binding TermHalfIndex, Mode=TwoWay}" MinWidth="112">
+                    <ComboBoxItem>第一学期</ComboBoxItem>
+                    <ComboBoxItem>第二学期</ComboBoxItem>
+                  </ComboBox>
+                </StackPanel>
+                <Button Classes="m3-tonal-btn" Content="切换学期"
+                        HorizontalAlignment="Left"
+                        Command="{Binding ApplyTermCommand}"
+                        IsEnabled="{Binding !IsBusy}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="切换学期会清空本地缓存并重新全量同步。" />
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <StackPanel Spacing="8">
+                  <TextBlock Text="学期第一周的周一" FontSize="13" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <CalendarDatePicker SelectedDate="{Binding TermStartDate, Mode=TwoWay}"
+                                        Width="172" MaxWidth="172"
+                                        SelectedDateFormat="Custom" CustomDateFormatString="yyyy-MM-dd"
+                                        PlaceholderText="选择日期" HorizontalAlignment="Left" />
+                    <Button Classes="m3-subtle-btn" Content="清除"
+                            VerticalAlignment="Center" Command="{Binding ClearTermStartDateCommand}" />
+                  </StackPanel>
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 课程条目快捷入口 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="课程条目" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="在课表页可点任意课程编辑或删除，右上角菜单支持手动添加、CSV / WakeUp / ICS 导入及全国高校教务抓取。" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="打开课表" Click="OnOpenTimetableClick" />
+                  <Button Classes="m3-subtle-btn" Content="教务导入课表" Click="OnOpenJwImportClick" />
+                </WrapPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 节次时间表编辑器 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                  <StackPanel Grid.Column="0" Spacing="2">
+                    <TextBlock Text="节次时间表" FontSize="15" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="支持多套作息自动匹配与 JSON 导入导出" FontSize="12"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                  <Border Grid.Column="1" Classes="badge" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding PeriodsEditor.ProfilesSummary}" />
+                  </Border>
+                </Grid>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="选择要编辑的时间表" FontSize="12" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <ComboBox ItemsSource="{Binding PeriodsEditor.Profiles}"
+                                SelectedItem="{Binding PeriodsEditor.SelectedProfile, Mode=TwoWay}"
+                                HorizontalAlignment="Stretch">
+                        <ComboBox.ItemTemplate>
+                          <DataTemplate x:DataType="vm:PeriodProfileItemViewModel">
+                            <TextBlock Text="{Binding DisplayLabel}" FontSize="12.5"
+                                       TextTrimming="CharacterEllipsis" />
+                          </DataTemplate>
+                        </ComboBox.ItemTemplate>
+                      </ComboBox>
+                    </StackPanel>
+
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                      <Button Classes="m3-tonal-btn" Content="新建时间表" Click="OnAddPeriodProfileClick" />
+                      <Button x:Name="BatchGenerateButton" Classes="m3-tonal-btn" Content="一键生成作息…"
+                              Click="OnOpenBatchGenerateClick" />
+                      <Button Classes="m3-subtle-btn" Content="作息预设 ▾">
+                        <Button.Flyout>
+                          <MenuFlyout>
+                            <MenuItem Header="一键载入全国高校通用 12 节标准作息" Click="OnLoadUniversalPeriodsClick" />
+                            <Separator />
+                            <MenuItem Header="珠科预设：一键载入 3 套错峰作息（按教室自动区分）" Click="OnLoadIllustratedBundleClick" />
+                            <MenuItem Header="新增：标准作息（明德/至善/雅韵/知行/体育）" Click="OnAddPresetStandardClick" />
+                            <MenuItem Header="新增：错峰作息（博文/敏学/怀德）" Click="OnAddPresetBowenClick" />
+                            <MenuItem Header="新增：混合错峰（弘毅/国学园区）" Click="OnAddPresetHongyiClick" />
+                            <Separator />
+                            <MenuItem Header="套用到当前：标准作息（08:00 / 10:10）" Click="OnApplyPresetStandardClick" />
+                            <MenuItem Header="套用到当前：错峰作息（08:10 / 10:20）" Click="OnApplyPresetBowenClick" />
+                            <MenuItem Header="套用到当前：混合错峰（08:00 / 10:20）" Click="OnApplyPresetHongyiClick" />
+                          </MenuFlyout>
+                        </Button.Flyout>
+                      </Button>
+                      <Button Classes="m3-subtle-btn" Content="删除此表"
+                              Click="OnDeletePeriodProfileClick"
+                              IsVisible="{Binding PeriodsEditor.CanDeleteSelectedProfile}" />
+                      <Button Classes="m3-subtle-btn" Content="导出时间表…" Click="OnExportPeriodSchedulesClick" />
+                      <Button Classes="m3-subtle-btn" Content="导入时间表…" Click="OnImportPeriodSchedulesClick" />
+                    </WrapPanel>
+
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="时间表名称" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PeriodsEditor.ProfileNameInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="如：标准作息 / 博文楼错峰" />
+                    </StackPanel>
+
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="启用周次" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                      <Button x:Name="ActiveWeeksPickerButton" Classes="outline"
+                              HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                              VerticalContentAlignment="Center"
+                              Padding="12,0" Height="40"
+                              Click="OnOpenActiveWeeksClick">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                          <TextBlock Grid.Column="0" Text="{Binding PeriodsEditor.ActiveWeeksSummary}"
+                                     FontSize="13" VerticalAlignment="Center"
+                                     TextTrimming="CharacterEllipsis"
+                                     Foreground="{DynamicResource TodoTextPrimary}" />
+                          <TextBlock Grid.Column="1" Text="▾" FontSize="12" VerticalAlignment="Center"
+                                     Foreground="{DynamicResource TodoTextTertiary}" />
+                        </Grid>
+                      </Button>
+                    </StackPanel>
+
+                    <StackPanel Spacing="6">
+                      <Grid ColumnDefinitions="*,Auto">
+                        <TextBlock Grid.Column="0" Text="启用星期 / 按天" FontSize="12"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoTextSecondary}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                          <Button Classes="inline-preset" Classes.active="{Binding PeriodsEditor.IsAllWeekdaysSelected}"
+                                  Content="每天" Tag="all" Click="OnWeekdaysPresetClick" />
+                          <Button Classes="inline-preset" Classes.active="{Binding PeriodsEditor.IsWorkdaysSelected}"
+                                  Content="工作日" Tag="workday" Click="OnWeekdaysPresetClick" />
+                          <Button Classes="inline-preset" Classes.active="{Binding PeriodsEditor.IsWeekendSelected}"
+                                  Content="周末" Tag="weekend" Click="OnWeekdaysPresetClick" />
+                        </StackPanel>
+                      </Grid>
+                      <Border Classes="seg-group">
+                        <ItemsControl ItemsSource="{Binding PeriodsEditor.WeekdayChoices}">
+                          <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                              <UniformGrid Columns="7" />
+                            </ItemsPanelTemplate>
+                          </ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SelectableSlotChip">
+                              <Button Classes="seg-cell" Classes.active="{Binding IsSelected}"
+                                      Content="{Binding Label}"
+                                      Margin="1,0"
+                                      Click="OnWeekdayChipClick" />
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </Border>
+                    </StackPanel>
+
+                    <StackPanel Spacing="4">
+                      <TextBlock Text="匹配教室 / 教学楼（留空 = 不限）" FontSize="12"
+                                 Foreground="{DynamicResource TodoTextSecondary}" />
+                      <TextBox Text="{Binding PeriodsEditor.LocationKeywordsInput, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="逗号分隔关键字，例：博文,二教,敏学,怀德" />
+                    </StackPanel>
+
+                    <TextBlock FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}"
+                               Text="条件留空为不限，匹配优先级：教室 &gt; 星期 &gt; 周次；起止填 00:00 表示停用该节。" />
+                  </StackPanel>
+                </Border>
+
+                <!-- 每节时间卡片（纯移动布局） -->
+                <ItemsControl ItemsSource="{Binding PeriodsEditor.Rows}">
+                  <ItemsControl.ItemTemplate>
+                    <DataTemplate x:DataType="vm:PeriodRowViewModel">
+                      <Border Classes="period-edit-card">
+                        <Grid RowDefinitions="Auto,Auto,Auto">
+                          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
+                            <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
+                              <TextBlock Text="{Binding SessionBand}" FontSize="10" />
+                            </Border>
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TodoTextPrimary}"
+                                       Text="{Binding Period, StringFormat='第 {0} 节'}" />
+                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                              <Button Classes="tool" Content="停用" Padding="8,3" FontSize="11"
+                                      Click="OnDisablePeriodClick" IsVisible="{Binding !IsDisabled}" />
+                              <Button Classes="tool" Content="启用" Padding="8,3" FontSize="11"
+                                      Click="OnEnablePeriodClick" IsVisible="{Binding IsDisabled}" />
+                            </StackPanel>
+                          </Grid>
+                          <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="8" Margin="0,6,0,0">
+                            <Button Grid.Column="0" Classes="period-time-btn" Tag="start"
+                                    Content="{Binding StartTime}"
+                                    HorizontalAlignment="Stretch"
+                                    Click="OnPeriodTimeButtonClick" />
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       FontSize="12" Foreground="{DynamicResource TodoTextTertiary}" Text="—" />
+                            <Button Grid.Column="2" Classes="period-time-btn" Tag="end"
+                                    Content="{Binding EndTime}"
+                                    HorizontalAlignment="Stretch"
+                                    Click="OnPeriodTimeButtonClick" />
+                          </Grid>
+                          <TextBlock Grid.Row="2" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                                     IsVisible="{Binding HasDisabledHint}"
+                                     Foreground="{DynamicResource TodoTextTertiary}"
+                                     Text="{Binding DisabledHint}" />
+                        </Grid>
+                      </Border>
+                    </DataTemplate>
+                  </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto,Auto" ColumnSpacing="8" RowSpacing="8">
+                  <Button Grid.Row="0" Grid.Column="0" Classes="outline" Content="新增一节"
+                          Click="OnAddPeriodClick" />
+                  <Button Grid.Row="0" Grid.Column="1" Classes="outline" Content="删除末节"
+                          Click="OnRemovePeriodClick" />
+                  <Button Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Classes="outline" Content="恢复图示默认"
+                          Click="OnResetPeriodsClick" />
+                  <Button Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Classes="primary" Content="保存全部时间表"
+                          Click="OnSavePeriodsClick" />
+                </Grid>
+
+                <TextBlock FontSize="12" TextWrapping="Wrap" IsVisible="{Binding PeriodsEditor.HasStatus}"
+                           Text="{Binding PeriodsEditor.Status}"
+                           Foreground="{Binding PeriodsEditor.StatusIsError, Converter={StaticResource ErrorToBrush}}" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_Utility" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageUtility"
+                      IsVisible="{Binding IsMobileSettingsUtility}"
+                      Classes.pagefadein="{Binding IsMobileSettingsUtility}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageUtility}">
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <TextBlock Text="宿舍电费（完美校园）" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+
+                <StackPanel Spacing="6">
+                  <TextBlock Text="完美校园学号" FontSize="12.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <TextBox Grid.Column="0" MinWidth="120"
+                             Text="{Binding Electricity.Account, Mode=TwoWay}"
+                             PlaceholderText="请输入学号" />
+                    <Button Grid.Column="1" Classes="primary" Content="保存学号"
+                            Command="{Binding SaveElectricityAccountCommand}" />
+                  </Grid>
+                  <TextBlock Text="{Binding Electricity.StatusMessage}" FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+
+                <StackPanel Spacing="6" IsVisible="{Binding Electricity.HasRooms}">
+                  <TextBlock Text="默认宿舍" FontSize="12.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <ComboBox ItemsSource="{Binding Electricity.Rooms}"
+                            SelectedItem="{Binding Electricity.SelectedRoom, Mode=TwoWay}"
+                            HorizontalAlignment="Stretch">
+                    <ComboBox.ItemTemplate>
+                      <DataTemplate x:DataType="models:ElectricityRoom">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                          <TextBlock Grid.Column="0" Text="{Binding RoomName}" FontSize="12.5"
+                                     TextTrimming="CharacterEllipsis" />
+                          <TextBlock Grid.Column="1" Text="{Binding Odd, StringFormat='{}{0:F2} 度'}"
+                                     FontSize="12.5" Foreground="{DynamicResource TodoAccent}" />
+                        </Grid>
+                      </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                  </ComboBox>
+                </StackPanel>
+
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock Grid.Column="0" Text="低电量阈值" FontSize="13.5" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown Minimum="0" Maximum="100000" Increment="1"
+                                   FormatString="0.##" Width="136"
+                                   Value="{Binding Electricity.LowBalanceThresholdInput, Mode=TwoWay}" />
+                    <TextBlock Text="度" FontSize="12.5" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
+                </Grid>
+
+                <ToggleSwitch Content="低于阈值时发送系统通知"
+                              IsChecked="{Binding Electricity.NotifyLowBalance, Mode=TwoWay}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="低于阈值提醒一次，充值恢复后重置提醒状态。" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="settings-card" IsVisible="{Binding ShowWaterService}">
+              <StackPanel Spacing="12">
+                <TextBlock Text="宿舍水费（统一认证）" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <ToggleSwitch Content="显示往期水费"
+                              IsChecked="{Binding ShowWaterHistory, Mode=TwoWay}"
+                              IsEnabled="{Binding !Water.IsLoading}" />
+                <TextBlock Text="缓存历史水费账单以补全月度图表，首次查询略慢。"
+                           FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+                <Border Background="{DynamicResource TodoAccentSoft}" CornerRadius="10" Padding="12,9">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+                    <TextBlock Grid.Column="0" Text="统一认证" FontSize="12" FontWeight="SemiBold"
+                               VerticalAlignment="Center" Foreground="{DynamicResource TodoAccent}" />
+                    <TextBlock Grid.Column="1" Text="{Binding WaterCredentialStatus}" FontSize="12"
+                               TextWrapping="Wrap" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </Grid>
+                </Border>
+                <Button Classes="m3-tonal-btn" Content="前往「学习平台与校园账号」管理认证"
+                        HorizontalAlignment="Left" Click="OnGoPlatformAccountsClick" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_Appearance" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageAppearance"
+                      IsVisible="{Binding IsMobileSettingsAppearance}"
+                      Classes.pagefadein="{Binding IsMobileSettingsAppearance}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageAppearance}">
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="主题模式" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <Border Classes="m3-seg-track">
+                  <UniformGrid Columns="3">
+                    <Button Classes="m3-seg-btn" Classes.active="{Binding IsThemeLight}"
+                            Content="浅色" Tag="0" Click="OnSelectThemeSegmentClick" />
+                    <Button Classes="m3-seg-btn" Classes.active="{Binding IsThemeDark}"
+                            Content="深色" Tag="1" Click="OnSelectThemeSegmentClick" />
+                    <Button Classes="m3-seg-btn" Classes.active="{Binding IsThemeSystem}"
+                            Content="跟随系统" Tag="2" Click="OnSelectThemeSegmentClick" />
+                  </UniformGrid>
+                </Border>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="14">
+                <TextBlock Text="自定义背景壁纸" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="选择壁纸…" Click="OnPickWallpaperClick" />
+                  <Button Classes="m3-subtle-btn" Content="清除壁纸"
+                          Click="OnClearWallpaperClick"
+                          IsVisible="{Binding HasWallpaper}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding WallpaperStatus}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoAccent}"
+                           IsVisible="{Binding WallpaperStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <StackPanel Spacing="6">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Text="背景透明度" FontSize="14" FontWeight="Medium"
+                               VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Grid.Column="1" Text="{Binding WallpaperOpacityPercent, StringFormat='{}{0:0}%'}"
+                               FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoAccent}" />
+                  </Grid>
+                  <TextBlock FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             Text="数值越大，背景壁纸越清晰。" />
+                  <Slider Minimum="0" Maximum="85" TickFrequency="5" Margin="0,4,0,0"
+                          Value="{Binding WallpaperOpacityPercent, Mode=TwoWay}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_SyncReminder" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageSyncReminder"
+                      IsVisible="{Binding IsMobileSettingsSyncReminder}"
+                      Classes.pagefadein="{Binding IsMobileSettingsSyncReminder}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageSyncReminder}">
+
+            <!-- 定时同步与课前提醒 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="14">
+                <TextBlock Text="定时同步与上课提醒" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="自动同步" FontSize="13.5" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                      <NumericUpDown Minimum="0" Maximum="1440" FormatString="0" Width="136"
+                                     Value="{Binding AutoRefreshMinutes, Mode=TwoWay}" />
+                      <TextBlock Text="分钟一次" FontSize="12" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAutoSyncOff}"
+                            Content="关闭" Tag="0" Click="OnAutoSyncPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAutoSync15}"
+                            Content="15 分钟" Tag="15" Click="OnAutoSyncPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAutoSync30}"
+                            Content="30 分钟" Tag="30" Click="OnAutoSyncPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAutoSync60}"
+                            Content="60 分钟" Tag="60" Click="OnAutoSyncPresetClick" />
+                  </WrapPanel>
+                  <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             Text="0 为关闭，最小 5 分钟，改后立即生效。" />
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="距上课前提醒" FontSize="13.5" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                      <NumericUpDown Minimum="0" Maximum="120" FormatString="0" Width="136"
+                                     Value="{Binding ClassReminderMinutes, Mode=TwoWay}" />
+                      <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                    <Button Classes="m3-chip" Classes.active="{Binding IsClassRemindOff}"
+                            Content="不提醒" Tag="0" Click="OnClassRemindPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsClassRemind10}"
+                            Content="10 分钟" Tag="10" Click="OnClassRemindPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsClassRemind15}"
+                            Content="15 分钟" Tag="15" Click="OnClassRemindPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsClassRemind30}"
+                            Content="30 分钟" Tag="30" Click="OnClassRemindPresetClick" />
+                  </WrapPanel>
+                  <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             Text="0 为不提醒（上限 120 分钟），需在「课程表与作息」中设置学期第一周的周一。" />
+                  <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                             IsVisible="{Binding HasClassReminderHint}"
+                             Foreground="{DynamicResource TodoWarningBorder}"
+                             Text="{Binding ClassReminderHint}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+            <!-- 本地系统通知 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <TextBlock Text="系统通知" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+
+                <ToggleSwitch Content="发现新作业时发送系统通知"
+                              IsChecked="{Binding NotifyOnNewHomework, Mode=TwoWay}" />
+
+                <ToggleSwitch Content="截止前提醒（临近截止）"
+                              IsChecked="{Binding NotifyDueSoon, Mode=TwoWay}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
+                      IsVisible="{Binding NotifyDueSoon}">
+                  <TextBlock Grid.Column="0" Text="提前量" FontSize="13.5" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown Minimum="5" Maximum="1440" FormatString="0" Width="136"
+                                   Value="{Binding DueSoonMinutes, Mode=TwoWay}" />
+                    <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
+                </Grid>
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="同一截止时间只提醒一次，改期后重新提醒。" />
+
+                <ToggleSwitch Content="每日逾期汇总"
+                              IsChecked="{Binding NotifyOverdue, Mode=TwoWay}" />
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
+                      IsVisible="{Binding NotifyOverdue}">
+                  <TextBlock Grid.Column="0" Text="汇总时间" FontSize="13.5" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TimePicker Grid.Column="1" Width="136" HorizontalAlignment="Left"
+                              SelectedTime="{Binding OverdueDigestTimeValue, Mode=TwoWay}"
+                              ClockIdentifier="24HourClock" UseSeconds="False" MinuteIncrement="1" />
+                </Grid>
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="到点存在逾期事项时，每天仅发一条汇总通知。" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_CloudPush" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageCloudPush"
+                      IsVisible="{Binding IsMobileSettingsCloudPush}"
+                      Classes.pagefadein="{Binding IsMobileSettingsCloudPush}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageCloudPush}">
+
+            <!-- 云端推送与后台提醒 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <TextBlock Text="云端推送与后台提醒" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+
+                <ToggleSwitch Content="接收云端推送与后台提醒"
+                              IsChecked="{Binding CloudPushEnabled, Mode=TwoWay}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="{Binding CloudPushDeviceBadgeText}" />
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoAccent}"
+                           Text="{Binding CloudPushStatusText}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           IsVisible="{Binding HasCloudPushServerSummary}"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           Text="{Binding CloudPushServerSummaryText}" />
+
+                <StackPanel Spacing="12" IsVisible="{Binding CloudPushEnabled}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
+                        IsVisible="{Binding ShowAndroidPushControls}">
+                    <TextBlock Grid.Column="0" Text="后台拉取周期" FontSize="13" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
+                              SelectedIndex="{Binding CloudPushBackgroundIntervalIndex, Mode=TwoWay}">
+                      <ComboBoxItem Content="每 15 分钟（推荐）" />
+                      <ComboBoxItem Content="每 30 分钟" />
+                      <ComboBoxItem Content="每 60 分钟（省电）" />
+                    </ComboBox>
+                  </Grid>
+
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                    <Button Classes="m3-tonal-btn" Content="发送测试推送"
+                            Command="{Binding SendCloudPushTestCommand}"
+                            IsEnabled="{Binding !IsTestingCloudPush}" />
+                    <Button Classes="m3-subtle-btn" Content="立即云端轮询"
+                            Command="{Binding TriggerCloudPollNowCommand}"
+                            IsEnabled="{Binding !IsTriggeringCloudPoll}" />
+                    <Button Classes="m3-subtle-btn" Content="检查离线收件箱"
+                            Command="{Binding PullCloudNotificationsNowCommand}"
+                            IsEnabled="{Binding !IsPullingCloudNotifications}" />
+                    <Button Classes="m3-subtle-btn" Content="优化后台省电"
+                            Command="{Binding OpenBatteryOptimizationSettingsCommand}"
+                            IsVisible="{Binding ShowAndroidBatteryOptimizeHint}" />
+                  </WrapPanel>
+
+                  <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                  <!-- 可选外部高可靠推送通道 -->
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="外部推送通道（可选 · 应用被杀也能秒达）" FontSize="12.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <ComboBox HorizontalAlignment="Stretch"
+                              SelectedIndex="{Binding CloudPushChannelTypeIndex, Mode=TwoWay}">
+                      <ComboBoxItem Content="不启用（仅内建 SSE + 离线收件箱）" />
+                      <ComboBoxItem Content="ntfy（开源全平台，推荐）" />
+                      <ComboBoxItem Content="Bark" />
+                      <ComboBoxItem Content="Gotify" />
+                      <ComboBoxItem Content="噔噔（Dengdeng）" />
+                      <ComboBoxItem Content="企业微信群机器人" />
+                      <ComboBoxItem Content="飞书群机器人" />
+                      <ComboBoxItem Content="钉钉群机器人" />
+                      <ComboBoxItem Content="自定义 Webhook" />
+                    </ComboBox>
+
+                    <StackPanel Spacing="8" IsVisible="{Binding CloudPushHasExternalChannel}">
+                      <TextBox Text="{Binding CloudPushChannelUrl, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               PlaceholderText="{Binding CloudPushChannelUrlPlaceholder}" />
+                      <TextBox Text="{Binding CloudPushChannelToken, Mode=TwoWay}"
+                               HorizontalAlignment="Stretch"
+                               IsVisible="{Binding CloudPushChannelNeedsToken}"
+                               PlaceholderText="可选：Bearer Token / Device Key（无鉴权留空）" />
+                      <Button Classes="primary" Content="保存并同步推送通道" HorizontalAlignment="Left"
+                              Command="{Binding SaveCloudPushChannelCommand}"
+                              IsEnabled="{Binding !IsSavingCloudPushChannel}" />
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
+
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           IsVisible="{Binding ShowAndroidPushControls}"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="{Binding CloudPushBatteryStatusText}" />
+              </StackPanel>
+            </Border>
+
+            <!-- 安卓课程实况通知 -->
+            <Border Classes="settings-card" IsVisible="{Binding ShowAndroidLiveClassControls}">
+              <StackPanel Spacing="12">
+                <TextBlock Text="课程实况通知" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <ToggleSwitch Content="锁屏 / 通知栏实时显示上课进度"
+                              IsChecked="{Binding AndroidLiveClassEnabled, Mode=TwoWay}" />
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoAccent}"
+                           Text="{Binding AndroidLiveClassStatusText}" />
+
+                <StackPanel Spacing="10" IsVisible="{Binding AndroidLiveClassEnabled}">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="课前提前显示" FontSize="13" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <ComboBox Grid.Column="1" HorizontalAlignment="Stretch"
+                              SelectedIndex="{Binding AndroidLiveClassLeadMinutesIndex, Mode=TwoWay}">
+                      <ComboBoxItem Content="提前 30 分钟" />
+                      <ComboBoxItem Content="提前 45 分钟" />
+                      <ComboBoxItem Content="提前 60 分钟" />
+                      <ComboBoxItem Content="提前 90 分钟" />
+                    </ComboBox>
+                  </Grid>
+                  <ToggleSwitch Content="兼作云推送保活前台服务（SSE 长连接）"
+                                IsChecked="{Binding AndroidLiveClassKeepAliveSse, Mode=TwoWay}" />
+                  <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}"
+                             Text="Android 16+ 自动升级为状态栏实况胶囊；Android 8–15（含鸿蒙 4.x）置顶显示实时上课进度条与倒计时，开启保活后无课时自动静默待机维持云推送秒达。" />
+                  <Button Classes="m3-tonal-btn" Content="授权 Android 16 实况胶囊"
+                          HorizontalAlignment="Left"
+                          Command="{Binding OpenLiveUpdatesPermissionCommand}"
+                          IsVisible="{Binding ShowAndroid16LivePermissionButton}" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_Widgets" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageWidgets"
+                      IsVisible="{Binding IsMobileSettingsWidgets}"
+                      Classes.pagefadein="{Binding IsMobileSettingsWidgets}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageWidgets}">
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="安卓桌面小组件" FontSize="15" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="一键固定今日课表与待办清单到手机桌面" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+
+                <TextBlock Text="大尺寸卡片（4×2）" FontSize="12.5" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="今日课表 (4×2)"
+                          Command="{Binding PinScheduleWidgetCommand}" />
+                  <Button Classes="m3-tonal-btn" Content="待办清单 (4×2)"
+                          Command="{Binding PinTodoWidgetCommand}" />
+                </WrapPanel>
+
+                <TextBlock Text="小尺寸卡片（2×2）" FontSize="12.5" FontWeight="SemiBold"
+                           Margin="0,2,0,0"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="下节课 (2×2)"
+                          Command="{Binding PinNextClassWidgetCommand}" />
+                  <Button Classes="m3-tonal-btn" Content="待办概览 (2×2)"
+                          Command="{Binding PinTodoMiniWidgetCommand}" />
+                  <Button Classes="m3-subtle-btn" Content="立即刷新全部"
+                          Command="{Binding RefreshHomeWidgetsNowCommand}" />
+                </WrapPanel>
+
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           Text="{Binding HomeWidgetStatus}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="4×2 课表支持「今/明」切换，4×2 待办支持直接点圆圈勾选完成；2×2 小卡适合与图标混排。若桌面不支持一键添加，请双指捏合或长按桌面空白处 → 添加小组件 → 大学事项综合待办。" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_UpdateAbout" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageUpdateAbout"
+                      IsVisible="{Binding IsMobileSettingsUpdateAbout}"
+                      Classes.pagefadein="{Binding IsMobileSettingsUpdateAbout}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageUpdateAbout}">
+
+            <!-- 应用信息与 OTA 更新 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="12">
+                <StackPanel Spacing="2">
+                  <TextBlock Text="大学事项综合待办" FontSize="16" FontWeight="SemiBold"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding AppVersionText, StringFormat='当前版本 {0}'}" FontSize="12.5"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBlock Text="{Binding UpdateSourceSummary}" FontSize="12" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </StackPanel>
+
+                <StackPanel Spacing="6">
+                  <TextBlock Text="更新源" FontSize="12.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <Border Classes="m3-seg-track">
+                    <UniformGrid Columns="3">
+                      <Button Classes="m3-seg-btn" Classes.active="{Binding IsUpdateSourceAuto}"
+                              Content="自动"
+                              Command="{Binding SelectUpdateSourceCommand}" CommandParameter="auto" />
+                      <Button Classes="m3-seg-btn" Classes.active="{Binding IsUpdateSourceGitea}"
+                              Content="Gitea"
+                              Command="{Binding SelectUpdateSourceCommand}" CommandParameter="gitea" />
+                      <Button Classes="m3-seg-btn" Classes.active="{Binding IsUpdateSourceGitHub}"
+                              Content="GitHub"
+                              Command="{Binding SelectUpdateSourceCommand}" CommandParameter="github" />
+                    </UniformGrid>
+                  </Border>
+                </StackPanel>
+
+                <ToggleSwitch Content="接收预发布版更新（测试用）"
+                              IsChecked="{Binding IncludePrereleaseUpdates}" />
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="检查更新"
+                          Command="{Binding CheckUpdateCommand}"
+                          IsEnabled="{Binding !IsCheckingUpdate}" />
+                  <Button Classes="m3-subtle-btn" Content="新手向导"
+                          Command="{Binding OpenOnboardingCommand}" />
+                  <Button Classes="primary" Content="下载并更新"
+                          Command="{Binding DownloadUpdateCommand}"
+                          IsVisible="{Binding ShowUpdateActions}"
+                          IsEnabled="{Binding !IsDownloadingUpdate}" />
+                  <Button Classes="m3-subtle-btn" Content="取消"
+                          Command="{Binding CancelUpdateCommand}"
+                          IsVisible="{Binding ShowUpdateActions}"
+                          IsEnabled="{Binding !IsDownloadingUpdate}" />
+                  <Button Classes="m3-subtle-btn" Content="前往下载"
+                          Click="OnOpenUpdatePageClick"
+                          IsVisible="{Binding HasUpdateUrl}" />
+                </WrapPanel>
+
+                <TextBlock Text="{Binding UpdateDownloadProgress}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoAccent}"
+                           IsVisible="{Binding UpdateDownloadProgress, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                <TextBlock Text="{Binding UpdateStatus}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           IsVisible="{Binding UpdateStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+
+            <!-- 教务适配资源独立热更新 -->
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="4">
+                  <TextBlock Text="教务适配资源更新" FontSize="15" FontWeight="SemiBold"
+                             VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <Border Classes="badge progress" VerticalAlignment="Center">
+                    <TextBlock Text="课表 / 考试 / 成绩" />
+                  </Border>
+                </WrapPanel>
+                <TextBlock Text="{Binding AcademicRulesVersionSummary}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBlock Text="独立于软件本体更新，新增高校或解析规则后秒级热生效，免重装。"
+                           FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="检查适配资源更新"
+                          Command="{Binding CheckAcademicRulesUpdateCommand}"
+                          IsEnabled="{Binding !IsCheckingAcademicRules}" />
+                  <Button Classes="m3-subtle-btn" Content="恢复内置默认"
+                          Command="{Binding ResetAcademicRulesCommand}"
+                          IsVisible="{Binding HasHotAcademicRules}"
+                          IsEnabled="{Binding !IsCheckingAcademicRules}" />
+                </WrapPanel>
+                <TextBlock Text="{Binding AcademicRulesStatus}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoAccent}"
+                           IsVisible="{Binding AcademicRulesStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_BackupStatus" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageBackupStatus"
+                      IsVisible="{Binding IsMobileSettingsBackupStatus}"
+                      Classes.pagefadein="{Binding IsMobileSettingsBackupStatus}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,6,16,28" Spacing="12"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageBackupStatus}">
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="数据备份与恢复" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="m3-tonal-btn" Content="导出数据备份…" Click="OnExportBackupClick" />
+                  <Button Classes="m3-subtle-btn" Content="从备份恢复…" Click="OnRestoreBackupClick" />
+                </WrapPanel>
+                <TextBlock Text="{Binding DataDirectoryText}" FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="含设置、登录态、待办、课表与标记；登录态与当前设备绑定，换机需重登。" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="8">
+                <TextBlock Text="当前运行状态" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <StackPanel Spacing="4">
+                  <TextBlock Text="{Binding LoginStatusText}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextSecondary}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding SyncStatus}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding CacheNote}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap"
+                             IsVisible="{Binding CacheNote, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+                  <TextBlock Text="{Binding StatusDetail}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding CloudSyncStatusText, StringFormat='云同步：{0}'}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding JwSessionStatus}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  <TextBlock Text="{Binding PortalSessionStatus}" FontSize="12"
+                             Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                </StackPanel>
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
+  </UserControl.Resources>
+
+  <!--
+    Android 端专属设置视图（与桌面端 SettingsView 完全解耦）：
+    一级页为 Material 3 Expressive 拼接圆角分组主页；
+    点击任意一项直接进入对应的扁平子页，只展示该项自身卡片，不使用电脑端的折叠下拉框（Expander）。
+  -->
+  <Border Classes="settings-root" Background="{DynamicResource M3PageBackground}">
+    <Grid RowDefinitions="Auto,*">
+
+      <!-- 二级直达子页顶栏（返回设置主页 + 当前子页标题） -->
+      <Grid x:Name="MobileSubpageHeader" Grid.Row="0" ColumnDefinitions="Auto,*"
+            ColumnSpacing="4" Margin="8,8,16,4"
+            IsVisible="{Binding SettingsMobileInSubpage}">
+        <Button Grid.Column="0" Classes="tool" Click="OnSubpageBackClick"
+                ToolTip.Tip="返回设置主页">
+          <TextBlock Classes="icon" Text="&#xF060;" FontSize="15" />
+        </Button>
+        <TextBlock Grid.Column="1" Text="{Binding SettingsMobileSubpageTitle}"
+                   FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TodoTextPrimary}" />
+      </Grid>
+
+      <!-- ================= 一级主页：M3 拼接圆角分组目录 ================= -->
+      <ScrollViewer x:Name="MobileSettingsHubScroller" Grid.Row="1"
+                    IsVisible="{Binding SettingsMobileAtHub}"
+                    HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="16,12,16,28"
+                    MaxWidth="{Binding Bounds.Width, ElementName=MobileSettingsHubScroller}">
+          <TextBlock Text="设置" FontSize="26" FontWeight="SemiBold"
+                     Margin="6,6,6,2" Foreground="{DynamicResource TodoTextPrimary}" />
+
+          <!-- 分组 1：账号 -->
+          <TextBlock Classes="m3-group-label" Text="账号" />
+          <StackPanel x:Name="HubGroupAccountPanel" Spacing="3">
+            <Border Classes="m3-group-item m3-first" Tag="CloudAccount" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF0C2;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="云账号与配置云同步" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsCloudAccountSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-last" Tag="PlatformAccounts" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF007;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="学习平台与校园账号" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsPlatformAccountsSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <!-- 分组 2：校园与课表 -->
+          <TextBlock Classes="m3-group-label" Text="校园与课表" />
+          <StackPanel x:Name="HubGroupCampusPanel" Spacing="3">
+            <Border Classes="m3-group-item m3-first" Tag="Campus" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF19C;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="校园环境与功能模块" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsCampusSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-middle" Tag="Timetable" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF133;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="课程表与作息" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsTimetableSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-last" Tag="Utility" Tapped="OnHubRowTapped"
+                    IsVisible="{Binding ShowUtilityNav}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF0E7;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="{Binding UtilitySectionTitle}" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsUtilitySummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <!-- 分组 3：体验与提醒 -->
+          <TextBlock Classes="m3-group-label" Text="体验与提醒" />
+          <StackPanel x:Name="HubGroupExperiencePanel" Spacing="3">
+            <Border Classes="m3-group-item m3-first" Tag="Appearance" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF53F;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="外观与壁纸" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsThemeSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-middle" Tag="SyncReminder" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF0F3;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="同步与提醒" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsReminderSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-middle" Tag="CloudPush" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF1D8;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="云推送与实况通知" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsCloudPushSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-last" Tag="Widgets" Tapped="OnHubRowTapped"
+                    IsVisible="{Binding SupportsHomeScreenWidgets}">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF009;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="桌面小组件" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="在手机桌面查看今日课表与待办清单" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+
+          <!-- 分组 4：应用 -->
+          <TextBlock Classes="m3-group-label" Text="应用" />
+          <StackPanel x:Name="HubGroupAppPanel" Spacing="3">
+            <Border Classes="m3-group-item m3-first" Tag="UpdateAbout" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="10">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF019;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" Margin="4,0,0,0">
+                  <TextBlock Text="应用更新与关于" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="检查应用更新、高校规则热更新与新手向导" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Text="{Binding AppVersionText}" FontSize="13"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBlock Grid.Column="3" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-last" Tag="BackupStatus" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF1C0;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="数据备份与运行状态" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="本地备份恢复、登录态与同步状态诊断" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+          </StackPanel>
+        </StackPanel>
+      </ScrollViewer>
+
+      <!-- ================= 二级直达子页容器（无任何折叠下拉框） ================= -->
+      <Grid x:Name="MobileSubpagesHost" Grid.Row="1" IsVisible="{Binding SettingsMobileInSubpage}">
+        <!-- 各子页/选项卡通过 UserControl.Resources 中的 DataTemplate 按需首次实例化并缓存挂载 -->
+      </Grid>
+    </Grid>
+  </Border>
+</UserControl>

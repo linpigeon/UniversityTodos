@@ -594,6 +594,44 @@ public partial class MainViewModel
             ActiveTimetableName);
     }
 
+    // ---------------- CSV / TSV 课表导入 / 导出 ----------------
+
+    /// <summary>从 <c>.csv</c> / <c>.tsv</c> 文本导入课表（兼容 WakeUp 7 列模板与 11 列标准模板）。</summary>
+    public async Task<JwFetchResult> ImportCsvScheduleAsync(string content)
+    {
+        var periods = Services.Timetable.GetDefaultPeriods(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
+        var rows = ScheduleImport.Parse(content, CurrentTerm, periods);
+        var validItems = rows.Where(r => r.Item is not null).Select(r => r.Item!).ToList();
+        var errors = rows.Where(r => r.Error is not null).ToList();
+
+        if (validItems.Count == 0)
+        {
+            var why = errors.Count > 0
+                ? $"第 {errors[0].RowNumber} 行：{errors[0].Error}"
+                : "未解析出有效课程（请确认列包含课程名、星期、节次、周数）";
+            TimetableStatus = $"导入 CSV 课表失败：{why}";
+            return new JwFetchResult(false, TimetableStatus, 0, 0, 0);
+        }
+
+        var (merged, mergeResult) = ScheduleMerge.SyncImportedTerm(_scheduleFile.Items, validItems, CurrentTerm);
+        _scheduleFile.Items = merged;
+        await ApplyImportedScheduleAsync(_scheduleFile, mergeResult).ConfigureAwait(true);
+
+        var errNote = errors.Count > 0
+            ? $"（已跳过 {errors.Count} 行异常，首个原因：第 {errors[0].RowNumber} 行 {errors[0].Error}）"
+            : string.Empty;
+        TimetableStatus = $"已导入 CSV 课表：{mergeResult}{errNote}。";
+        ShowToast($"CSV 课表已导入（{validItems.Count} 条）");
+        return new JwFetchResult(true, TimetableStatus, mergeResult.Added, mergeResult.Updated, mergeResult.Skipped);
+    }
+
+    /// <summary>导出当前学期课表为兼容 WakeUp 与 Excel 的 UTF-8 CSV 文本。</summary>
+    public string ExportCsvScheduleText()
+    {
+        var termItems = Services.Timetable.ForTerm(_scheduleFile.Items, CurrentTerm);
+        return ScheduleImport.ExportCsv(termItems);
+    }
+
     // ---------------- 自定义 JS 适配脚本 ----------------
 
     /// <summary>在已打开的教务 WebView 中执行用户提供的 JS 适配脚本（兼容小爱/拾光 JSON 输出）。</summary>
@@ -823,6 +861,215 @@ public partial class MainViewModel
         await PersistScheduleSilentAsync().ConfigureAwait(true);
         TimetableStatus = "已撤销调休/停课记录并恢复原课表。";
         ShowToast("已恢复原课表");
+    }
+
+    // ---------------- 课表快速手动加课 ----------------
+
+    /// <summary>在课表页快速新增一门手动课程并自动保存、同步云端与刷新桌面小组件。</summary>
+    public async Task<(bool Ok, string Message)> QuickAddCourseAsync(
+        string name,
+        int weekday,
+        int startPeriod,
+        int endPeriod,
+        int startWeek,
+        int endWeek,
+        WeekParity parity = WeekParity.Every,
+        string? location = null,
+        string? teacher = null,
+        string? note = null)
+    {
+        var trimmedName = (name ?? string.Empty).Trim();
+        if (trimmedName.Length == 0)
+            return (false, "请填写课程名称。");
+
+        if (weekday is < 1 or > 7)
+            return (false, "星期必须在周一到周日之间。");
+
+        if (startPeriod < 1 || endPeriod < startPeriod || endPeriod > Services.Timetable.MaxPeriod)
+            return (false, $"节次范围无效（允许 1-{Services.Timetable.MaxPeriod} 节，且结束节次不能小于开始节次）。");
+
+        if (startWeek < 1 || endWeek < startWeek || endWeek > Services.Timetable.MaxWeek)
+            return (false, $"周次范围无效（允许 1-{Services.Timetable.MaxWeek} 周，且结束周不能小于开始周）。");
+
+        var trimmedLoc = string.IsNullOrWhiteSpace(location) ? null : location.Trim();
+        var trimmedTeacher = string.IsNullOrWhiteSpace(teacher) ? null : teacher.Trim();
+        var trimmedNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+
+        var item = new ScheduleItem
+        {
+            Id = $"manual-{Guid.NewGuid():N}"[..16],
+            Name = trimmedName,
+            Teacher = trimmedTeacher,
+            Location = trimmedLoc,
+            Weekday = weekday,
+            StartPeriod = startPeriod,
+            EndPeriod = endPeriod,
+            StartWeek = startWeek,
+            EndWeek = endWeek,
+            WeekParity = parity,
+            Term = CurrentTerm,
+            Note = trimmedNote,
+        };
+
+        var (startTime, endTime, _, _) = Services.Timetable.ResolveSessionTime(
+            item,
+            startWeek,
+            _scheduleFile.PeriodSchedules,
+            _scheduleFile.Periods);
+        item.StartTime = startTime;
+        item.EndTime = endTime;
+
+        _scheduleFile.Items.Add(item);
+        if (endWeek > _scheduleFile.TotalWeeks)
+            _scheduleFile.TotalWeeks = endWeek;
+        ScheduleStore.SyncActiveTimetable(_scheduleFile);
+
+        SetScheduleFile(_scheduleFile);
+        await PersistScheduleSilentAsync().ConfigureAwait(true);
+
+        var dayLabel = Services.Timetable.WeekdayLabels[weekday - 1];
+        var periodLabel = startPeriod == endPeriod ? $"第 {startPeriod} 节" : $"{startPeriod}-{endPeriod} 节";
+        TimetableStatus = $"已添加课程「{trimmedName}」（{dayLabel} {periodLabel} · {startWeek}-{endWeek} 周）。";
+        ShowToast($"已添加课程：{trimmedName}");
+        return (true, TimetableStatus);
+    }
+
+    // ---------------- 课表点击课程编辑与删除 ----------------
+
+    /// <summary>统计当前学期内与指定课程同名的排课时段数（用于删除确认提示）。</summary>
+    public int CountSameNameCoursesInTerm(string? courseName)
+    {
+        var trimmed = (courseName ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return 0;
+        var term = CurrentTerm;
+        return _scheduleFile.Items.Count(i =>
+            i.Term == term && string.Equals(i.Name?.Trim(), trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>修改课表中已存在的一条课程安排（保留原 Id、配色与学分），并同步落盘、云同步与小组件。</summary>
+    public async Task<(bool Ok, string Message)> UpdateCourseAsync(
+        string courseId,
+        string name,
+        int weekday,
+        int startPeriod,
+        int endPeriod,
+        int startWeek,
+        int endWeek,
+        WeekParity parity = WeekParity.Every,
+        string? location = null,
+        string? teacher = null,
+        string? note = null)
+    {
+        if (string.IsNullOrWhiteSpace(courseId))
+            return (false, "未找到要修改的课程。");
+
+        var idx = _scheduleFile.Items.FindIndex(i => string.Equals(i.Id, courseId, StringComparison.Ordinal));
+        if (idx < 0)
+            return (false, "该课程已不存在或已被删除。");
+
+        var trimmedName = (name ?? string.Empty).Trim();
+        if (trimmedName.Length == 0)
+            return (false, "请填写课程名称。");
+
+        if (weekday is < 1 or > 7)
+            return (false, "星期必须在周一到周日之间。");
+
+        if (startPeriod < 1 || endPeriod < startPeriod || endPeriod > Services.Timetable.MaxPeriod)
+            return (false, $"节次范围无效（允许 1-{Services.Timetable.MaxPeriod} 节，且结束节次不能小于开始节次）。");
+
+        if (startWeek < 1 || endWeek < startWeek || endWeek > Services.Timetable.MaxWeek)
+            return (false, $"周次范围无效（允许 1-{Services.Timetable.MaxWeek} 周，且结束周不能小于开始周）。");
+
+        var existing = _scheduleFile.Items[idx];
+        var updated = new ScheduleItem
+        {
+            Id = existing.Id,
+            Name = trimmedName,
+            Teacher = string.IsNullOrWhiteSpace(teacher) ? null : teacher.Trim(),
+            Location = string.IsNullOrWhiteSpace(location) ? null : location.Trim(),
+            Weekday = weekday,
+            StartPeriod = startPeriod,
+            EndPeriod = endPeriod,
+            StartWeek = startWeek,
+            EndWeek = endWeek,
+            WeekParity = parity,
+            Term = existing.Term,
+            CustomColor = existing.CustomColor,
+            Credit = existing.Credit,
+            Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
+        };
+
+        var (startTime, endTime, _, _) = Services.Timetable.ResolveSessionTime(
+            updated,
+            startWeek,
+            _scheduleFile.PeriodSchedules,
+            _scheduleFile.Periods);
+        updated.StartTime = startTime;
+        updated.EndTime = endTime;
+
+        _scheduleFile.Items[idx] = updated;
+        if (endWeek > _scheduleFile.TotalWeeks)
+            _scheduleFile.TotalWeeks = endWeek;
+        ScheduleStore.SyncActiveTimetable(_scheduleFile);
+
+        Timetable.SelectedBlock = null;
+        SetScheduleFile(_scheduleFile);
+        await PersistScheduleSilentAsync().ConfigureAwait(true);
+
+        var dayLabel = Services.Timetable.WeekdayLabels[weekday - 1];
+        var periodLabel = startPeriod == endPeriod ? $"第 {startPeriod} 节" : $"{startPeriod}-{endPeriod} 节";
+        TimetableStatus = $"已更新课程「{trimmedName}」（{dayLabel} {periodLabel} · {startWeek}-{endWeek} 周）。";
+        ShowToast($"已更新课程：{trimmedName}");
+        return (true, TimetableStatus);
+    }
+
+    /// <summary>删除指定课程条目（可选删除当前学期内同名课程的全部时段），并自动清理失效的单日覆盖记录。</summary>
+    public async Task<(bool Ok, int RemovedCount, string Message)> DeleteCourseAsync(
+        string courseId,
+        bool deleteSameNameInTerm = false)
+    {
+        if (string.IsNullOrWhiteSpace(courseId))
+            return (false, 0, "未找到要删除的课程。");
+
+        var target = _scheduleFile.Items.FirstOrDefault(i => string.Equals(i.Id, courseId, StringComparison.Ordinal));
+        if (target is null)
+            return (false, 0, "该课程已不存在或已被删除。");
+
+        var removedIds = new HashSet<string>(StringComparer.Ordinal);
+        if (deleteSameNameInTerm)
+        {
+            var trimmedName = (target.Name ?? string.Empty).Trim();
+            foreach (var item in _scheduleFile.Items)
+            {
+                if (item.Term == target.Term
+                    && string.Equals(item.Name?.Trim(), trimmedName, StringComparison.OrdinalIgnoreCase))
+                {
+                    removedIds.Add(item.Id);
+                }
+            }
+        }
+        else
+        {
+            removedIds.Add(target.Id);
+        }
+
+        var removedCount = _scheduleFile.Items.RemoveAll(i => removedIds.Contains(i.Id));
+        if (removedCount == 0)
+            return (false, 0, "未删除任何课程。");
+
+        _scheduleFile.Overrides.RemoveAll(o =>
+            !string.IsNullOrWhiteSpace(o.ScheduleItemId) && removedIds.Contains(o.ScheduleItemId));
+        ScheduleStore.SyncActiveTimetable(_scheduleFile);
+
+        Timetable.SelectedBlock = null;
+        SetScheduleFile(_scheduleFile);
+        await PersistScheduleSilentAsync().ConfigureAwait(true);
+
+        TimetableStatus = removedCount > 1
+            ? $"已删除课程「{target.Name}」本学期全部 {removedCount} 个时段。"
+            : $"已删除课程「{target.Name}」。";
+        ShowToast($"已删除课程：{target.Name}");
+        return (true, removedCount, TimetableStatus);
     }
 
     // ---------------- 自定义课程配色 ----------------

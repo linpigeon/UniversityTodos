@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="widget_schedule_label">今日课表 (4×2)</string>
+  <string name="widget_schedule_description">在桌面查看今日与明日课程，支持一键切换</string>
+  <string name="widget_todo_label">待办清单 (4×2)</string>
+  <string name="widget_todo_description">在桌面查看临近作业与待办，支持直接勾选完成</string>
+  <string name="widget_next_class_label">下节课 (2×2)</string>
+  <string name="widget_next_class_description">小尺寸卡片展示当前或下一节课程与教室</string>
+  <string name="widget_todo_mini_label">待办概览 (2×2)</string>
+  <string name="widget_todo_mini_description">小尺寸卡片展示待办总数、逾期提醒与最紧急事项</string>
+</resources>

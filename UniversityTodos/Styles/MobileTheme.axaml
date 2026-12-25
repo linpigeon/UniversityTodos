@@ -46,6 +46,35 @@
       </Setter>
     </ControlTheme>
 
+    <!-- 移动端极简圆形待办勾选框：仅 1 个 Border + 1 个字形 TextBlock，替代 2 个 Ellipse + 1 个 Path 矢量 Shape，大幅降低长列表虚拟化复用开销 -->
+    <ControlTheme x:Key="MobileTodoCircleCheckBox" TargetType="CheckBox">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Padding" Value="2" />
+      <Setter Property="Template">
+        <ControlTemplate>
+          <Border Name="Root" Background="Transparent" Padding="{TemplateBinding Padding}">
+            <Border Name="Circle" Width="20" Height="20" CornerRadius="10"
+                    BorderBrush="#8A8886" BorderThickness="1.5" Background="Transparent">
+              <TextBlock Name="Tick" Classes="icon" Text="&#xF00C;" FontSize="10.5"
+                         HorizontalAlignment="Center" VerticalAlignment="Center"
+                         Foreground="{DynamicResource TodoAccentOnFill}"
+                         IsVisible="False" />
+            </Border>
+          </Border>
+        </ControlTemplate>
+      </Setter>
+      <Style Selector="^:checked /template/ Border#Circle">
+        <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+      </Style>
+      <Style Selector="^:checked /template/ TextBlock#Tick">
+        <Setter Property="IsVisible" Value="True" />
+      </Style>
+      <Style Selector="^:disabled /template/ Border#Circle">
+        <Setter Property="Opacity" Value="0.65" />
+      </Style>
+    </ControlTheme>
+
     <!-- 供 M3 复合控件内部（步进器 / 日期框）使用的极简纯文本输入框模板：
          去掉 Material M2 浮动标签与下划线，彻底避免 "Date" 水印与内容重叠或文字偏上。 -->
     <ControlTheme x:Key="M3InlineTextBoxTheme" TargetType="TextBox">
@@ -429,15 +458,63 @@
     <Setter Property="Margin" Value="16,0,16,8" />
   </Style>
 
-  <!-- ============ 待办卡片（M3 Expressive 无描边色阶分层） ============
+  <!-- ============ 待办卡片（M3 Expressive 无描边色阶分层 + 移动端零过渡动画开销） ============
        移动端列表底走 M3PageBackground（浅冷灰 / 深炭底），待办卡片走 M3CardSurface（纯白 / 提亮炭灰），
-       18dp 圆角、零描边，靠色阶对比清晰分层。 -->
+       18dp 圆角、零描边，靠色阶对比清晰分层；关闭桌面端悬停 Transitions 避免虚拟化复用时触发 CPU 插值。 -->
   <Style Selector="views|MobileShellView Border.row">
     <Setter Property="Margin" Value="16,5" />
     <Setter Property="CornerRadius" Value="18" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Padding" Value="16,12" />
     <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+
+  <!-- 移动端待办行勾选框改用极简 Border+字形模板，零矢量 Shape 光栅化开销 -->
+  <Style Selector="views|MobileShellView CheckBox.todocircle">
+    <Setter Property="Theme" Value="{StaticResource MobileTodoCircleCheckBox}" />
+  </Style>
+
+  <!-- 列表行内星标按钮改用轻量无水波纹模板，零 Opacity 离屏合成与过渡开销 -->
+  <Style Selector="views|MobileShellView Button.star-btn">
+    <Setter Property="Theme" Value="{StaticResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="MinWidth" Value="30" />
+    <Setter Property="MinHeight" Value="30" />
+    <Setter Property="Padding" Value="5,4" />
+    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="views|MobileShellView Button.star-btn.starred">
+    <Setter Property="Foreground" Value="{DynamicResource TodoWarningBorder}" />
+  </Style>
+
+  <!-- 移动端已完成卡片用低一阶卡片底色替代 Opacity=0.62（零 Skia SaveLayer 离屏切换；标题与元信息前景色由 TodoItemViewModel 预缓存画刷直绑，零后代选择器） -->
+  <Style Selector="views|MobileShellView Border.row.serverdone">
+    <Setter Property="Opacity" Value="1" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+  </Style>
+
+  <!-- 移动端关闭桌面悬停/按压 Transitions 与缩放插值，减少触控、滑动与切页时的 CPU/GPU 动画开销 -->
+  <Style Selector="views|MobileShellView Border.bento-card">
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="views|MobileShellView Border.bento-card Button.card-remove">
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="views|MobileShellView Border.navrow">
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="views|MobileShellView Border.fluent-input, views|MobileShellView Border.fluent-input Border.input-accent-line">
+    <Setter Property="Transitions" Value="{x:Null}" />
+  </Style>
+  <Style Selector="views|MobileShellView Button.tool, views|MobileShellView Button.primary, views|MobileShellView Button.outline, views|MobileShellView Button.danger, views|MobileShellView Button.subtle, views|MobileShellView Button.accent, views|MobileShellView Button.settab, views|MobileShellView Button.filter-chip, views|MobileShellView Button.m3-chip">
+    <Setter Property="Transitions" Value="{x:Null}" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
   </Style>
 
   <!-- 选中态用 M3PrimaryContainer 淡主色容器表达，不描硬边。 -->
@@ -607,42 +684,74 @@
        与外部 VerticalAlignment=Center 的标签同中线。下划线仍在底部，
        文字不再用 Bottom 对齐去压线。只作用于 SettingsView。 -->
 
-  <Style Selector="views|SettingsView TextBox">
+  <Style Selector="views|MobileSettingsView TextBox">
     <Setter Property="Height" Value="40" />
     <Setter Property="MinHeight" Value="40" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="views|SettingsView TextBox /template/ Border#PART_BackgroundTextField">
+  <Style Selector="views|MobileSettingsView TextBox /template/ Border#PART_BackgroundTextField">
     <Setter Property="Height" Value="40" />
     <Setter Property="MinHeight" Value="40" />
   </Style>
-  <Style Selector="views|SettingsView TextBox /template/ Panel#PART_TextContainer">
+  <Style Selector="views|MobileSettingsView TextBox /template/ Panel#PART_TextContainer">
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="12,0" />
   </Style>
-  <Style Selector="views|SettingsView NumericUpDown">
+  <Style Selector="views|TimetableView TextBox:not(.dt-time-input) /template/ Panel#PART_TextContainer">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="12,0" />
+  </Style>
+  <Style Selector="views|JwImportView TextBox /template/ Panel#PART_TextContainer">
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="12,0" />
+  </Style>
+  <Style Selector="views|JwImportView TextBox[AcceptsReturn=True] /template/ Panel#PART_TextContainer">
+    <Setter Property="VerticalAlignment" Value="Top" />
+    <Setter Property="Margin" Value="12,8" />
+  </Style>
+  <Style Selector="views|MobileSettingsView NumericUpDown">
     <Setter Property="Height" Value="40" />
     <Setter Property="MinHeight" Value="40" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
   <!-- NumericUpDown 内部的 TextBox 也按内容区居中，并与左右 12dp 对齐。 -->
-  <Style Selector="views|SettingsView NumericUpDown TextBox /template/ Panel#PART_TextContainer">
+  <Style Selector="views|MobileSettingsView NumericUpDown TextBox /template/ Panel#PART_TextContainer">
     <Setter Property="VerticalAlignment" Value="Center" />
     <Setter Property="Margin" Value="12,0" />
   </Style>
-  <Style Selector="views|SettingsView NumericUpDown TextBox">
+  <Style Selector="views|MobileSettingsView NumericUpDown TextBox">
     <Setter Property="TextAlignment" Value="Center" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="views|SettingsView TimePicker.period-time">
+  <Style Selector="views|MobileSettingsView TimePicker.period-time">
     <Setter Property="Height" Value="40" />
     <Setter Property="MinHeight" Value="40" />
   </Style>
-  <Style Selector="views|SettingsView TimePicker.period-time TextBox">
+  <Style Selector="views|MobileSettingsView TimePicker.period-time TextBox">
     <Setter Property="TextAlignment" Value="Center" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="views|SettingsView ComboBox">
+  <!-- 移动端节次时间超轻量按钮：替代 24 个重型 TimePicker，点击弹出全页共享单滚轮 -->
+  <Style Selector="views|MobileSettingsView Button.period-time-btn">
+    <Setter Property="Theme" Value="{StaticResource MobileButtonTheme}" />
+    <Setter Property="Height" Value="40" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="14.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+    <Setter Property="Transitions" Value="{x:Null}" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
+  </Style>
+  <Style Selector="views|MobileSettingsView Button.period-time-btn:pressed">
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainerHigh}" />
+  </Style>
+  <Style Selector="views|MobileSettingsView ComboBox">
     <Setter Property="Height" Value="40" />
     <Setter Property="MinHeight" Value="40" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -814,7 +923,7 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="0" />
     <Setter Property="Padding" Value="0,6" />
-    <Setter Property="MinHeight" Value="60" />
+    <Setter Property="MinHeight" Value="64" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
@@ -829,11 +938,11 @@
     <Setter Property="Background" Value="Transparent" />
   </Style>
 
-  <!-- M3 的 active indicator：64x32 胶囊，图标居中。 -->
+  <!-- M3 的 active indicator：68x34 胶囊，图标居中。 -->
   <Style Selector="Border.mobile-nav-pill">
-    <Setter Property="Width" Value="64" />
-    <Setter Property="Height" Value="32" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Width" Value="68" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="CornerRadius" Value="17" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -844,7 +953,7 @@
   </Style>
 
   <Style Selector="Button.mobile-nav TextBlock">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="12.5" />
     <Setter Property="TextWrapping" Value="NoWrap" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
     <Setter Property="HorizontalAlignment" Value="Center" />
@@ -852,7 +961,7 @@
   </Style>
 
   <Style Selector="Button.mobile-nav TextBlock.icon">
-    <Setter Property="FontSize" Value="22" />
+    <Setter Property="FontSize" Value="23" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
     <Setter Property="HorizontalAlignment" Value="Center" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -875,7 +984,7 @@
   </Style>
 
   <!-- 节次编辑器：每节一张卡片，起止时间使用选择控件。 -->
-  <Style Selector="views|SettingsView Border.period-edit-card">
+  <Style Selector="views|MobileSettingsView Border.period-edit-card">
     <Setter Property="Background" Value="{DynamicResource TodoHover}" />
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Padding" Value="12,8" />
@@ -889,20 +998,20 @@
     <Setter Property="Margin" Value="10,8,10,0" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] Button.tool.tt-week-arrow">
-    <Setter Property="MinWidth" Value="32" />
-    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="MinWidth" Value="36" />
+    <Setter Property="MinHeight" Value="36" />
     <Setter Property="Padding" Value="4" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="CornerRadius" Value="18" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] Button.tool.tt-week-arrow TextBlock.icon">
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontSize" Value="13.5" />
     <Setter Property="Margin" Value="0" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] Button.outline.tt-week-current">
-    <Setter Property="MinHeight" Value="32" />
-    <Setter Property="Padding" Value="8,0" />
-    <Setter Property="FontSize" Value="11" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="10,0" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="CornerRadius" Value="18" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] StackPanel.timetable-hints">
     <Setter Property="Margin" Value="10,8,10,0" />
@@ -920,50 +1029,80 @@
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] Border.tt-period">
     <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="0,0,0,0.6" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="CornerRadius" Value="0" />
   </Style>
 
   <Style Selector="views|TimetableView[CompactMode=True] Border.tt-dayhead">
-    <Setter Property="Margin" Value="0,1" />
-    <Setter Property="Padding" Value="1,3" />
-    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Margin" Value="1,0" />
+    <Setter Property="Padding" Value="2,5" />
+    <Setter Property="CornerRadius" Value="12" />
+  </Style>
+  <Style Selector="views|TimetableView[CompactMode=True] Border.tt-dayhead.today">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="views|TimetableView[CompactMode=True] Border.tt-dayhead.today TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="FontWeight" Value="Bold" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] TextBlock.day-name">
-    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontSize" Value="11" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] TextBlock.day-date">
-    <Setter Property="FontSize" Value="9" />
+    <Setter Property="FontSize" Value="9.5" />
+    <Setter Property="Opacity" Value="0.82" />
   </Style>
 
   <Style Selector="views|TimetableView[CompactMode=True] Border.tt-block">
-    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="CornerRadius" Value="12" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="Padding" Value="4,5" />
+    <Setter Property="Padding" Value="5,5" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] TextBlock.course-name">
-    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontSize" Value="10.5" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="TextTrimming" Value="None" />
     <Setter Property="MaxLines" Value="0" />
-    <Setter Property="LineHeight" Value="12" />
+    <Setter Property="LineHeight" Value="13" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] TextBlock.course-location">
     <Setter Property="FontSize" Value="9" />
     <Setter Property="TextWrapping" Value="Wrap" />
     <Setter Property="TextTrimming" Value="None" />
     <Setter Property="MaxLines" Value="0" />
-    <Setter Property="LineHeight" Value="11" />
+    <Setter Property="LineHeight" Value="11.5" />
   </Style>
   <Style Selector="views|TimetableView[CompactMode=True] TextBlock.course-teacher">
     <Setter Property="FontSize" Value="9" />
-    <Setter Property="LineHeight" Value="11" />
+    <Setter Property="LineHeight" Value="11.5" />
   </Style>
 
   <Style Selector="views|TimetableView[CompactMode=True] ToggleButton.tt-toggle">
-    <Setter Property="MinHeight" Value="32" />
-    <Setter Property="Padding" Value="6,4" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="12,4" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="views|TimetableView[CompactMode=True] ToggleButton.tt-toggle:checked /template/ ContentPresenter">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="TextBlock.Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+  </Style>
+  <Style Selector="views|TimetableView[CompactMode=True] ToggleButton.tt-toggle:pointerover /template/ ContentPresenter">
+    <Setter Property="CornerRadius" Value="18" />
+  </Style>
+  <Style Selector="views|TimetableView[CompactMode=True] Border.tt-empty-card">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="BoxShadow" Value="0 6 24 0 #1A000000" />
   </Style>
 
   <!-- ============ Material 3 Expressive 移动端表面、卡片、分组列表与表单控件 ============
@@ -973,7 +1112,7 @@
   <Style Selector="views|MobileShellView Border.m3-page-bg">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
   </Style>
-  <Style Selector="views|SettingsView[CompactMode=True] Border.settings-root">
+  <Style Selector="views|MobileSettingsView Border.settings-root">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
   </Style>
   <Style Selector="views|ElectricityView[CompactMode=True] Border.electricity-root">
@@ -1009,7 +1148,7 @@
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="20" />
   </Style>
-  <Style Selector="views|SettingsView[CompactMode=True] Border.period-edit-card">
+  <Style Selector="views|MobileSettingsView Border.period-edit-card">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
     <Setter Property="CornerRadius" Value="14" />
   </Style>
@@ -1057,42 +1196,159 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
-  <!-- M3 圆角轻填充 TextBox / ComboBox / NumericUpDown（去 M2 生硬底线与灰方块；搜索栏保持 28dp 胶囊） -->
-  <Style Selector="views|MobileShellView views|SettingsView TextBox, views|MobileShellView views|ElectricityView TextBox, views|MobileShellView views|ExamInfoView TextBox">
+  <!-- M3 圆角轻填充 TextBox / ComboBox / NumericUpDown（覆盖全移动端所有表单页与新建待办弹窗，排除时间步进器内嵌 dt-time-input） -->
+  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input), views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input), views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input), views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input), views|MobileShellView views|YktPptView TextBox:not(.dt-time-input), views|MobileShellView views|TimetableView TextBox:not(.dt-time-input), views|MobileShellView views|JwImportView TextBox:not(.dt-time-input), views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input), views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input)">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
   </Style>
-  <Style Selector="views|MobileShellView views|SettingsView TextBox /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ElectricityView TextBox /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ExamInfoView TextBox /template/ Border#PART_BackgroundTextField">
+  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|YktPptView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|TimetableView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|JwImportView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="views|MobileShellView views|SettingsView TextBox /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|ElectricityView TextBox /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|ExamInfoView TextBox /template/ material|MaterialUnderline#PART_Underline">
+  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|YktPptView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|TimetableView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|JwImportView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="views|MobileShellView views|SettingsView TextBox:focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ElectricityView TextBox:focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ExamInfoView TextBox:focus /template/ Border#PART_BackgroundTextField">
+  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|YktPptView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|TimetableView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|JwImportView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField">
     <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
     <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+  <!-- 新建待办移动端表单 TextBox 内边距补偿（避免 Material 模板贴左边缘） -->
+  <Style Selector="TextBox.m3-form-input /template/ Panel#PART_TextContainer">
+    <Setter Property="Margin" Value="14,10" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style Selector="TextBox.m3-form-input.m3-form-multiline /template/ Panel#PART_TextContainer">
+    <Setter Property="Margin" Value="14,12" />
+    <Setter Property="VerticalAlignment" Value="Top" />
+  </Style>
+  <!-- 移动端日期时间摘要按钮：左图标 + 文案左对齐 + 右箭头 -->
+  <Style Selector="views|MobileShellView Button.dt-summary-btn">
+    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="MinHeight" Value="46" />
+    <Setter Property="Padding" Value="14,10" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="views|MobileShellView Button.dt-summary-btn /template/ ContentPresenter">
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <!-- 移动端 M3 日期时间弹出卡片（居中对齐触发条、无生硬细框、圆形日期格、无灰底椭圆步进器） -->
+  <Style Selector="Border.dt-popup.mobile">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="24" />
+    <Setter Property="Padding" Value="16" />
+    <Setter Property="BoxShadow" Value="0 10 28 0 #2A000000" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-chip">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="CornerRadius" Value="17" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-chip.active">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-nav">
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="16" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-month-title">
+    <Setter Property="FontSize" Value="14.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-day">
+    <Setter Property="Height" Value="34" />
+    <Setter Property="Width" Value="34" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="0,1.5" />
+    <Setter Property="CornerRadius" Value="17" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-day.today">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-day.selected">
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccentOnFill}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Border.dt-timebox">
+    <Setter Property="Height" Value="36" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="4,0" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-step">
+    <Setter Property="Width" Value="28" />
+    <Setter Property="Height" Value="28" />
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="FontSize" Value="15" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile TextBox.dt-time-input">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Width" Value="32" />
+    <Setter Property="Height" Value="30" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-timechip">
+    <Setter Property="Height" Value="32" />
+    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-timechip.active">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Border.dt-popup.mobile Button.dt-footer-btn">
+    <Setter Property="Height" Value="38" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="Padding" Value="20,0" />
+    <Setter Property="FontSize" Value="13.5" />
   </Style>
   <Style Selector="views|MobileShellView ComboBox">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="MinHeight" Value="42" />
-    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="Height" Value="42" />
+    <Setter Property="Padding" Value="12,0,4,0" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="views|MobileShellView ComboBox /template/ material|MaterialUnderline#PART_Underline">
+    <Setter Property="IsVisible" Value="False" />
   </Style>
   <Style Selector="views|MobileShellView NumericUpDown">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="CornerRadius" Value="14" />
     <Setter Property="MinHeight" Value="42" />
   </Style>
 
   <!-- M3 连体分段按钮与预设胶囊 Chip -->
   <Style Selector="Border.m3-seg-track">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainerHigh}" />
-    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="CornerRadius" Value="22" />
     <Setter Property="Padding" Value="3" />
   </Style>
   <Style Selector="Button.m3-seg-btn">
@@ -1100,10 +1356,10 @@
     <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="MinHeight" Value="36" />
-    <Setter Property="CornerRadius" Value="17" />
-    <Setter Property="Padding" Value="12,6" />
-    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="MinHeight" Value="40" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="Padding" Value="14,7" />
+    <Setter Property="FontSize" Value="13.5" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
@@ -1121,36 +1377,123 @@
     <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="MinHeight" Value="34" />
-    <Setter Property="CornerRadius" Value="17" />
-    <Setter Property="Padding" Value="12,5" />
-    <Setter Property="FontSize" Value="12" />
+    <Setter Property="MinHeight" Value="38" />
+    <Setter Property="CornerRadius" Value="19" />
+    <Setter Property="Padding" Value="14,0" />
+    <Setter Property="FontSize" Value="13" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
-  <Style Selector="Button.m3-chip.active">
+  <Style Selector="Button.m3-chip.active, Button.m3-chip.selected">
     <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
     <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
     <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
+  <Style Selector="Border.seg-group">
+    <Setter Property="Height" Value="38" />
+    <Setter Property="CornerRadius" Value="12" />
+    <Setter Property="Padding" Value="3" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+  </Style>
+  <Style Selector="Button.seg-cell">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="MinHeight" Value="32" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.seg-cell.active">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.inline-preset">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="7,2" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.inline-preset.active">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.grid-chip">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="FontSize" Value="12.5" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.grid-chip.active">
+    <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
+    <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.platform-tab">
+    <Setter Property="MinHeight" Value="36" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="FontSize" Value="13" />
+  </Style>
+  <Style Selector="Border.platform-tab-badge">
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="5,1" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainerHigh}" />
+  </Style>
+  <Style Selector="Border.platform-tab-badge TextBlock">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="Button.platform-tab.active Border.platform-tab-badge">
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+  </Style>
+  <Style Selector="Button.platform-tab.active Border.platform-tab-badge TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccentOnFill}" />
+  </Style>
 
   <!-- ============ Material 3 Expressive 第二阶段：FAB / 折叠搜索 / 横向 Bento / 底部弹窗 / M3 抽屉 ============ -->
 
-  <!-- 右下角 M3 FAB（56x56 圆角方胶囊 + 柔和浮层阴影） -->
+  <!-- 右下角 M3 FAB（60x60 圆角方胶囊 + 轻量低半径阴影降低合成开销） -->
   <Style Selector="Border.m3-fab-shell">
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="CornerRadius" Value="18" />
     <Setter Property="Background" Value="Transparent" />
-    <Setter Property="BoxShadow" Value="0 4 14 0 #26000000" />
+    <Setter Property="BoxShadow" Value="0 2 8 0 #24000000" />
   </Style>
   <Style Selector="Button.m3-fab">
     <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
     <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
-    <Setter Property="Width" Value="56" />
-    <Setter Property="Height" Value="56" />
-    <Setter Property="MinWidth" Value="56" />
-    <Setter Property="MinHeight" Value="56" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="Width" Value="60" />
+    <Setter Property="Height" Value="60" />
+    <Setter Property="MinWidth" Value="60" />
+    <Setter Property="MinHeight" Value="60" />
+    <Setter Property="CornerRadius" Value="18" />
     <Setter Property="Padding" Value="0" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
@@ -1158,13 +1501,13 @@
     <Setter Property="Cursor" Value="Hand" />
   </Style>
   <Style Selector="Button.m3-fab TextBlock.icon">
-    <Setter Property="FontSize" Value="20" />
+    <Setter Property="FontSize" Value="22" />
     <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
     <Setter Property="Margin" Value="0" />
   </Style>
   <Style Selector="Button.m3-fab:pointerover /template/ ContentPresenter">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainerHigh}" />
-    <Setter Property="CornerRadius" Value="16" />
+    <Setter Property="CornerRadius" Value="18" />
   </Style>
 
   <!-- 顶栏搜索按钮展开态高亮 -->
@@ -1175,9 +1518,10 @@
     <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
   </Style>
 
-  <!-- 移动端列表底部为右下角 FAB 留出安全滚动余量 -->
-  <Style Selector="views|TodoListView[DrawerMode=True] ItemsControl#TodoItemsControl">
-    <Setter Property="Margin" Value="0,2,0,84" />
+  <!-- 移动端列表底部为右下角 FAB 留出安全滚动余量（写在 Padding 内，不浪费底部视口区域） -->
+  <Style Selector="views|TodoListView[DrawerMode=True] ListBox#TodoItemsControl">
+    <Setter Property="Margin" Value="0" />
+    <Setter Property="Padding" Value="0,2,0,84" />
   </Style>
 
   <!-- 「我的一天」移动端横向紧凑 Bento 卡片与顶栏添加按钮 -->
@@ -1188,9 +1532,10 @@
     <Setter Property="CornerRadius" Value="18" />
   </Style>
   <Style Selector="views|TodoListView[DrawerMode=True] Button.bento-add-btn">
-    <Setter Property="MinHeight" Value="30" />
-    <Setter Property="Padding" Value="10,4" />
-    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="Padding" Value="12,5" />
+    <Setter Property="CornerRadius" Value="17" />
+    <Setter Property="FontSize" Value="12.5" />
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
@@ -1227,9 +1572,9 @@
     <Setter Property="BoxShadow" Value="0 -4 24 0 #26000000" />
   </Style>
 
-  <!-- 移动端 M3 Navigation Drawer（右侧大圆角 + 全胶囊选中态，隐藏桌面 3px 竖条） -->
+  <!-- 移动端 M3 Navigation Drawer（右侧大圆角 + 更舒适的触摸行高与字号，隐藏桌面 3px 竖条） -->
   <Style Selector="views|MobileShellView Border#DrawerPanel">
-    <Setter Property="CornerRadius" Value="0,24,24,0" />
+    <Setter Property="CornerRadius" Value="0,26,26,0" />
     <Setter Property="ClipToBounds" Value="True" />
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
   </Style>
@@ -1237,14 +1582,34 @@
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
   </Style>
   <Style Selector="views|MobileShellView views|SidebarView Border.navrow">
-    <Setter Property="CornerRadius" Value="22" />
-    <Setter Property="MinHeight" Value="46" />
-    <Setter Property="Margin" Value="4,2" />
+    <Setter Property="CornerRadius" Value="26" />
+    <Setter Property="MinHeight" Value="52" />
+    <Setter Property="Margin" Value="6,3" />
+  </Style>
+  <Style Selector="views|MobileShellView views|SidebarView Border.navrow TextBlock.nav-label">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+  <Style Selector="views|MobileShellView views|SidebarView Border.navrow TextBlock.icon">
+    <Setter Property="FontSize" Value="17" />
+    <Setter Property="Width" Value="22" />
   </Style>
   <Style Selector="views|MobileShellView views|SidebarView Border.navrow.subnav">
-    <Setter Property="CornerRadius" Value="18" />
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="Margin" Value="2,1" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Margin" Value="2,2" />
+  </Style>
+  <Style Selector="views|MobileShellView views|SidebarView Border.navrow.subnav TextBlock">
+    <Setter Property="FontSize" Value="14" />
+  </Style>
+  <Style Selector="views|MobileShellView views|SidebarView Border.navrow.subnav TextBlock.icon">
+    <Setter Property="FontSize" Value="15" />
+    <Setter Property="Width" Value="20" />
+  </Style>
+  <Style Selector="views|MobileShellView views|SidebarView Button.tool.card-remove">
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="MinWidth" Value="34" />
+    <Setter Property="CornerRadius" Value="17" />
   </Style>
   <Style Selector="views|MobileShellView views|SidebarView Border.navrow.selected">
     <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
@@ -1274,15 +1639,62 @@
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-
-  <!-- 移动端设置页所有常规 outline 按钮统一升级为无描边 M3 Surface 胶囊（m3-tonal-btn 覆盖主色调操作） -->
-  <Style Selector="views|MobileShellView views|SettingsView Button.outline">
+  <Style Selector="views|MobileShellView DatePicker">
+    <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="Height" Value="42" />
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="20" />
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="Padding" Value="15,7" />
+  </Style>
+
+  <!-- 移动端全站按钮、卡片、折叠面板统一收口为 M3 风格（无硬边框 + 更舒适触摸尺寸 + 20dp 圆角卡片） -->
+  <Style Selector="views|MobileShellView Button.primary, views|MobileShellView Button.accent">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccentOnFill}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="22" />
+    <Setter Property="MinHeight" Value="44" />
+    <Setter Property="Padding" Value="20,10" />
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="views|MobileShellView Button.outline, views|MobileShellView Button.subtle">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="Padding" Value="16,9" />
+    <Setter Property="FontSize" Value="13.5" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="views|MobileShellView Button.danger">
+    <Setter Property="Theme" Value="{DynamicResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="18,9" />
+    <Setter Property="FontSize" Value="13.5" />
+  </Style>
+  <Style Selector="views|MobileShellView Border.detail-card">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Padding" Value="16,14" />
+  </Style>
+  <Style Selector="views|MobileShellView Expander">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+  </Style>
+  <Style Selector="views|MobileShellView Border#ManualEditorOverlay > Border">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="24" />
   </Style>
 
   <!-- M3 Tonal / Subtle 胶囊按钮（替换设置页里不协调的圆框 outline 与裸文字 tool 按钮） -->
@@ -1292,11 +1704,11 @@
     <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
     <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="20" />
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="MinWidth" Value="72" />
-    <Setter Property="Padding" Value="16,8" />
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="MinWidth" Value="76" />
+    <Setter Property="Padding" Value="18,9" />
+    <Setter Property="FontSize" Value="14" />
     <Setter Property="FontWeight" Value="Medium" />
   </Style>
   <Style Selector="views|MobileShellView Button.m3-subtle-btn">
@@ -1305,22 +1717,31 @@
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="20" />
-    <Setter Property="MinHeight" Value="38" />
-    <Setter Property="MinWidth" Value="64" />
-    <Setter Property="Padding" Value="16,8" />
-    <Setter Property="FontSize" Value="13" />
+    <Setter Property="CornerRadius" Value="21" />
+    <Setter Property="MinHeight" Value="42" />
+    <Setter Property="MinWidth" Value="68" />
+    <Setter Property="Padding" Value="18,9" />
+    <Setter Property="FontSize" Value="14" />
     <Setter Property="FontWeight" Value="Medium" />
   </Style>
 
-  <!-- 移动端设置卡片内统一行间距与小图标底色 -->
-  <Style Selector="views|SettingsView[CompactMode=True] Border.sc-icon">
+  <!-- 移动端全站设置/考试/成绩/水电卡片与图标徽标统一为 M3 主色容器样式 -->
+  <Style Selector="views|MobileShellView Border.exam-root">
+    <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
+  </Style>
+  <Style Selector="views|MobileShellView views|ExamInfoView Border.settings-card, views|MobileShellView views|GradeInfoView Border.settings-card, views|MobileShellView views|GradeInfoView Border.grade-kpi-card">
+    <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="Padding" Value="16,14" />
+  </Style>
+  <Style Selector="views|MobileSettingsView Border.sc-icon, views|MobileShellView Border.sc-icon">
     <Setter Property="Background" Value="{DynamicResource M3PrimaryContainer}" />
     <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Width" Value="38" />
     <Setter Property="Height" Value="38" />
   </Style>
-  <Style Selector="views|SettingsView[CompactMode=True] Border.sc-icon TextBlock.icon">
+  <Style Selector="views|MobileSettingsView Border.sc-icon TextBlock.icon, views|MobileShellView Border.sc-icon TextBlock.icon">
     <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
     <Setter Property="FontSize" Value="15" />
   </Style>

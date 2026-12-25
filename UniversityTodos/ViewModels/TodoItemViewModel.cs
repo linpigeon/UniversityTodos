@@ -1,4 +1,6 @@
 using System;
+using Avalonia.Media;
+using Avalonia.Media.Immutable;
 using CommunityToolkit.Mvvm.ComponentModel;
 using UniversityTodos.Models;
 
@@ -12,15 +14,274 @@ namespace UniversityTodos.ViewModels;
 /// "我勾掉了" 误读成 "雨课堂认为我做完了"。
 /// </para>
 /// </summary>
-public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
+public partial class TodoItemViewModel : ViewModelBase
 {
-    public TodoItem Model { get; } = model;
+    /// <summary>
+    /// 列表行预缓存冻结画刷表（对应 App.axaml Light / Dark 两套 ThemeDictionaries）。
+    /// 直接暴露给待办行 DataTemplate 绑定，彻底消除虚拟化回收时 10+ 个 Classes.* 与后代组合器样式重算。
+    /// </summary>
+    private sealed class RowBrushPalette
+    {
+        public static readonly RowBrushPalette Light = new(
+            textPrimary: "#1B1B1B",
+            textSecondary: "#5C5C5C",
+            textTertiary: "#7A7A7A",
+            overdue: "#C42B1C",
+            accent: "#005FB8",
+            accentSoft: "#E6F1FC",
+            success: "#0F7B0F",
+            successBg: "#E7F6E7",
+            errorBg: "#FDE7E9",
+            warningBg: "#FFF4CE",
+            warningFg: "#9D5D00",
+            toolHover: "#0F000000",
+            badgeBg: "#10000000",
+            srcYktBg: "#1A005FB8",
+            srcYktFg: "#005FB8",
+            srcCxBg: "#187E3AF2",
+            srcCxFg: "#7E3AF2",
+            srcPgBg: "#180E7C66",
+            srcPgFg: "#0E7C66",
+            srcManualBg: "#12000000",
+            srcManualFg: "#5C5C5C");
+
+        public static readonly RowBrushPalette Dark = new(
+            textPrimary: "#F5F6F8",
+            textSecondary: "#B8BDC7",
+            textTertiary: "#8A909C",
+            overdue: "#FF99A4",
+            accent: "#60CDFF",
+            accentSoft: "#203854",
+            success: "#6CCB5F",
+            successBg: "#1D3824",
+            errorBg: "#442726",
+            warningBg: "#433519",
+            warningFg: "#FCE100",
+            toolHover: "#16FFFFFF",
+            badgeBg: "#18FFFFFF",
+            srcYktBg: "#2460CDFF",
+            srcYktFg: "#60CDFF",
+            srcCxBg: "#24D5A6FF",
+            srcCxFg: "#D5A6FF",
+            srcPgBg: "#245CE0C0",
+            srcPgFg: "#5CE0C0",
+            srcManualBg: "#18FFFFFF",
+            srcManualFg: "#C0C5CE");
+
+        public IBrush TextPrimary { get; }
+        public IBrush TextSecondary { get; }
+        public IBrush TextTertiary { get; }
+        public IBrush Overdue { get; }
+        public IBrush Accent { get; }
+        public IBrush AccentSoft { get; }
+        public IBrush Success { get; }
+        public IBrush SuccessBg { get; }
+        public IBrush ErrorBg { get; }
+        public IBrush WarningBg { get; }
+        public IBrush WarningFg { get; }
+        public IBrush ToolHover { get; }
+        public IBrush BadgeBg { get; }
+        public IBrush SrcYktBg { get; }
+        public IBrush SrcYktFg { get; }
+        public IBrush SrcCxBg { get; }
+        public IBrush SrcCxFg { get; }
+        public IBrush SrcPgBg { get; }
+        public IBrush SrcPgFg { get; }
+        public IBrush SrcManualBg { get; }
+        public IBrush SrcManualFg { get; }
+
+        private RowBrushPalette(
+            string textPrimary,
+            string textSecondary,
+            string textTertiary,
+            string overdue,
+            string accent,
+            string accentSoft,
+            string success,
+            string successBg,
+            string errorBg,
+            string warningBg,
+            string warningFg,
+            string toolHover,
+            string badgeBg,
+            string srcYktBg,
+            string srcYktFg,
+            string srcCxBg,
+            string srcCxFg,
+            string srcPgBg,
+            string srcPgFg,
+            string srcManualBg,
+            string srcManualFg)
+        {
+            TextPrimary = Frozen(textPrimary);
+            TextSecondary = Frozen(textSecondary);
+            TextTertiary = Frozen(textTertiary);
+            Overdue = Frozen(overdue);
+            Accent = Frozen(accent);
+            AccentSoft = Frozen(accentSoft);
+            Success = Frozen(success);
+            SuccessBg = Frozen(successBg);
+            ErrorBg = Frozen(errorBg);
+            WarningBg = Frozen(warningBg);
+            WarningFg = Frozen(warningFg);
+            ToolHover = Frozen(toolHover);
+            BadgeBg = Frozen(badgeBg);
+            SrcYktBg = Frozen(srcYktBg);
+            SrcYktFg = Frozen(srcYktFg);
+            SrcCxBg = Frozen(srcCxBg);
+            SrcCxFg = Frozen(srcCxFg);
+            SrcPgBg = Frozen(srcPgBg);
+            SrcPgFg = Frozen(srcPgFg);
+            SrcManualBg = Frozen(srcManualBg);
+            SrcManualFg = Frozen(srcManualFg);
+        }
+
+        private static ImmutableSolidColorBrush Frozen(string hex) =>
+            new(Color.Parse(hex));
+    }
+
+    private static bool s_isDarkTheme;
+    private static RowBrushPalette Palette => s_isDarkTheme ? RowBrushPalette.Dark : RowBrushPalette.Light;
+    private static bool IsMobileTheme => App.MobileThemeHook is not null;
+
+    /// <summary>同步列表行预缓存画刷表的深浅色主题；返回是否发生切换。</summary>
+    public static bool UpdateTheme(bool isDark)
+    {
+        if (s_isDarkTheme == isDark) return false;
+        s_isDarkTheme = isDark;
+        return true;
+    }
+
+    /// <summary>通知当前条目刷新全部主题相关画刷属性（仅在深浅色切换时调用）。</summary>
+    public void NotifyThemeBrushesChanged()
+    {
+        OnPropertyChanged(nameof(CardTitleForeground));
+        OnPropertyChanged(nameof(CardMetaForeground));
+        OnPropertyChanged(nameof(SourcePillBackground));
+        OnPropertyChanged(nameof(SourcePillForeground));
+        OnPropertyChanged(nameof(AnnCatBackground));
+        OnPropertyChanged(nameof(AnnCatForeground));
+        OnPropertyChanged(nameof(PriorityBadgeBackground));
+        OnPropertyChanged(nameof(PriorityBadgeForeground));
+        OnPropertyChanged(nameof(RightBadgeBackground));
+        OnPropertyChanged(nameof(RightBadgeForeground));
+    }
+    private string _displayTitle = string.Empty;
+    private string _displaySubject = string.Empty;
+    private string _simplifiedSubject = string.Empty;
+    private string _cardTitle = string.Empty;
+    private string _courseDisplayName = string.Empty;
+    private string _fullCourseClassHint = string.Empty;
+    private AnnouncementCategory _announcementCategory;
+    private string _announcementCategoryKey = string.Empty;
+    private string _announcementCategoryText = string.Empty;
+    private string _displayTimeText = string.Empty;
+    private string _remainingText = string.Empty;
+    private bool _isOverdue;
+    private string _priorityText = string.Empty;
+    private bool _isHighPriority;
+    private string _cardMetaLine = string.Empty;
+    private bool _isCardMetaOverdue;
+
+    public TodoItemViewModel(TodoItem model)
+    {
+        Model = model;
+        RebuildStaticCache();
+        RebuildDynamicCache();
+    }
+
+    public TodoItem Model { get; }
+
+    private void RebuildStaticCache()
+    {
+        _displayTitle = DisplayText.StripTermPrefix(Model.Title);
+        _courseDisplayName = DisplayText.StripTermPrefix(Model.CourseName);
+        _displaySubject = IsManual
+            ? "自建待办"
+            : Model.Subject ?? _courseDisplayName;
+        _simplifiedSubject = IsManual
+            ? string.Empty
+            : DisplayText.SimplifySubject(Model.Subject ?? Model.CourseName);
+        _cardTitle = !string.IsNullOrWhiteSpace(_displayTitle)
+            ? _displayTitle
+            : (!string.IsNullOrWhiteSpace(_simplifiedSubject) ? _simplifiedSubject : "未命名待办");
+
+        if (IsManual)
+        {
+            _fullCourseClassHint = string.Empty;
+        }
+        else
+        {
+            var raw = _courseDisplayName.Trim();
+            _fullCourseClassHint = string.Equals(raw, _simplifiedSubject, StringComparison.OrdinalIgnoreCase)
+                ? string.Empty
+                : raw;
+        }
+
+        if (Kind == TodoKind.Announcement)
+        {
+            _announcementCategory = AnnouncementClassifier.Classify(Model);
+            _announcementCategoryKey = AnnouncementClassifier.ToKey(_announcementCategory);
+            _announcementCategoryText = AnnouncementClassifier.ToLabel(_announcementCategory);
+        }
+        else
+        {
+            _announcementCategory = AnnouncementCategory.CourseNotice;
+            _announcementCategoryKey = AnnouncementClassifier.KeyCourse;
+            _announcementCategoryText = "课程通知";
+        }
+    }
+
+    private void RebuildDynamicCache()
+    {
+        _displayTimeText = Kind == TodoKind.Announcement && Model.PublishedAt is { } pub
+            ? pub.ToString("MM-dd HH:mm")
+            : Model.DueText;
+        _isOverdue = Model.IsOverdue;
+        _remainingText = Model.RemainingText;
+        _priorityText = Model.PriorityText;
+        _isHighPriority = Model.EffectivePriority is TodoPriority.Urgent or TodoPriority.High;
+        RebuildCardMetaLine();
+    }
+
+    private void RebuildCardMetaLine()
+    {
+        var hasSubj = !string.IsNullOrWhiteSpace(_simplifiedSubject);
+        var time = _displayTimeText;
+        string? tail = null;
+        var overdueHighlight = false;
+
+        if (IsEffectivelyCompleted)
+        {
+            tail = EffectiveStatusText;
+        }
+        else if (Model.EffectiveDueAt is not null && !string.IsNullOrWhiteSpace(_remainingText))
+        {
+            tail = _remainingText;
+            overdueHighlight = _isOverdue;
+        }
+
+        _isCardMetaOverdue = overdueHighlight;
+        if (hasSubj)
+        {
+            _cardMetaLine = !string.IsNullOrWhiteSpace(tail)
+                ? $"{_simplifiedSubject} · {time} · {tail}"
+                : $"{_simplifiedSubject} · {time}";
+        }
+        else
+        {
+            _cardMetaLine = !string.IsNullOrWhiteSpace(tail)
+                ? $"{time} · {tail}"
+                : time;
+        }
+    }
 
     [ObservableProperty]
     private bool _isDone;
 
     partial void OnIsDoneChanged(bool value)
     {
+        RebuildCardMetaLine();
         OnPropertyChanged(nameof(DoneLabel));
         OnPropertyChanged(nameof(IsEffectivelyCompleted));
         OnPropertyChanged(nameof(IsCheckedForDisplay));
@@ -32,6 +293,16 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
         OnPropertyChanged(nameof(ShowPriorityBadge));
         OnPropertyChanged(nameof(ShowProgress));
         OnPropertyChanged(nameof(ShowOverdueBadge));
+        OnPropertyChanged(nameof(CardMetaLine));
+        OnPropertyChanged(nameof(IsCardMetaOverdue));
+        OnPropertyChanged(nameof(CardTitleForeground));
+        OnPropertyChanged(nameof(CardMetaForeground));
+        OnPropertyChanged(nameof(CardMetaFontWeight));
+        OnPropertyChanged(nameof(HasRightStatusBadge));
+        OnPropertyChanged(nameof(RightStatusBadgeText));
+        OnPropertyChanged(nameof(RightBadgeBackground));
+        OnPropertyChanged(nameof(RightBadgeForeground));
+        OnPropertyChanged(nameof(RightBadgeFontWeight));
     }
 
     /// <summary>完成/已读状态的可读文本。</summary>
@@ -83,10 +354,111 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>详情页时间行标签：公告显示「发布时间」，作业/待办显示「截止时间」。</summary>
     public string TimeFieldLabel => Kind == TodoKind.Announcement ? "发布时间" : "截止时间";
 
-    /// <summary>列表与详情统一时间文本：公告优先显示发布时间，其余显示截止时间。</summary>
-    public string DisplayTimeText => Kind == TodoKind.Announcement && Model.PublishedAt is { } pub
-        ? pub.ToString("MM-dd HH:mm")
-        : DueText;
+    /// <summary>列表与详情统一时间文本：公告优先显示发布时间，其余显示截止时间（已缓存）。</summary>
+    public string DisplayTimeText => _displayTimeText;
+
+    /// <summary>卡片第二行预合成元信息（科目 · 时间 · 剩余时间/状态），避免在列表行内创建 7 个 TextBlock 与 WrapPanel。</summary>
+    public string CardMetaLine => _cardMetaLine;
+
+    /// <summary>卡片第二行元信息是否使用逾期警示色。</summary>
+    public bool IsCardMetaOverdue => _isCardMetaOverdue;
+
+    /// <summary>主标题前景色（预缓存冻结画刷，替代 Border.row.localdone / serverdone 后代选择器）。</summary>
+    public IBrush CardTitleForeground => (IsMobileTheme ? (IsEffectivelyCompleted || IsDone) : IsDone)
+        ? Palette.TextTertiary
+        : Palette.TextPrimary;
+
+    /// <summary>单行元信息前景色（预缓存冻结画刷，替代 TextBlock.meta.overdue 与 serverdone 后代选择器）。</summary>
+    public IBrush CardMetaForeground => IsMobileTheme && IsEffectivelyCompleted
+        ? Palette.TextTertiary
+        : _isCardMetaOverdue
+            ? Palette.Overdue
+            : Palette.TextSecondary;
+
+    /// <summary>单行元信息字重（逾期非完成态为 Medium）。</summary>
+    public FontWeight CardMetaFontWeight => !(IsMobileTheme && IsEffectivelyCompleted) && _isCardMetaOverdue
+        ? FontWeight.Medium
+        : FontWeight.Normal;
+
+    /// <summary>来源微徽标背景（预缓存冻结画刷，替代 Classes.ykt/cx/pg）。</summary>
+    public IBrush SourcePillBackground => Model.Source switch
+    {
+        TodoSource.Chaoxing => Palette.SrcCxBg,
+        TodoSource.Pigai => Palette.SrcPgBg,
+        TodoSource.Manual => Palette.SrcManualBg,
+        _ => Palette.SrcYktBg,
+    };
+
+    /// <summary>来源微徽标文字前景色（预缓存冻结画刷）。</summary>
+    public IBrush SourcePillForeground => Model.Source switch
+    {
+        TodoSource.Chaoxing => Palette.SrcCxFg,
+        TodoSource.Pigai => Palette.SrcPgFg,
+        TodoSource.Manual => Palette.SrcManualFg,
+        _ => Palette.SrcYktFg,
+    };
+
+    /// <summary>公告分类微徽标背景（预缓存冻结画刷，替代 Classes.schedule/exam/material）。</summary>
+    public IBrush AnnCatBackground => _announcementCategory switch
+    {
+        AnnouncementCategory.ScheduleAndAttendance => Palette.WarningBg,
+        AnnouncementCategory.ExamAndHomework => Palette.AccentSoft,
+        AnnouncementCategory.MaterialAndCourseware => Palette.SrcCxBg,
+        _ => Palette.ToolHover,
+    };
+
+    /// <summary>公告分类微徽标文字前景色（预缓存冻结画刷）。</summary>
+    public IBrush AnnCatForeground => _announcementCategory switch
+    {
+        AnnouncementCategory.ScheduleAndAttendance => Palette.WarningFg,
+        AnnouncementCategory.ExamAndHomework => Palette.Accent,
+        AnnouncementCategory.MaterialAndCourseware => Palette.SrcCxFg,
+        _ => Palette.TextSecondary,
+    };
+
+    /// <summary>优先级徽标背景（预缓存冻结画刷，替代 Classes.warn）。</summary>
+    public IBrush PriorityBadgeBackground => _isHighPriority ? Palette.ErrorBg : Palette.BadgeBg;
+
+    /// <summary>优先级徽标前景色（预缓存冻结画刷）。</summary>
+    public IBrush PriorityBadgeForeground => _isHighPriority ? Palette.Overdue : Palette.TextSecondary;
+
+    /// <summary>优先级徽标字重。</summary>
+    public FontWeight PriorityBadgeFontWeight => _isHighPriority ? FontWeight.SemiBold : FontWeight.Normal;
+
+    /// <summary>右侧状态徽标背景（预缓存冻结画刷，替代 Classes.progress/warn/ok）。</summary>
+    public IBrush RightBadgeBackground => IsEffectivelyCompleted
+        ? Palette.SuccessBg
+        : ShowOverdueBadge
+            ? Palette.ErrorBg
+            : ShowProgress
+                ? Palette.AccentSoft
+                : Palette.BadgeBg;
+
+    /// <summary>右侧状态徽标前景色（预缓存冻结画刷）。</summary>
+    public IBrush RightBadgeForeground => IsEffectivelyCompleted
+        ? Palette.Success
+        : ShowOverdueBadge
+            ? Palette.Overdue
+            : ShowProgress
+                ? Palette.Accent
+                : Palette.TextSecondary;
+
+    /// <summary>右侧状态徽标字重。</summary>
+    public FontWeight RightBadgeFontWeight => (IsEffectivelyCompleted || ShowOverdueBadge || ShowProgress)
+        ? FontWeight.SemiBold
+        : FontWeight.Normal;
+
+    /// <summary>右侧状态徽标（进度 / 已过期 / 已完成三选一）是否可见。</summary>
+    public bool HasRightStatusBadge => ShowProgress || ShowOverdueBadge || IsEffectivelyCompleted;
+
+    /// <summary>右侧状态徽标合并文案。</summary>
+    public string RightStatusBadgeText => IsEffectivelyCompleted
+        ? CompletedBadgeText
+        : ShowOverdueBadge
+            ? "已过期"
+            : ShowProgress
+                ? ProgressText
+                : string.Empty;
 
     [ObservableProperty]
     private bool _isSelected;
@@ -137,6 +509,14 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
         OnPropertyChanged(nameof(MyDayButtonText));
     }
 
+    /// <summary>移动端直跳对应学习软件 App 的按钮文案。</summary>
+    public string OpenInNativeAppButtonText => Model.Source switch
+    {
+        TodoSource.Chaoxing => "直接打开学习通 App",
+        TodoSource.Pigai => "直接打开批改网 App",
+        _ => "直接打开雨课堂 App",
+    };
+
     /// <summary>来源平台的彩色微徽标文案。</summary>
     public string SourceBadgeText => Model.Source switch
     {
@@ -151,11 +531,27 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     public bool IsSourcePigai => Model.Source == TodoSource.Pigai;
     public bool IsSourceManual => Model.Source == TodoSource.Manual;
 
+    /// <summary>公告语义分类（非公告条目忽略，已缓存）。</summary>
+    public AnnouncementCategory AnnouncementCategory => _announcementCategory;
+
+    /// <summary>公告分类稳定键（schedule / exam / material / course / system）。</summary>
+    public string AnnouncementCategoryKey => _announcementCategoryKey;
+
+    /// <summary>公告卡片上的分类微标签文案。</summary>
+    public string AnnouncementCategoryText => _announcementCategoryText;
+
+    /// <summary>是否显示公告分类微标签（仅公告条目显示）。</summary>
+    public bool ShowAnnouncementCategoryBadge => Kind == TodoKind.Announcement;
+
+    public bool IsAnnSchedule => Kind == TodoKind.Announcement && _announcementCategory == AnnouncementCategory.ScheduleAndAttendance;
+    public bool IsAnnExam => Kind == TodoKind.Announcement && _announcementCategory == AnnouncementCategory.ExamAndHomework;
+    public bool IsAnnMaterial => Kind == TodoKind.Announcement && _announcementCategory == AnnouncementCategory.MaterialAndCourseware;
+
     /// <summary>是否为用户自建事项（可编辑/删除）。</summary>
     public bool IsManual => Model.IsManual;
 
-    /// <summary>自建事项显示手动优先级；平台作业显示截止区间。</summary>
-    public string PriorityText => Model.PriorityText;
+    /// <summary>自建事项显示手动优先级；平台作业显示截止区间（已缓存）。</summary>
+    public string PriorityText => _priorityText;
 
     public bool ShowPriority => IsManual
         ? Model.Priority != TodoPriority.Normal
@@ -164,7 +560,7 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>列表显示待办紧急度等级；已过期或已完成的事项不再叠「3 天内」等矛盾徽标。</summary>
     public bool ShowPriorityBadge => IsManual
         ? Model.Priority == TodoPriority.High && !IsEffectivelyCompleted
-        : ShowPriority && !IsEffectivelyCompleted && !IsOverdue;
+        : ShowPriority && !IsEffectivelyCompleted && !_isOverdue;
 
     public bool HasNote => !string.IsNullOrWhiteSpace(Model.Note);
 
@@ -174,64 +570,47 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
 
     public string TagsText => HasTags ? "# " + string.Join("  # ", Model.Tags) : string.Empty;
 
-    /// <summary>紧急与高优先级使用强调色。</summary>
-    public bool IsHighPriority => Model.EffectivePriority is TodoPriority.Urgent or TodoPriority.High;
+    /// <summary>紧急与高优先级使用强调色（已缓存）。</summary>
+    public bool IsHighPriority => _isHighPriority;
 
     public string Id => Model.Id;
     public TodoKind Kind => Model.Kind;
     public string Title => Model.Title;
     public string CourseName => Model.CourseName;
 
-    /// <summary>展示用标题：剥离学期前缀（「2026秋-」「26-27-1学期 」等）。</summary>
-    public string DisplayTitle => DisplayText.StripTermPrefix(Model.Title);
+    /// <summary>展示用标题：剥离学期前缀（「2026秋-」「26-27-1学期 」等，已缓存）。</summary>
+    public string DisplayTitle => _displayTitle;
 
-    /// <summary>展示用学科名：优先 courses/list 内嵌 course.name（如「概率论与数理统计B」），
-    /// 旧缓存没有时退回剥离学期前缀的班级名。自建事项没有课程，统一显示「自建待办」。</summary>
-    public string DisplaySubject => IsManual
-        ? "自建待办"
-        : Model.Subject ?? DisplayText.StripTermPrefix(Model.CourseName);
+    /// <summary>展示用学科名（已缓存）。</summary>
+    public string DisplaySubject => _displaySubject;
 
-    /// <summary>精简后的科目名（剥离学期前缀与班级/教学班尾巴，用于卡片元信息与按科目分组）。</summary>
-    public string SimplifiedSubject => IsManual
-        ? string.Empty
-        : DisplayText.SimplifySubject(Model.Subject ?? Model.CourseName);
+    /// <summary>精简后的科目名（剥离学期前缀与班级/教学班尾巴，已缓存）。</summary>
+    public string SimplifiedSubject => _simplifiedSubject;
 
-    public bool HasSimplifiedSubject => !string.IsNullOrWhiteSpace(SimplifiedSubject);
+    public bool HasSimplifiedSubject => !string.IsNullOrWhiteSpace(_simplifiedSubject);
 
-    /// <summary>卡片主标题：优先展示具体待办/作业标题，不再把冗长班级名当主标题。</summary>
-    public string CardTitle => !string.IsNullOrWhiteSpace(DisplayTitle)
-        ? DisplayTitle
-        : (HasSimplifiedSubject ? SimplifiedSubject : "未命名待办");
+    /// <summary>卡片主标题：优先展示具体待办/作业标题（已缓存）。</summary>
+    public string CardTitle => _cardTitle;
 
-    /// <summary>详情页展示的原始班级补充说明（仅当与精简科目不同时显示，避免重复）。</summary>
-    public string FullCourseClassHint
-    {
-        get
-        {
-            if (IsManual) return string.Empty;
-            var raw = DisplayText.StripTermPrefix(Model.CourseName).Trim();
-            return string.Equals(raw, SimplifiedSubject, StringComparison.OrdinalIgnoreCase) ? string.Empty : raw;
-        }
-    }
+    /// <summary>详情页展示的原始班级补充说明（已缓存）。</summary>
+    public string FullCourseClassHint => _fullCourseClassHint;
 
-    public bool HasFullCourseClassHint => !string.IsNullOrWhiteSpace(FullCourseClassHint);
+    public bool HasFullCourseClassHint => !string.IsNullOrWhiteSpace(_fullCourseClassHint);
 
-    /// <summary>
-    /// 兼容属性：保留原语义（平台事项显示学科、自建事项显示标题）。
-    /// </summary>
-    public string HeaderPrimary => IsManual ? DisplayText.StripTermPrefix(Model.Title) : DisplaySubject;
+    /// <summary>兼容属性：保留原语义（平台事项显示学科、自建事项显示标题）。</summary>
+    public string HeaderPrimary => IsManual ? _displayTitle : _displaySubject;
 
     /// <summary>兼容属性：保留原语义。</summary>
-    public string HeaderSecondary => IsManual ? "自建待办" : DisplayTitle;
+    public string HeaderSecondary => IsManual ? "自建待办" : _displayTitle;
 
-    /// <summary>展示用课程名：剥离学期前缀。</summary>
-    public string CourseDisplayName => DisplayText.StripTermPrefix(Model.CourseName);
+    /// <summary>展示用课程名：剥离学期前缀（已缓存）。</summary>
+    public string CourseDisplayName => _courseDisplayName;
 
     public string DueText => Model.DueText;
-    public string RemainingText => Model.RemainingText;
+    public string RemainingText => _remainingText;
     public string ProgressText => Model.ProgressText;
     public string StatusText => Model.StatusText;
-    public bool IsOverdue => Model.IsOverdue;
+    public bool IsOverdue => _isOverdue;
     public string? SourceUrl => Model.SourceUrl;
     public long ClassroomId => Model.ClassroomId;
 
@@ -294,18 +673,70 @@ public partial class TodoItemViewModel(TodoItem model) : ViewModelBase
     /// <summary>未开始 vs 进行中，用于列表里的进度徽标着色；已完成时不再叠加「15/15」与「已完成」双徽标。</summary>
     public bool ShowProgress => Kind == TodoKind.Homework && Model.Total is > 0 && !IsEffectivelyCompleted;
 
-    public void RefreshModelBindings() => OnPropertyChanged(string.Empty);
+    public void RefreshModelBindings()
+    {
+        RebuildStaticCache();
+        RebuildDynamicCache();
+        OnPropertyChanged(string.Empty);
+    }
 
     public void Refresh()
     {
-        OnPropertyChanged(nameof(IsOverdue));
-        OnPropertyChanged(nameof(ShowOverdueBadge));
-        OnPropertyChanged(nameof(RemainingText));
-        OnPropertyChanged(nameof(ShowRemaining));
-        OnPropertyChanged(nameof(ShowRemainingNotOverdue));
-        OnPropertyChanged(nameof(ShowRemainingOverdue));
-        OnPropertyChanged(nameof(PriorityText));
-        OnPropertyChanged(nameof(ShowPriorityBadge));
-        OnPropertyChanged(nameof(IsHighPriority));
+        // 已完成或无截止时间的条目不会随分钟时钟变化（公告发布时间与已完结状态均静态），直接跳过零开销。
+        if (IsEffectivelyCompleted || Model.EffectiveDueAt is null)
+            return;
+
+        var prevOverdue = _isOverdue;
+        var prevRemaining = _remainingText;
+        var prevPriority = _priorityText;
+        var prevHighPriority = _isHighPriority;
+        var prevCardMeta = _cardMetaLine;
+        var prevCardMetaOverdue = _isCardMetaOverdue;
+        var prevShowOverdue = ShowOverdueBadge;
+        var prevShowRemaining = ShowRemaining;
+        var prevShowPriority = ShowPriorityBadge;
+        var prevHasRightBadge = HasRightStatusBadge;
+        var prevRightBadge = RightStatusBadgeText;
+
+        RebuildDynamicCache();
+
+        if (_isOverdue != prevOverdue) OnPropertyChanged(nameof(IsOverdue));
+        if (ShowOverdueBadge != prevShowOverdue)
+        {
+            OnPropertyChanged(nameof(ShowOverdueBadge));
+            OnPropertyChanged(nameof(RightBadgeBackground));
+            OnPropertyChanged(nameof(RightBadgeForeground));
+            OnPropertyChanged(nameof(RightBadgeFontWeight));
+        }
+        if (!string.Equals(_remainingText, prevRemaining, StringComparison.Ordinal))
+            OnPropertyChanged(nameof(RemainingText));
+        if (ShowRemaining != prevShowRemaining) OnPropertyChanged(nameof(ShowRemaining));
+        if (_isOverdue != prevOverdue || ShowRemaining != prevShowRemaining)
+        {
+            OnPropertyChanged(nameof(ShowRemainingNotOverdue));
+            OnPropertyChanged(nameof(ShowRemainingOverdue));
+        }
+        if (!string.Equals(_priorityText, prevPriority, StringComparison.Ordinal))
+            OnPropertyChanged(nameof(PriorityText));
+        if (ShowPriorityBadge != prevShowPriority) OnPropertyChanged(nameof(ShowPriorityBadge));
+        if (_isHighPriority != prevHighPriority)
+        {
+            OnPropertyChanged(nameof(IsHighPriority));
+            OnPropertyChanged(nameof(PriorityBadgeBackground));
+            OnPropertyChanged(nameof(PriorityBadgeForeground));
+            OnPropertyChanged(nameof(PriorityBadgeFontWeight));
+        }
+        if (!string.Equals(_cardMetaLine, prevCardMeta, StringComparison.Ordinal))
+            OnPropertyChanged(nameof(CardMetaLine));
+        if (_isCardMetaOverdue != prevCardMetaOverdue)
+        {
+            OnPropertyChanged(nameof(IsCardMetaOverdue));
+            OnPropertyChanged(nameof(CardMetaForeground));
+            OnPropertyChanged(nameof(CardMetaFontWeight));
+        }
+        if (HasRightStatusBadge != prevHasRightBadge)
+            OnPropertyChanged(nameof(HasRightStatusBadge));
+        if (!string.Equals(RightStatusBadgeText, prevRightBadge, StringComparison.Ordinal))
+            OnPropertyChanged(nameof(RightStatusBadgeText));
     }
 }

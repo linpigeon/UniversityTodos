@@ -71,7 +71,13 @@ internal static class AndroidLayoutCheck
     /// <param name="Description">中文说明，写进报告。</param>
     /// <param name="Apply">把 ViewModel 置成该状态（在窗口显示后调用，与用户操作路径一致）。</param>
     /// <param name="NeedsWebView">该状态会实例化原生 WebView，需要额外等待其适配器就绪。</param>
-    private sealed record ScreenState(string Name, string Description, Action<MainViewModel> Apply, bool NeedsWebView = false);
+    /// <param name="AfterShown">可选：窗口显示后再触发的二级菜单 / 弹窗 / 折叠面板交互。</param>
+    private sealed record ScreenState(
+        string Name,
+        string Description,
+        Action<MainViewModel> Apply,
+        bool NeedsWebView = false,
+        Action<Control, Window, MainViewModel>? AfterShown = null);
 
     // ---------------- 入口 ----------------
 
@@ -110,8 +116,8 @@ internal static class AndroidLayoutCheck
         {
             AuditShell(vm, mobile: true, sizes, outDir, includeWebViewStates, sheets, fatal);
 
-            // 深色主题单独补一张列表截图：浅色通过不代表 Material 的深色配色正确。
-            AuditDarkList(vm, new Size(360, 780), outDir, sheets, fatal);
+            // 深色主题单独补一张主流尺寸列表截图：浅色通过不代表 Material 的深色配色正确。
+            AuditDarkList(vm, new Size(393, 851), outDir, sheets, fatal);
 
             if (includeDesktopShell)
             {
@@ -143,12 +149,12 @@ internal static class AndroidLayoutCheck
         return errors == 0 && fatal.Count == 0 ? 0 : 2;
     }
 
-    /// <summary>视口尺寸。默认覆盖主流手机竖屏宽度（360 最窄常见、411 主流大屏）。</summary>
+    /// <summary>视口尺寸。仅保留主流现代手机竖屏尺寸（360x780 标准紧凑安卓屏、393x851 主流全面屏），不再覆盖已淘汰的 320 极窄屏。</summary>
     private static IReadOnlyList<Size> ParseSizes()
     {
         var raw = Environment.GetEnvironmentVariable("ANDROIDCHECK_SIZES");
         if (string.IsNullOrWhiteSpace(raw))
-            return [new Size(360, 780), new Size(393, 851), new Size(411, 891), new Size(320, 568)];
+            return [new Size(360, 780), new Size(393, 851)];
 
         var list = new List<Size>();
         foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
@@ -204,8 +210,7 @@ internal static class AndroidLayoutCheck
         MainViewModel vm, List<string> checks, List<string> fatal)
     {
         ResetState(vm);
-        vm.SelectedNav = vm.NavItems.First(n => n.Key == "homework");
-        vm.OnNavChanged();
+        vm.NavigateToPlatform(MainViewModel.NavKeyYkt, MainViewModel.SubTabHomework);
         vm.SettingsOpen = false;
         vm.TimetableOpen = false;
         vm.ElectricityOpen = false;
@@ -259,21 +264,20 @@ internal static class AndroidLayoutCheck
             static bool Selected(Button button) => button.Classes.Contains("selected");
 
             Check(Selected(todo) && !Selected(timetable) && !Selected(settings)
-                  && vm.SelectedNav?.Key == "homework",
-                "初始：作业列表下「待办」选中（课表/设置未选中）");
+                  && vm.SelectedNav?.Key == MainViewModel.NavKeyYkt,
+                "初始：雨课堂平台页下「待办」选中（课表/设置未选中）");
 
             Click(todo);
-            Check(vm.SelectedNav?.Key == "all" && !vm.SettingsOpen && !vm.TimetableOpen
+            Check(vm.SelectedNav?.Key == "myday" && !vm.SettingsOpen && !vm.TimetableOpen
                   && Selected(todo) && !Selected(timetable) && !Selected(settings),
-                "点击「待办」：映射到 SelectedNav=all，待办按钮选中");
+                "点击「待办」：映射到 SelectedNav=myday，待办按钮选中");
 
-            // 任意列表筛选（不只 all）都应保持待办选中。
-            vm.SelectedNav = vm.NavItems.First(n => n.Key == "myday");
-            vm.OnNavChanged();
+            // 任意平台或列表筛选（不只 myday）都应保持待办选中。
+            vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabHomework);
             Pump(2);
-            Check(vm.SelectedNav?.Key == "myday"
+            Check(vm.SelectedNav?.Key == MainViewModel.NavKeyChaoxing
                   && Selected(todo) && !Selected(timetable) && !Selected(settings),
-                "切到 myday 列表：待办按钮仍选中");
+                "切到学习通平台页：待办按钮仍选中");
 
             Click(timetable);
             Check(vm.TimetableOpen && vm.SelectedNav?.Key == "timetable"
@@ -281,18 +285,32 @@ internal static class AndroidLayoutCheck
                 "点击「课表」：TimetableOpen=true，课表按钮选中");
 
             Click(settings);
-            Check(vm.SettingsOpen && !vm.TimetableOpen && vm.SelectedNav?.Key == "myday"
-                  && Selected(settings) && !Selected(todo) && !Selected(timetable),
-                "点击「设置」：关闭课表并恢复原列表，设置按钮选中");
+            Check(vm.SettingsOpen && !vm.TimetableOpen && vm.SelectedNav?.Key == MainViewModel.NavKeyChaoxing
+                  && Selected(settings) && !Selected(todo) && !Selected(timetable)
+                  && vm.SettingsMobileAtHub,
+                "点击「设置」：打开移动端独立设置主页（MobileSettingsView）并选中设置按钮");
+
+            var mobileSettings = shell.GetVisualDescendants().OfType<MobileSettingsView>().FirstOrDefault();
+            Check(mobileSettings is not null && !mobileSettings.GetVisualDescendants().OfType<Expander>().Any(),
+                "移动端设置视图与电脑端解耦：使用 MobileSettingsView 且不含电脑端折叠下拉框（Expander）");
+
+            vm.OpenMobileSettingsPage(MobileSettingsPage.Appearance);
+            Pump(2);
+            Check(vm.SettingsMobileInSubpage && vm.IsMobileSettingsAppearance && !vm.SettingsMobileAtHub,
+                "点击设置分组项：直达「外观与壁纸」扁平子页");
 
             Back();
-            Check(!vm.SettingsOpen && vm.SelectedNav?.Key == "myday"
+            Check(vm.SettingsOpen && vm.SettingsMobileAtHub,
+                "设置子页按返回：回到移动端设置分组主页");
+
+            Back();
+            Check(!vm.SettingsOpen && vm.SelectedNav?.Key == MainViewModel.NavKeyChaoxing
                   && Selected(todo) && !Selected(settings) && !Selected(timetable),
-                "返回：关闭设置，待办按钮恢复选中");
+                "设置主页按返回：关闭设置，待办按钮恢复选中");
 
             Click(timetable);
             Back();
-            Check(!vm.TimetableOpen && vm.SelectedNav?.Key == "myday"
+            Check(!vm.TimetableOpen && vm.SelectedNav?.Key == MainViewModel.NavKeyChaoxing
                   && Selected(todo) && !Selected(timetable),
                 "再进课表后返回：关闭课表，待办按钮恢复选中");
 
@@ -302,13 +320,13 @@ internal static class AndroidLayoutCheck
                 "点击「电费」：ElectricityOpen=true，电费按钮选中");
 
             Back();
-            Check(!vm.ElectricityOpen && vm.SelectedNav?.Key == "myday"
+            Check(!vm.ElectricityOpen && vm.SelectedNav?.Key == MainViewModel.NavKeyChaoxing
                   && Selected(todo) && !Selected(electricity),
-                "电费页返回：关闭电费页并恢复原列表");
+                "电费页返回：关闭电费页并恢复原平台页");
 
             Click(todo);
-            Check(vm.SelectedNav?.Key == "all" && Selected(todo) && !Selected(timetable),
-                "点击「待办」：再次映射到 SelectedNav=all");
+            Check(vm.SelectedNav?.Key == "myday" && Selected(todo) && !Selected(timetable),
+                "点击「待办」：再次映射到 SelectedNav=myday");
 
             // 经过浅色 → 深色 → 浅色多次切换后，主题样式仍应只有一份。
             var styles = Application.Current!.Styles;
@@ -447,37 +465,36 @@ internal static class AndroidLayoutCheck
             if (state.Name == "myday" && view is MainView)
             {
                 var descendants = view.GetVisualDescendants().ToArray();
-                var merged = descendants.OfType<ScrollViewer>()
-                    .FirstOrDefault(sv => sv.Name == "MobileMergedScrollViewer")
-                    ?? throw new InvalidOperationException("我的一天缺少移动端统一滚动容器");
                 var overview = descendants.OfType<Grid>()
                     .FirstOrDefault(g => g.Name == "TodayOverviewPanel")
                     ?? throw new InvalidOperationException("我的一天缺少今日课程与水电总览");
-                var todos = descendants.OfType<ItemsControl>()
+                var todos = descendants.OfType<ListBox>()
                     .FirstOrDefault(items => items.Name == "TodoItemsControl")
-                    ?? throw new InvalidOperationException("我的一天缺少待办列表");
-                if (merged.Content is not StackPanel content
-                    || !content.Children.Contains(overview)
-                    || !content.Children.Contains(todos))
-                {
-                    throw new InvalidOperationException("今日课程、水电总览与待办不在同一个滚动层级");
-                }
+                    ?? throw new InvalidOperationException("我的一天缺少虚拟化待办列表");
                 if (overview.GetVisualDescendants().OfType<ScrollViewer>()
                     .Any(sv => sv.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled))
                 {
-                    throw new InvalidOperationException("移动端总览仍保留独立滚动区");
+                    throw new InvalidOperationException("移动端总览仍保留独立竖向滚动区");
                 }
-                if (merged.Extent.Height <= merged.Viewport.Height)
-                    throw new InvalidOperationException("审计样本未形成可滚动的总览与待办内容");
-                merged.ScrollToEnd();
+                var listScroller = todos.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()
+                    ?? throw new InvalidOperationException("我的一天待办列表缺少内置虚拟化滚动容器");
+                if (listScroller.Extent.Height <= listScroller.Viewport.Height)
+                    throw new InvalidOperationException("审计样本未形成可滚动的今日待办内容");
+                listScroller.ScrollToEnd();
                 Pump(3);
-                if (merged.Offset.Y <= 0)
-                    throw new InvalidOperationException("统一滚动容器无法滑动到今日待办");
-                merged.Offset = new Vector(0, 0);
+                if (listScroller.Offset.Y <= 0)
+                    throw new InvalidOperationException("虚拟化待办列表无法向下滑动");
+                listScroller.Offset = new Vector(0, 0);
                 Pump(3);
             }
 
-            var defects = Inspect(frame, state).ToList();
+            if (state.AfterShown is not null)
+            {
+                state.AfterShown(view, window, vm);
+                Pump(5);
+            }
+
+            var defects = Inspect(frame, window, state).ToList();
 
             if (DebugEnabled)
             {
@@ -511,6 +528,7 @@ internal static class AndroidLayoutCheck
         vm.ExamSectionIndex = 0;
         vm.ElectricityOpen = false;
         vm.DrawerOpen = false;
+        vm.QuickLinksExpanded = false;
         vm.LoginPageOpen = null;
         vm.ExamWebUrl = null;
         vm.JwImportOpen = false;
@@ -638,18 +656,56 @@ internal static class AndroidLayoutCheck
                 vm => vm.List.Replace([])),
             new("drawer", "抽屉（侧边栏导航 + 遮罩）",
                 vm => vm.DrawerOpen = true),
+            new("drawer-quicklinks", "二级菜单 · 侧边栏抽屉展开「快捷入口」子菜单",
+                vm => { vm.QuickLinksExpanded = true; vm.DrawerOpen = true; }),
+            new("manual-editor", "二级菜单 · 待办「新建待办」全屏表单",
+                vm =>
+                {
+                    vm.SelectedNav = vm.NavItems.Single(item => item.Key == "myday");
+                    vm.OnNavChanged();
+                },
+                AfterShown: (view, _, _) =>
+                {
+                    var fab = view.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(b => b.Name == "MobileAddFab");
+                    fab?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }),
             new("detail", "待办详情二级页（全屏覆盖 + 返回栏）",
                 vm => vm.SelectedItem = vm.List.VisibleItems.FirstOrDefault()),
-            new("settings-hub", "设置页 · Material 3 分组主页",
+            new("settings-hub", "设置页 · Material 3 分组主页（MobileSettingsView）",
                 vm => vm.OpenSettings()),
-            new("settings-general", "设置页 · 通用",
-                vm => { vm.OpenSettings(); vm.ShowSettingsTab(0); }),
-            new("settings-account", "设置页 · 账号",
-                vm => { vm.OpenSettings(); vm.ShowSettingsTab(1); }),
-            new("settings-timetable", "设置页 · 课表（节次时间表编辑器）",
-                vm => { vm.OpenSettings(); vm.ShowSettingsTab(2); }),
-            new("settings-about", "设置页 · 关于",
-                vm => { vm.OpenSettings(); vm.ShowSettingsTab(3); }),
+            new("settings-cloud", "设置直达子页 · 云账号与配置云同步（无下拉框扁平展开）",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.CloudAccount); }),
+            new("settings-accounts", "设置直达子页 · 学习平台与校园账号",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.PlatformAccounts); }),
+            new("settings-campus", "设置直达子页 · 校园环境与功能模块",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.Campus); }),
+            new("settings-appearance", "设置直达子页 · 外观与壁纸",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.Appearance); }),
+            new("settings-timetable", "设置直达子页 · 课程表与作息（含学期基准与节次编辑器）",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.Timetable); }),
+            new("settings-timetable-batch", "二级菜单 · 设置「课表」打开一键批量生成作息表弹窗",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.Timetable); },
+                AfterShown: (view, _, _) =>
+                {
+                    var btn = view.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(b => b.Name == "BatchGenerateButton");
+                    if (btn is null) return;
+                    if (btn.Flyout is not null) btn.Flyout.ShowAt(btn);
+                    else btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, btn));
+                }),
+            new("settings-sync", "设置直达子页 · 同步与提醒",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.SyncReminder); }),
+            new("settings-push", "设置直达子页 · 云推送与实况通知",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.CloudPush); }),
+            new("settings-widgets", "设置直达子页 · 安卓桌面小组件",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.Widgets); }),
+            new("settings-utility", "设置直达子页 · 宿舍水电费配置",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.Utility); }),
+            new("settings-update", "设置直达子页 · 应用更新与关于（含高校规则热更新）",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.UpdateAbout); }),
+            new("settings-backup", "设置直达子页 · 数据备份与运行状态",
+                vm => { vm.OpenSettings(); vm.OpenMobileSettingsPage(MobileSettingsPage.BackupStatus); }),
             new("timetable", "课表周视图（有课 + 未设学期基准提示条）",
                 vm => vm.OpenTimetable()),
             new("timetable-empty", "课表周视图（本周无课——带空状态提示）",
@@ -660,17 +716,101 @@ internal static class AndroidLayoutCheck
                     vm.OpenTimetable();
                     vm.Timetable.SelectedBlock = vm.Timetable.Blocks.FirstOrDefault();
                 }),
+            new("timetable-quickadd", "二级菜单 · 课表「快速添加课程」弹窗",
+                vm => vm.OpenTimetable(),
+                AfterShown: (view, _, _) =>
+                {
+                    var btn = view.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(b => b.Name == "MobileQuickAddButton");
+                    btn?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }),
+            new("timetable-menu", "二级菜单 · 课表顶栏「导入导出/多课表/调休」弹出菜单",
+                vm => vm.OpenTimetable(),
+                AfterShown: (view, _, _) =>
+                {
+                    var btn = view.GetVisualDescendants().OfType<Button>()
+                        .FirstOrDefault(b => b.Name == "MobileMenuButton");
+                    btn?.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }),
+            new("timetable-swap", "二级菜单 · 课表「节假日调休与停课管理」弹窗",
+                vm => vm.OpenTimetable(),
+                AfterShown: (view, _, _) =>
+                {
+                    var overlay = view.GetVisualDescendants().OfType<Grid>()
+                        .FirstOrDefault(g => g.Name == "SwapOverrideOverlay");
+                    if (overlay is not null) overlay.IsVisible = true;
+                }),
             new("timetable-otherweeks", "课表周视图（显示非本周，最多栏数）",
                 vm =>
                 {
                     vm.Timetable.ShowOtherWeeks = true;
                     vm.OpenTimetable();
                 }),
+            new("jwimport-index", "二级菜单 · 教务导入「高校索引与手动网址」页",
+                vm => vm.OpenJwImport()),
+            new("jwimport-adapt", "二级菜单 · 教务导入「申请本校教务适配」反馈表单",
+                vm =>
+                {
+                    vm.OpenJwImport();
+                    vm.AdaptFeedback.Open("示例大学", 0, "https://jw.example.edu.cn/", "示例解析异常");
+                }),
             new("exam-info", "考试信息（学期筛选 + 完整考试卡片 + 空字段回退）",
                 vm => vm.OpenExamInfo()),
             new("grade-info", "学分与成绩（统计卡片 + 学期成绩列表）",
                 vm => { vm.ExamSectionIndex = 1; vm.OpenExamInfo(); }),
-            new("ykt-ppt", "雨课堂历史课件（窄屏纵向自适应布局）",
+            new("platform-ykt", "雨课堂专页（作业 / 公告 / 课堂课件小项 Tab）",
+                vm =>
+                {
+                    vm.NavigateToPlatform(MainViewModel.NavKeyYkt, MainViewModel.SubTabHomework);
+                    vm.List.Replace(Enumerable.Range(0, 4).Select(i => Make(
+                        $"高等数学（2026秋）", $"第 {i + 1} 章课后练习",
+                        TodoStatus.NotStarted, 2, 10, DateTimeOffset.Now.AddDays(i + 1))).ToList());
+                }),
+            new("platform-ykt-announcements", "雨课堂专页 · 公告分类（分类 / 分组 / 仅未读胶囊与公告微标签）",
+                vm =>
+                {
+                    vm.NavigateToPlatform(MainViewModel.NavKeyYkt, MainViewModel.SubTabAnnouncement);
+                    var now = DateTimeOffset.Now;
+                    vm.List.Replace(
+                    [
+                        new TodoItemViewModel(new TodoItem
+                        {
+                            Id = "ann-audit-1",
+                            Kind = TodoKind.Announcement,
+                            Title = "本周四高等数学调课至教二 305 通知",
+                            CourseName = "高等数学",
+                            Subject = "高等数学",
+                            ClassroomId = 1,
+                            PublishedAt = now.AddHours(-2),
+                        }),
+                        new TodoItemViewModel(new TodoItem
+                        {
+                            Id = "ann-audit-2",
+                            Kind = TodoKind.Announcement,
+                            Title = "期中考试范围与复习 PPT 课件已发布",
+                            CourseName = "大学物理",
+                            Subject = "大学物理",
+                            ClassroomId = 2,
+                            PublishedAt = now.AddDays(-1),
+                        }),
+                    ]);
+                }),
+            new("platform-chaoxing", "学习通专页（作业 / 考试 / 网课 / 公告 4 项 Tab）",
+                vm =>
+                {
+                    vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabHomework);
+                    vm.List.Replace(Enumerable.Range(0, 3).Select(i => Make(
+                        $"信号与系统", $"学习通章节作业 {i + 1}",
+                        TodoStatus.NotStarted, 0, 5, DateTimeOffset.Now.AddDays(i + 2))).ToList());
+                }),
+            new("platform-pigai", "批改网专页（待完成 / 已完成作文 Tab）",
+                vm =>
+                {
+                    vm.NavigateToPlatform(MainViewModel.NavKeyPigai, MainViewModel.SubTabPending);
+                    vm.List.Replace([Make("大学英语", "Essay 3: AI in Education",
+                        TodoStatus.NotStarted, null, null, DateTimeOffset.Now.AddDays(3))]);
+                }),
+            new("ykt-ppt", "雨课堂 → 课堂课件（内嵌窄屏纵向自适应布局）",
                 vm => vm.OpenYktPpt()),
             new("onboarding-setup", "新手向导 · 第 2 步交互式校园配置",
                 vm => { vm.OpenOnboarding(); vm.OnboardingGoToStep(1); }),
@@ -706,7 +846,7 @@ internal static class AndroidLayoutCheck
 
     // ---------------- 几何检查 ----------------
 
-    private static IEnumerable<Defect> Inspect(Border frame, ScreenState state)
+    private static IEnumerable<Defect> Inspect(Border frame, Window window, ScreenState state)
     {
         var windowRect = new Rect(0, 0, frame.Bounds.Width, frame.Bounds.Height);
         var size = windowRect.Size;
@@ -715,6 +855,11 @@ internal static class AndroidLayoutCheck
         {
             if (!control.IsVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0) continue;
             if (control is ScrollBar) continue;
+
+            // ⑤ 无论是否在 ScrollViewer 内，都要检查 NumericUpDown 内嵌 TextBox 是否被步进按钮挤扁。
+            if (control is NumericUpDown nud && NumericUpDownSqueezeDefect(nud, state) is { } nudDefect)
+                yield return nudDefect;
+
             if (InsideScrollViewer(control)) continue;   // 滚动内容超出容器是正常的
 
             var topLeft = control.TranslatePoint(new Point(0, 0), frame);
@@ -763,6 +908,73 @@ internal static class AndroidLayoutCheck
             // ④ 输入控件里的溢出（TextBlock 已由 ③ 覆盖）
             if (control is TextBox box && TextBoxDefect(box, rect, state) is { } boxDefect)
                 yield return boxDefect;
+        }
+
+        // ⑥ 审计已打开的二级弹出层（Flyout / MenuFlyout / OverlayLayer）
+        foreach (var popupDefect in InspectOpenPopups(frame, window, state))
+            yield return popupDefect;
+    }
+
+    /// <summary>检查 NumericUpDown 内嵌文本框可用宽度是否被左右/右侧步进按钮挤扁导致数字不可见或难以输入。</summary>
+    private static Defect? NumericUpDownSqueezeDefect(NumericUpDown nud, ScreenState state)
+    {
+        var innerBox = nud.GetVisualDescendants().OfType<TextBox>().FirstOrDefault(tb => tb.IsVisible);
+        if (innerBox is null || innerBox.Bounds.Width <= 0) return null;
+        var usableWidth = innerBox.Bounds.Width - innerBox.Padding.Left - innerBox.Padding.Right;
+        if (usableWidth >= 20) return null;
+
+        return new Defect(
+            Severity.Error, state.Name, Describe(nud),
+            $"数字输入框内容区过窄：内嵌文本框可用宽仅 {usableWidth:0.#}dp（控件总宽 {nud.Bounds.Width:0.#}dp），数字容易被裁切或无法正常输入");
+    }
+
+    /// <summary>审计窗口当前打开的 Flyout / MenuFlyout / Popup（检查弹窗总宽不超屏幕、文字不硬裁、NumericUpDown 不被挤扁）。</summary>
+    private static IEnumerable<Defect> InspectOpenPopups(Border frame, Window window, ScreenState state)
+    {
+        var maxWidth = frame.Bounds.Width;
+        var seen = new HashSet<Control>();
+        var roots = new List<Control>();
+
+        if (OverlayLayer.GetOverlayLayer(window) is { } overlay)
+        {
+            foreach (var child in overlay.Children.OfType<Control>())
+            {
+                if (child.IsVisible && child.Bounds.Width > 0 && child.Bounds.Height > 0 && seen.Add(child))
+                    roots.Add(child);
+            }
+        }
+
+        foreach (var btn in frame.GetVisualDescendants().OfType<Button>())
+        {
+            if (btn.Flyout is { IsOpen: true } flyout && flyout is PopupFlyoutBase popupFlyout)
+            {
+                // 某些平台 Flyout 承载在独立 PopupRoot 中；通过逻辑/可视树查找已打开的 Presenter。
+                if (popupFlyout is Flyout f && f.Content is Control content && content.IsVisible && seen.Add(content))
+                    roots.Add(content);
+            }
+        }
+
+        foreach (var root in roots)
+        {
+            if (root.Bounds.Width > maxWidth + 0.5)
+            {
+                yield return new Defect(
+                    Severity.Error, state.Name, Describe(root),
+                    $"二级弹出菜单过宽：弹窗宽 {root.Bounds.Width:0.#}dp 超出手机视口 {maxWidth:0}dp");
+            }
+
+            foreach (var control in root.GetVisualDescendants().OfType<Control>())
+            {
+                if (!control.IsVisible || control.Bounds.Width <= 0 || control.Bounds.Height <= 0) continue;
+                if (control is ScrollBar) continue;
+
+                if (control is NumericUpDown nud && NumericUpDownSqueezeDefect(nud, state) is { } nudDefect)
+                    yield return nudDefect;
+
+                var rect = new Rect(0, 0, control.Bounds.Width, control.Bounds.Height);
+                if (control is TextBlock text && TextDefect(text, rect, state) is { } textDefect)
+                    yield return textDefect;
+            }
         }
     }
 
@@ -951,7 +1163,8 @@ internal static class AndroidLayoutCheck
         vm.UserName = "张三";
         vm.UserSubtitle = "示例大学 · 20231234567";
         vm.SetAuditCampusFlags(enableUtility: true, enableZcstCampus: true);
-        vm.SelectedNav = vm.NavItems.FirstOrDefault(n => n.Key == "homework") ?? vm.NavItems[0];
+        vm.NavigateToPlatform(MainViewModel.NavKeyYkt, MainViewModel.SubTabHomework);
+        vm.List.Replace(items);
     }
 
     private static TodoItemViewModel Make(

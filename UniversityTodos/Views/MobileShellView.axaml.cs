@@ -1,8 +1,12 @@
 using System;
 using System.Linq;
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using UniversityTodos.ViewModels;
 
 namespace UniversityTodos.Views;
@@ -25,12 +29,14 @@ public partial class MobileShellView : UserControl
         MobileTodoList.AddTodoRequested += (_, _) => OpenManualEditor();
         MobileTodoList.AddHandler(PointerPressedEvent, OnTodoPointerPressed, RoutingStrategies.Tunnel);
         MobileTodoList.AddHandler(PointerReleasedEvent, OnTodoPointerReleased, RoutingStrategies.Tunnel);
+        DrawerPanel.AddHandler(PointerPressedEvent, OnDrawerPointerPressed, RoutingStrategies.Tunnel);
+        DrawerPanel.AddHandler(PointerReleasedEvent, OnDrawerPointerReleased, RoutingStrategies.Tunnel);
     }
 
     private NativeWebView? _examWebView;
     private TimetableView? _timetableView;
     private ElectricityView? _electricityView;
-    private SettingsView? _settingsView;
+    private MobileSettingsView? _settingsView;
     private ExamInfoView? _examInfoView;
     private YktPptView? _yktPptView;
     private JwImportView? _jwImportView;
@@ -39,9 +45,12 @@ public partial class MobileShellView : UserControl
     private bool _examWebReady;
     private bool _trackingDrawerGesture;
     private Avalonia.Point _drawerGestureStart;
+    private bool _trackingDrawerCloseGesture;
+    private Avalonia.Point _drawerCloseStart;
 
     /// <summary>当前挂上的 PropertyChanged 处理器；退订必须用同一个委托实例。</summary>
     private System.ComponentModel.PropertyChangedEventHandler? _vmHandler;
+    private EventHandler<string>? _launchTargetHandler;
 
     private MainViewModel? Vm => DataContext as MainViewModel;
 
@@ -73,7 +82,7 @@ public partial class MobileShellView : UserControl
             else if (e.PropertyName == nameof(MainViewModel.DrawerOpen))
             {
                 UpdateDrawerContent();
-                if (vm.DrawerOpen) SwipeTransition.Play(DrawerPanel, -300);
+                if (vm.DrawerOpen) SwipeTransition.Play(DrawerPanel, -316);
             }
             else if (e.PropertyName == nameof(MainViewModel.TimetableOpen))
             {
@@ -102,7 +111,7 @@ public partial class MobileShellView : UserControl
             {
                 UpdateJwImportPage();
             }
-            else if (e.PropertyName == nameof(MainViewModel.SelectedItem))
+            else if (e.PropertyName is nameof(MainViewModel.SelectedItem) or nameof(MainViewModel.HasDetailSelection))
             {
                 UpdateDetailPage();
             }
@@ -126,13 +135,82 @@ public partial class MobileShellView : UserControl
         UpdateDrawerContent();
         UpdateLoginPage();
         if (vm.ExamWebUrl is not null) NavigateExamWeb();
+        HookLaunchTarget();
+        ConsumePendingLaunchTarget();
     }
 
     private void UnhookVm()
     {
+        UnhookLaunchTarget();
         if (_vmHandler is null) return;
         if (DataContext is MainViewModel vm) vm.PropertyChanged -= _vmHandler;
         _vmHandler = null;
+    }
+
+    private void HookLaunchTarget()
+    {
+        UnhookLaunchTarget();
+        _launchTargetHandler = (_, target) => HandleLaunchTarget(target);
+        MainViewModel.MobileLaunchTargetRequested += _launchTargetHandler;
+    }
+
+    private void UnhookLaunchTarget()
+    {
+        if (_launchTargetHandler is null) return;
+        MainViewModel.MobileLaunchTargetRequested -= _launchTargetHandler;
+        _launchTargetHandler = null;
+    }
+
+    private void ConsumePendingLaunchTarget()
+    {
+        if (MainViewModel.ConsumePendingMobileLaunchTarget() is { } target)
+            HandleLaunchTarget(target);
+    }
+
+    private void HandleLaunchTarget(string target)
+    {
+        if (Vm is not { } vm) return;
+
+        // 先消费掉可能残留的挂起标记，避免附加可视树时二次触发。
+        _ = MainViewModel.ConsumePendingMobileLaunchTarget();
+
+        CloseManualEditor();
+        vm.DrawerOpen = false;
+        vm.SelectedItem = null;
+        if (vm.SettingsOpen) vm.SettingsOpen = false;
+        if (vm.ExamInfoOpen) vm.CloseExamInfo();
+        if (vm.YktPptOpen) vm.CloseYktPpt();
+        if (vm.JwImportOpen) vm.CloseJwImport();
+        if (vm.ElectricityOpen) vm.CloseElectricityCommand.Execute(null);
+
+        if (target == "timetable")
+        {
+            var nav = vm.NavItems.FirstOrDefault(n => n.Key == "timetable");
+            if (nav is not null)
+            {
+                vm.SelectedNav = nav;
+                vm.OnNavChanged();
+            }
+            else
+            {
+                vm.OpenTimetable();
+            }
+        }
+        else
+        {
+            if (vm.TimetableOpen) vm.CloseTimetable();
+            var nav = vm.NavItems.FirstOrDefault(n => n.Key == "myday")
+                      ?? vm.NavItems.FirstOrDefault();
+            if (nav is not null)
+            {
+                vm.SelectedNav = nav;
+                vm.OnNavChanged();
+            }
+            if (target == "quick_add")
+                OpenManualEditor();
+        }
+
+        SyncMobileNav();
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
@@ -140,6 +218,9 @@ public partial class MobileShellView : UserControl
         base.OnDetachedFromVisualTree(e);
         UnhookVm();
         UnhookBackRequested();
+        UnhookSystemInsets();
+        UnhookTrimMemory();
+        CancelDrawerPrewarm();
         CloseExamWebView();
         TimetableContentHost.Content = null;
         _timetableView = null;
@@ -161,6 +242,39 @@ public partial class MobileShellView : UserControl
     }
 
     private Avalonia.Controls.TopLevel? _hookedTopLevel;
+    private static readonly object InsetsGate = new();
+    private static Thickness _platformSafeAreaPadding;
+    private static double _platformImeExtraBottom;
+    private static event Action? PlatformInsetsChanged;
+
+    /// <summary>
+    /// 由 Android MainActivity 的原生 WindowInsetsListener 调用：
+    /// 传入已按 DisplayMetrics.Density 换算为准确 DIP 的系统栏/挖孔安全区与软键盘额外底距，
+    /// 绕开 Avalonia 12 AndroidInsetsManager 的旧版 Translucent 灰条与像素单位换算偏差。
+    /// </summary>
+    public static void UpdatePlatformSystemInsets(Thickness safeAreaDip, double imeExtraBottomDip)
+    {
+        lock (InsetsGate)
+        {
+            if (_platformSafeAreaPadding == safeAreaDip
+                && Math.Abs(_platformImeExtraBottom - imeExtraBottomDip) < 0.5)
+                return;
+            _platformSafeAreaPadding = safeAreaDip;
+            _platformImeExtraBottom = imeExtraBottomDip;
+        }
+        Dispatcher.UIThread.Post(() => PlatformInsetsChanged?.Invoke());
+    }
+
+    private Action? _insetsChangedHandler;
+    private Action<bool>? _trimMemoryHandler;
+    private System.Threading.CancellationTokenSource? _drawerPrewarmCts;
+    private static event Action<bool>? PlatformTrimMemoryRequested;
+
+    /// <summary>由 AndroidApp.OnTrimMemory 调用：退后台或低内存时释放当前不可见的缓存子页，降低常驻 PSS。</summary>
+    public static void NotifyPlatformTrimMemory(bool aggressive)
+    {
+        Dispatcher.UIThread.Post(() => PlatformTrimMemoryRequested?.Invoke(aggressive));
+    }
 
     /// <summary>
     /// 接管系统返回键（<see cref="Avalonia.Controls.TopLevel.BackRequested"/>）：
@@ -181,11 +295,162 @@ public partial class MobileShellView : UserControl
         // DataContext 可能在构造之后才由父级传下来；这里补一次同步，订阅仍只走 HookVm。
         SyncMobileNav();
         UnhookBackRequested();
+        UnhookSystemInsets();
         if (Avalonia.Controls.TopLevel.GetTopLevel(this) is { } top)
         {
             _hookedTopLevel = top;
             top.BackRequested += OnBackRequested;
         }
+        HookSystemInsets();
+        HookTrimMemory();
+        ScheduleDrawerPrewarm();
+        ConsumePendingLaunchTarget();
+    }
+
+    private void ScheduleDrawerPrewarm()
+    {
+        if (App.DeferInitialLoad || _sidebarView is not null) return;
+        CancelDrawerPrewarm();
+        var cts = _drawerPrewarmCts = new System.Threading.CancellationTokenSource();
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                await System.Threading.Tasks.Task.Delay(900, cts.Token).ConfigureAwait(false);
+                if (cts.IsCancellationRequested) return;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (cts.IsCancellationRequested || _sidebarView is not null || Vm is null) return;
+                    _sidebarView = new SidebarView();
+                    DrawerContentHost.Content = _sidebarView;
+                }, DispatcherPriority.Background);
+            }
+            catch (System.OperationCanceledException) { }
+        });
+    }
+
+    private void CancelDrawerPrewarm()
+    {
+        var prev = System.Threading.Interlocked.Exchange(ref _drawerPrewarmCts, null);
+        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+    }
+
+    private void HookTrimMemory()
+    {
+        UnhookTrimMemory();
+        _trimMemoryHandler = TrimHiddenSubpages;
+        PlatformTrimMemoryRequested += _trimMemoryHandler;
+    }
+
+    private void UnhookTrimMemory()
+    {
+        if (_trimMemoryHandler is null) return;
+        PlatformTrimMemoryRequested -= _trimMemoryHandler;
+        _trimMemoryHandler = null;
+    }
+
+    private void TrimHiddenSubpages(bool aggressive)
+    {
+        var vm = Vm;
+        if (vm is null) return;
+
+        // 保留当前正在看的页面，释放不可见的重量级缓存子页视觉树以归还 Mono/Skia 内存。
+        if (!vm.SettingsOpen && _settingsView is not null)
+        {
+            SettingsContentHost.Content = null;
+            _settingsView = null;
+        }
+        if (!vm.ElectricityOpen && _electricityView is not null)
+        {
+            ElectricityContentHost.Content = null;
+            _electricityView = null;
+        }
+        if (!vm.ExamInfoOpen && _examInfoView is not null)
+        {
+            ExamInfoContentHost.Content = null;
+            _examInfoView = null;
+        }
+        if (!vm.YktPptOpen && _yktPptView is not null)
+        {
+            YktPptContentHost.Content = null;
+            _yktPptView = null;
+        }
+        if (!vm.JwImportOpen && _jwImportView is not null)
+        {
+            JwImportContentHost.Content = null;
+            _jwImportView = null;
+        }
+        if (!vm.HasDetailSelection && _detailView is not null)
+        {
+            DetailContentHost.Content = null;
+            _detailView = null;
+        }
+        if (aggressive && !vm.TimetableOpen && _timetableView is not null)
+        {
+            TimetableContentHost.Content = null;
+            _timetableView = null;
+        }
+    }
+
+    private void HookSystemInsets()
+    {
+        _insetsChangedHandler = ApplySystemInsets;
+        PlatformInsetsChanged += _insetsChangedHandler;
+        ApplySystemInsets();
+    }
+
+    private void UnhookSystemInsets()
+    {
+        if (_insetsChangedHandler is not null)
+        {
+            PlatformInsetsChanged -= _insetsChangedHandler;
+            _insetsChangedHandler = null;
+        }
+    }
+
+    /// <summary>
+    /// 按层精细分发全面屏安全区（顶部状态栏/挖孔区 + 底部小白条/三键导航栏 + 软键盘）：
+    /// 页面底色与底部导航栏底色无缝延伸至屏幕边缘，而所有可交互内容与文字严格留在安全区内。
+    /// </summary>
+    private void ApplySystemInsets()
+    {
+        Thickness safe;
+        double imeExtra;
+        lock (InsetsGate)
+        {
+            safe = _platformSafeAreaPadding;
+            imeExtra = _platformImeExtraBottom;
+        }
+
+        var left = Math.Max(0, safe.Left);
+        var top = Math.Max(0, safe.Top);
+        var right = Math.Max(0, safe.Right);
+        var bottom = Math.Max(0, safe.Bottom);
+        imeExtra = Math.Max(0, imeExtra);
+
+        // 顶部内容区（底栏位于 Grid.Row=1 承接底部安全区；软键盘弹出时适当补底避免遮挡输入框）
+        var topSurfacePad = new Thickness(left, top, right, 0);
+        MobileTodoList.Padding = topSurfacePad;
+        TimetableContentHost.Padding = topSurfacePad;
+        ElectricityContentHost.Padding = topSurfacePad;
+        SettingsContentHost.Padding = new Thickness(left, top, right, imeExtra > 0 ? Math.Max(0, imeExtra - 68) : 0);
+
+        // 底部导航栏：背景延伸到底部小白条下方，图标与文字整体上移避让手势条
+        MobileNavBar.Padding = new Thickness(left, 4, right, 4 + bottom);
+
+        // 全屏覆盖层（Grid.RowSpan=2）：不透明底色铺满全面屏，内部内容区四边避让安全区与软键盘
+        var overlayBottom = bottom + imeExtra;
+        var fullSafePad = new Thickness(left, top, right, overlayBottom);
+        ExamInfoContentHost.Padding = fullSafePad;
+        YktPptContentHost.Padding = fullSafePad;
+        JwImportContentHost.Padding = fullSafePad;
+        DetailOverlayGrid.Margin = new Thickness(left, top, right, bottom);
+        ExamWebGrid.Margin = fullSafePad;
+        LoginOverlayGrid.Margin = fullSafePad;
+        ManualEditorOverlay.Padding = fullSafePad;
+
+        // 侧边抽屉：底色延伸到顶部状态栏与底部手势条，内部导航项避让左上/底安全区
+        DrawerContentHost.Padding = new Thickness(left, top, 0, bottom);
     }
 
     private void UnhookBackRequested()
@@ -220,9 +485,16 @@ public partial class MobileShellView : UserControl
             e.Handled = true;
             return;
         }
-        if (vm.SelectedItem is not null) { vm.SelectedItem = null; e.Handled = true; return; }
+        if (vm.HasDetailSelection)
+        {
+            vm.SelectedItem = null;
+            vm.List.ClearCourseSelection();
+            e.Handled = true;
+            return;
+        }
         if (vm.TimetableOpen)
         {
+            if (_timetableView?.CloseOverlaysIfOpen() == true) { e.Handled = true; return; }
             if (vm.Timetable.HasSelection) vm.Timetable.SelectedBlock = null;
             else vm.CloseTimetable();
             e.Handled = true;
@@ -235,12 +507,9 @@ public partial class MobileShellView : UserControl
 
     private void UpdateTimetablePage()
     {
-        if (Vm?.TimetableOpen != true)
-        {
-            TimetableContentHost.Content = null;
-            return;
-        }
+        if (Vm?.TimetableOpen != true) return;
 
+        // 首次打开时懒创建并保持挂载，切换标签只走 IsVisible，避免每次切课表都整树卸载重建。
         _timetableView ??= new TimetableView { CompactMode = true };
         if (!ReferenceEquals(TimetableContentHost.Content, _timetableView))
             TimetableContentHost.Content = _timetableView;
@@ -248,11 +517,7 @@ public partial class MobileShellView : UserControl
 
     private void UpdateElectricityPage()
     {
-        if (Vm?.ElectricityOpen != true)
-        {
-            ElectricityContentHost.Content = null;
-            return;
-        }
+        if (Vm?.ElectricityOpen != true) return;
 
         _electricityView ??= new ElectricityView { CompactMode = true };
         if (!ReferenceEquals(ElectricityContentHost.Content, _electricityView))
@@ -262,7 +527,7 @@ public partial class MobileShellView : UserControl
     private void UpdateSettingsPage()
     {
         if (Vm?.SettingsOpen != true) return;
-        _settingsView ??= new SettingsView { CompactMode = true };
+        _settingsView ??= new MobileSettingsView();
         if (!ReferenceEquals(SettingsContentHost.Content, _settingsView))
             SettingsContentHost.Content = _settingsView;
     }
@@ -293,7 +558,7 @@ public partial class MobileShellView : UserControl
 
     private void UpdateDetailPage()
     {
-        if (Vm?.SelectedItem is null) return;
+        if (Vm?.HasDetailSelection != true) return;
         _detailView ??= new TodoDetailView { CompactMode = true };
         if (!ReferenceEquals(DetailContentHost.Content, _detailView))
             DetailContentHost.Content = _detailView;
@@ -376,7 +641,7 @@ public partial class MobileShellView : UserControl
     }
 
     /// <summary>
-    /// 底部导航点击：待办统一映射到 NavItems 的 key=all，
+    /// 底部导航点击：待办统一映射到 NavItems 的 key=myday，
     /// 课表/电费/设置复用原逻辑；不复制筛选逻辑，也不新增业务导航状态。
     /// </summary>
     private void OnMobileNavClick(object? sender, RoutedEventArgs e)
@@ -396,7 +661,7 @@ public partial class MobileShellView : UserControl
         }
         else
         {
-            var navKey = key == "todo" ? "all" : key;
+            var navKey = key == "todo" ? "myday" : key;
             var nav = vm.NavItems.FirstOrDefault(n => n.Key == navKey);
             if (nav is null) return;
             vm.SelectedNav = nav;
@@ -473,7 +738,11 @@ public partial class MobileShellView : UserControl
     private void OnTodoPointerPressed(object? sender, PointerPressedEventArgs e)
     {
         if (!e.Pointer.IsPrimary || Vm is not { } vm || vm.DrawerOpen
-            || vm.SettingsOpen || vm.TimetableOpen || vm.ElectricityOpen || vm.JwImportOpen || vm.SelectedItem is not null)
+            || vm.SettingsOpen || vm.TimetableOpen || vm.ElectricityOpen || vm.JwImportOpen || vm.HasDetailSelection)
+            return;
+
+        // 避开横向可滚动容器（如「我的一天」顶部横向 Bento 卡片）与文本输入控件，防止横滑卡片误触抽屉。
+        if (IsInsideHorizontalScrollOrInput(e.Source as Visual, MobileTodoList))
             return;
 
         _trackingDrawerGesture = true;
@@ -489,14 +758,53 @@ public partial class MobileShellView : UserControl
         var end = e.GetCurrentPoint(MobileTodoList).Position;
         var dx = end.X - _drawerGestureStart.X;
         var dy = Math.Abs(end.Y - _drawerGestureStart.Y);
-        if (dy > 40) return;
+        if (dy > 52) return;
 
-        // 主列表向左滑直接呼出；同时保留主流系统的左边缘右滑手势。
-        if (dx <= -60 || (dx >= 60 && _drawerGestureStart.X <= 24))
+        // 支持主列表任意非边缘区域向右滑呼出抽屉（规避全面屏系统左边缘返回手势），并兼容原有向左滑手势。
+        if ((dx >= 56 && dx > dy * 1.35) || (dx <= -60 && -dx > dy * 1.35))
         {
             vm.DrawerOpen = true;
             e.Handled = true;
         }
+    }
+
+    private void OnDrawerPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (!e.Pointer.IsPrimary || Vm is not { DrawerOpen: true }) return;
+        _trackingDrawerCloseGesture = true;
+        _drawerCloseStart = e.GetCurrentPoint(DrawerPanel).Position;
+    }
+
+    private void OnDrawerPointerReleased(object? sender, PointerReleasedEventArgs e)
+    {
+        if (!_trackingDrawerCloseGesture || !e.Pointer.IsPrimary) return;
+        _trackingDrawerCloseGesture = false;
+        if (Vm is not { DrawerOpen: true } vm) return;
+
+        var end = e.GetCurrentPoint(DrawerPanel).Position;
+        var dx = end.X - _drawerCloseStart.X;
+        var dy = Math.Abs(end.Y - _drawerCloseStart.Y);
+        if (dx <= -52 && -dx > dy * 1.35)
+        {
+            vm.DrawerOpen = false;
+            e.Handled = true;
+        }
+    }
+
+    private static bool IsInsideHorizontalScrollOrInput(Visual? source, Visual stopAt)
+    {
+        var current = source;
+        while (current is not null && !ReferenceEquals(current, stopAt))
+        {
+            if (current is TextBox or Slider)
+                return true;
+            if (current is ScrollViewer sv
+                && sv.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled
+                && sv.Extent.Width > sv.Viewport.Width + 2)
+                return true;
+            current = current.GetVisualParent();
+        }
+        return false;
     }
 
     /// <summary>点抽屉遮罩：收起抽屉。</summary>
@@ -508,7 +816,9 @@ public partial class MobileShellView : UserControl
     /// <summary>详情二级页的返回键。</summary>
     private void OnDetailBackClick(object? sender, RoutedEventArgs e)
     {
-        if (Vm is { } vm) vm.SelectedItem = null;
+        if (Vm is not { } vm) return;
+        vm.SelectedItem = null;
+        vm.List.ClearCourseSelection();
     }
 
     /// <summary>设置页的返回键。</summary>

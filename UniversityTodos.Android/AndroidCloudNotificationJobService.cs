@@ -60,7 +60,9 @@ internal sealed class AndroidCloudNotificationJobService : JobService
                     notifier,
                     cursorStore,
                     attribution: "云端后台提醒",
+                    deviceId: settings.CloudSyncDeviceId,
                     ct: cts.Token).ConfigureAwait(false);
+                await Widgets.AndroidWidgetUpdater.RefreshAllAsync(this).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

@@ -33,7 +33,9 @@ internal sealed class DateTimeField
     private readonly TimeSpan _defaultTime;
     private readonly TextBlock _summaryText;
     private readonly Button _summaryButton;
+    private readonly Border _popupCard;
     private readonly Popup _popup;
+    private readonly bool _mobile;
     private readonly Button _monthTitleButton;
     private readonly Button[] _dayButtons = new Button[42];
     private readonly DateTime[] _cellDates = new DateTime[42];
@@ -60,9 +62,11 @@ internal sealed class DateTimeField
         bool initiallySet,
         DateTime defaultDate,
         TimeSpan defaultTime,
-        string namePrefix)
+        string namePrefix,
+        bool mobile = false)
     {
         _fieldName = fieldName;
+        _mobile = mobile;
         _defaultDate = defaultDate.Date;
         _defaultTime = new TimeSpan(defaultTime.Hours, defaultTime.Minutes, 0);
 
@@ -81,17 +85,17 @@ internal sealed class DateTimeField
 
         var calIcon = new TextBlock
         {
-            Text = "\uF133",
+            Text = namePrefix.Equals("Remind", StringComparison.OrdinalIgnoreCase) ? "\uF0F3" : "\uF133",
             Classes = { "icon" },
-            FontSize = 12,
-            Margin = new Thickness(0, 0, 8, 0),
+            FontSize = mobile ? 13.5 : 12,
+            Margin = new Thickness(0, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Center,
             Foreground = Res("TodoTextTertiary", "#7A7A7A"),
         };
         _summaryText = new TextBlock
         {
             Name = $"{namePrefix}SummaryText",
-            FontSize = 13,
+            FontSize = mobile ? 14 : 13,
             VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
         };
@@ -107,6 +111,7 @@ internal sealed class DateTimeField
         var summaryContent = new Grid
         {
             ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
             Children = { calIcon, _summaryText, chevron },
         };
         Grid.SetColumn(_summaryText, 1);
@@ -116,11 +121,16 @@ internal sealed class DateTimeField
         {
             Name = $"{namePrefix}SummaryButton",
             Content = summaryContent,
-            Classes = { "outline" },
+            Classes = { "outline", "dt-summary-btn" },
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(11, 7),
+            Padding = mobile ? new Thickness(14, 10) : new Thickness(11, 7),
         };
+        if (mobile)
+        {
+            _summaryButton.MinHeight = 46;
+            _summaryButton.CornerRadius = new CornerRadius(14);
+        }
         ToolTip.SetTip(_summaryButton, "点击选择日期和时间");
         _summaryButton.Click += (_, _) => TogglePopup();
 
@@ -329,30 +339,32 @@ internal sealed class DateTimeField
         };
         Grid.SetColumn(confirm, 1);
 
-        var card = new Border
+        _popupCard = new Border
         {
             Name = $"{namePrefix}PopupCard",
-            Width = 252,
+            Width = mobile ? 304 : 252,
             // 为 BoxShadow（0 8 24 0）预留外边距，避免 Popup 宿主边界在左下/右下圆角处把阴影硬切出棱角。
-            Margin = new Thickness(12, 4, 12, 20),
+            Margin = mobile ? new Thickness(12, 8, 12, 20) : new Thickness(12, 4, 12, 20),
             Classes = { "dt-popup" },
             Child = new StackPanel
             {
-                Spacing = 6,
+                Spacing = mobile ? 10 : 6,
                 Children = { quickRow, calendarPanel, divider, timeRow, timePresetRow, _error, footer },
             },
         };
+        if (mobile)
+            _popupCard.Classes.Add("mobile");
 
         _popup = new Popup
         {
             Name = $"{namePrefix}Popup",
             PlacementTarget = _summaryButton,
-            Placement = PlacementMode.BottomEdgeAlignedLeft,
-            HorizontalOffset = -12,
-            VerticalOffset = 0,
+            Placement = mobile ? PlacementMode.Bottom : PlacementMode.BottomEdgeAlignedLeft,
+            HorizontalOffset = mobile ? 0 : -12,
+            VerticalOffset = mobile ? 2 : 0,
             IsLightDismissEnabled = true,
             ShouldUseOverlayLayer = true,
-            Child = card,
+            Child = _popupCard,
         };
 
         View = new Panel { Children = { _summaryButton, _popup } };
@@ -478,6 +490,8 @@ internal sealed class DateTimeField
         RenderCalendar();
         SyncTimeInputs();
         HideError();
+        if (_mobile && _summaryButton.Bounds.Width > 0)
+            _popupCard.Width = Math.Clamp(_summaryButton.Bounds.Width, 280, 360);
         _popup.IsOpen = true;
     }
 

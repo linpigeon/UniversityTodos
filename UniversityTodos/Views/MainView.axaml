@@ -14,9 +14,11 @@
     壁纸与遮罩层与桌面 MainWindow 同款：壁纸（可选）→ 遮罩 → 内容。
   -->
   <Panel>
-    <Image Source="{Binding WallpaperImage}" Stretch="UniformToFill"
+    <Image Source="{Binding EffectiveMobileWallpaper}" Stretch="UniformToFill"
+           RenderOptions.BitmapInterpolationMode="LowQuality"
            IsVisible="{Binding HasWallpaper}" />
-    <Border Background="{Binding VeilBrush}" Opacity="{Binding VeilOpacity}" />
+    <Border Background="{Binding VeilBrush}" Opacity="{Binding VeilOpacity}"
+            IsVisible="{Binding ShowDynamicMobileVeil}" />
     <ContentControl Name="ShellHost" />
     <views:OnboardingOverlayView />
   </Panel>

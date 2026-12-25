@@ -315,6 +315,75 @@ function validatePeriodSlot(slot, fallbackPeriod) {
   return { period, startTime, endTime };
 }
 
+function validateScheduleItemDto(raw, fallbackIdx) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, 120) : '';
+  if (!name) return null;
+  const weekday = Number.isInteger(raw.weekday) ? Math.min(7, Math.max(1, raw.weekday)) : 1;
+  const startPeriod = Number.isInteger(raw.startPeriod) ? Math.min(30, Math.max(1, raw.startPeriod)) : 1;
+  const endPeriod = Number.isInteger(raw.endPeriod) ? Math.min(30, Math.max(startPeriod, raw.endPeriod)) : startPeriod;
+  const startWeek = Number.isInteger(raw.startWeek) ? Math.min(30, Math.max(1, raw.startWeek)) : 1;
+  const endWeek = Number.isInteger(raw.endWeek) ? Math.min(30, Math.max(startWeek, raw.endWeek)) : startWeek;
+  const rawParity = typeof raw.weekParity === 'string' ? raw.weekParity.trim() : 'Every';
+  const weekParity = ['Every', 'Odd', 'Even'].includes(rawParity) ? rawParity : 'Every';
+  const timeRe = /^\d{2}:\d{2}$/;
+  const startTime = typeof raw.startTime === 'string' && timeRe.test(raw.startTime.trim()) ? raw.startTime.trim() : '08:00';
+  const endTime = typeof raw.endTime === 'string' && timeRe.test(raw.endTime.trim()) ? raw.endTime.trim() : '09:40';
+  const out = {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 96) : `item-${fallbackIdx + 1}`,
+    name,
+    weekday,
+    startPeriod,
+    endPeriod,
+    startWeek,
+    endWeek,
+    weekParity,
+    startTime,
+    endTime,
+    term: Number.isInteger(raw.term) ? raw.term : 0,
+  };
+  if (typeof raw.teacher === 'string' && raw.teacher.trim()) out.teacher = raw.teacher.trim().slice(0, 80);
+  if (typeof raw.location === 'string' && raw.location.trim()) out.location = raw.location.trim().slice(0, 120);
+  if (typeof raw.customColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(raw.customColor.trim())) {
+    out.customColor = raw.customColor.trim();
+  }
+  if (typeof raw.credit === 'number' && Number.isFinite(raw.credit) && raw.credit >= 0 && raw.credit <= 100) {
+    out.credit = raw.credit;
+  }
+  if (typeof raw.note === 'string' && raw.note.trim()) out.note = raw.note.trim().slice(0, 500);
+  return out;
+}
+
+function validateScheduleOverrideDto(raw, fallbackIdx) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rawDate = typeof raw.date === 'string' ? raw.date.trim() : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) return null;
+  const rawKind = typeof raw.kind === 'string' ? raw.kind.trim() : '';
+  if (!['CancelCourse', 'ModifyCourse', 'SwapWeekday'].includes(rawKind)) return null;
+  const out = {
+    id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : `ov-${fallbackIdx + 1}`,
+    date: rawDate,
+    kind: rawKind,
+    substituteWeekday: Number.isInteger(raw.substituteWeekday) ? Math.min(7, Math.max(0, raw.substituteWeekday)) : 0,
+  };
+  if (typeof raw.scheduleItemId === 'string' && raw.scheduleItemId.trim()) {
+    out.scheduleItemId = raw.scheduleItemId.trim().slice(0, 96);
+  }
+  if (typeof raw.overrideLocation === 'string' && raw.overrideLocation.trim()) {
+    out.overrideLocation = raw.overrideLocation.trim().slice(0, 120);
+  }
+  if (Number.isInteger(raw.overrideStartPeriod) && raw.overrideStartPeriod >= 1 && raw.overrideStartPeriod <= 30) {
+    out.overrideStartPeriod = raw.overrideStartPeriod;
+  }
+  if (Number.isInteger(raw.overrideEndPeriod) && raw.overrideEndPeriod >= 1 && raw.overrideEndPeriod <= 30) {
+    out.overrideEndPeriod = raw.overrideEndPeriod;
+  }
+  if (typeof raw.note === 'string' && raw.note.trim()) {
+    out.note = raw.note.trim().slice(0, 200);
+  }
+  return out;
+}
+
 function validateSchedulePayload(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw createBadRequest('schedule payload must be an object');
@@ -351,7 +420,123 @@ function validateSchedulePayload(payload) {
       });
     }
   }
-  return { termStartDate, periods, periodSchedules };
+
+  const out = { termStartDate, periods, periodSchedules };
+
+  if (Array.isArray(payload.items)) {
+    const items = [];
+    for (let i = 0; i < Math.min(payload.items.length, 400); i++) {
+      const item = validateScheduleItemDto(payload.items[i], i);
+      if (item) items.push(item);
+    }
+    out.items = items;
+  }
+
+  if (Array.isArray(payload.overrides)) {
+    const overrides = [];
+    for (let i = 0; i < Math.min(payload.overrides.length, 200); i++) {
+      const ov = validateScheduleOverrideDto(payload.overrides[i], i);
+      if (ov) overrides.push(ov);
+    }
+    out.overrides = overrides;
+  }
+
+  if (Number.isInteger(payload.totalWeeks) && payload.totalWeeks >= 1 && payload.totalWeeks <= 30) {
+    out.totalWeeks = payload.totalWeeks;
+  }
+
+  if (typeof payload.activeTimetableId === 'string' && payload.activeTimetableId.trim()) {
+    out.activeTimetableId = payload.activeTimetableId.trim().slice(0, 64);
+  }
+
+  if (Array.isArray(payload.timetables)) {
+    const timetables = [];
+    for (let i = 0; i < Math.min(payload.timetables.length, 12); i++) {
+      const tt = payload.timetables[i];
+      if (!tt || typeof tt !== 'object' || Array.isArray(tt)) continue;
+      const ttItems = [];
+      if (Array.isArray(tt.items)) {
+        for (let j = 0; j < Math.min(tt.items.length, 400); j++) {
+          const item = validateScheduleItemDto(tt.items[j], j);
+          if (item) ttItems.push(item);
+        }
+      }
+      const ttOverrides = [];
+      if (Array.isArray(tt.overrides)) {
+        for (let j = 0; j < Math.min(tt.overrides.length, 200); j++) {
+          const ov = validateScheduleOverrideDto(tt.overrides[j], j);
+          if (ov) ttOverrides.push(ov);
+        }
+      }
+      const ttRawDate = typeof tt.termStartDate === 'string' ? tt.termStartDate.trim() : '';
+      const ttEntry = {
+        id: typeof tt.id === 'string' && tt.id.trim() ? tt.id.trim().slice(0, 64) : `tt-${i + 1}`,
+        name: typeof tt.name === 'string' && tt.name.trim() ? tt.name.trim().slice(0, 64) : `课表 ${i + 1}`,
+        term: Number.isInteger(tt.term) ? tt.term : 0,
+        totalWeeks: Number.isInteger(tt.totalWeeks) ? Math.min(30, Math.max(1, tt.totalWeeks)) : 20,
+        items: ttItems,
+        overrides: ttOverrides,
+      };
+      if (/^\d{4}-\d{2}-\d{2}$/.test(ttRawDate)) {
+        ttEntry.termStartDate = ttRawDate;
+      }
+      timetables.push(ttEntry);
+    }
+    out.timetables = timetables;
+  }
+
+  return out;
+}
+
+function validateAppConfigPayload(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const cfg = {};
+  const strField = (key, maxLen) => {
+    if (typeof raw[key] === 'string') cfg[key] = raw[key].trim().slice(0, maxLen);
+  };
+  const boolField = (key) => {
+    if (typeof raw[key] === 'boolean') cfg[key] = raw[key];
+  };
+  const intField = (key, min, max) => {
+    if (Number.isInteger(raw[key])) cfg[key] = Math.min(max, Math.max(min, raw[key]));
+  };
+  const numField = (key, min, max) => {
+    if (typeof raw[key] === 'number' && Number.isFinite(raw[key])) {
+      cfg[key] = Math.min(max, Math.max(min, raw[key]));
+    }
+  };
+
+  strField('campusProfile', 32);
+  strField('yktBaseUrl', 300);
+  intField('universityId', 0, 100000000);
+  intField('term', 0, 999999);
+  strField('termStartDate', 20);
+  strField('schoolOaUrl', 500);
+  strField('jwLoginUrl', 500);
+  boolField('enableChaoxing');
+  boolField('enablePigai');
+  boolField('enableJwAcademic');
+  boolField('enableUtilityModule');
+  boolField('enableZcstCampusServices');
+  intField('themeModeIndex', 0, 10);
+  numField('wallpaperOpacityPercent', 0, 100);
+  boolField('openLinksInApp');
+  intField('listGroupModeIndex', 0, 10);
+  intField('listSortModeIndex', 0, 10);
+  intField('autoRefreshMinutes', 0, 1440);
+  intField('classReminderMinutes', 0, 240);
+  boolField('notifyOnNewHomework');
+  boolField('notifyDueSoon');
+  intField('dueSoonMinutes', 1, 10080);
+  boolField('notifyOverdueDaily');
+  strField('overdueDailyTime', 16);
+  boolField('cloudPushEnabled');
+  strField('electricityAccount', 64);
+  strField('electricityRoomLabel', 120);
+  numField('electricityLowThreshold', 0, 100000);
+  strField('updateSource', 16);
+
+  return Object.keys(cfg).length > 0 ? cfg : null;
 }
 
 function validateOverviewCardsPayload(payload) {
@@ -378,7 +563,21 @@ function validateOverviewCardsPayload(payload) {
       accentKind: typeof c.accentKind === 'string' && ['accent', 'warn', 'ok'].includes(c.accentKind) ? c.accentKind : 'accent',
     });
   }
-  return { cards };
+  const out = { cards };
+  if (Array.isArray(payload.widgetMiniCards)) {
+    const mini = [];
+    for (let i = 0; i < Math.min(payload.widgetMiniCards.length, 16); i++) {
+      if (typeof payload.widgetMiniCards[i] === 'string' && payload.widgetMiniCards[i].trim()) {
+        mini.push(payload.widgetMiniCards[i].trim().slice(0, 40));
+      }
+    }
+    out.widgetMiniCards = mini;
+  }
+  const appConfig = validateAppConfigPayload(payload.appConfig);
+  if (appConfig) {
+    out.appConfig = appConfig;
+  }
+  return out;
 }
 
 function validateManualTodoPayload(payload) {

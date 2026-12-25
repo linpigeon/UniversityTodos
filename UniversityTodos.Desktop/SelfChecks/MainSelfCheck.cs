@@ -31,7 +31,7 @@ internal static class MainSelfCheck
 
         if (vm.State == AppState.Ready)
         {
-            var navKey = Environment.GetEnvironmentVariable("UNIVERSITYTODOS_SELFCHECK_NAV") ?? "homework";
+            var navKey = Environment.GetEnvironmentVariable("UNIVERSITYTODOS_SELFCHECK_NAV") ?? MainViewModel.NavKeyYkt;
             vm.SelectedNav = vm.NavItems.FirstOrDefault(n => n.Key == navKey) ?? vm.NavItems[0];
             vm.OnNavChanged();
         }

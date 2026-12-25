@@ -26,6 +26,16 @@ public partial class YktPptView : UserControl
         set => SetValue(CompactModeProperty, value);
     }
 
+    public static readonly StyledProperty<bool> EmbeddedModeProperty =
+        AvaloniaProperty.Register<YktPptView, bool>(nameof(EmbeddedMode));
+
+    /// <summary>嵌入到「雨课堂 → 课堂课件」小项时隐藏自身顶标题并收紧上边距。</summary>
+    public bool EmbeddedMode
+    {
+        get => GetValue(EmbeddedModeProperty);
+        set => SetValue(EmbeddedModeProperty, value);
+    }
+
     private bool _stackedLayout;
 
     public YktPptView()
@@ -44,8 +54,8 @@ public partial class YktPptView : UserControl
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
-        if (change.Property == CompactModeProperty)
-            ApplyResponsiveLayout();
+        if (change.Property == CompactModeProperty || change.Property == EmbeddedModeProperty)
+            ApplyResponsiveLayout(force: true);
     }
 
     private void UpdateFolderExportVisibility()
@@ -57,17 +67,17 @@ public partial class YktPptView : UserControl
         BatchSeparatePdfButton.IsVisible = canPick;
     }
 
-    private void ApplyResponsiveLayout()
+    private void ApplyResponsiveLayout(bool force = false)
     {
         var width = Bounds.Width;
         var stacked = CompactMode || (width > 0 && width < 760);
-        if (stacked == _stackedLayout && width > 0) return;
+        if (!force && stacked == _stackedLayout && width > 0) return;
         _stackedLayout = stacked;
 
         if (stacked)
         {
             HeaderGrid.Margin = new Thickness(14, 12, 14, 8);
-            MainBodyGrid.Margin = new Thickness(14, 2, 14, 14);
+            MainBodyGrid.Margin = EmbeddedMode ? new Thickness(14, 2, 14, 10) : new Thickness(14, 2, 14, 14);
             CourseComboBox.MinWidth = 140;
             CourseComboBox.MaxWidth = 280;
             LessonSearchBox.MinWidth = 130;
@@ -80,14 +90,14 @@ public partial class YktPptView : UserControl
             Grid.SetColumn(PreviewCard, 0);
             Grid.SetRow(PreviewCard, 1);
 
-            LessonListScroll.MaxHeight = 230;
+            LessonListHost.MaxHeight = 230;
             PreviewInnerScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
             AdaptiveOuterScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         }
         else
         {
             HeaderGrid.Margin = new Thickness(24, 18, 24, 10);
-            MainBodyGrid.Margin = new Thickness(24, 4, 24, 20);
+            MainBodyGrid.Margin = EmbeddedMode ? new Thickness(22, 2, 22, 16) : new Thickness(24, 4, 24, 20);
             CourseComboBox.MinWidth = 200;
             CourseComboBox.MaxWidth = 360;
             LessonSearchBox.MinWidth = 170;
@@ -100,13 +110,11 @@ public partial class YktPptView : UserControl
             Grid.SetColumn(PreviewCard, 1);
             Grid.SetRow(PreviewCard, 0);
 
-            LessonListScroll.MaxHeight = double.PositiveInfinity;
+            LessonListHost.MaxHeight = double.PositiveInfinity;
             PreviewInnerScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
             AdaptiveOuterScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
         }
     }
-
-    private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseYktPpt();
 
     private void OnGoLoginClick(object? sender, RoutedEventArgs e) => Vm?.OpenAccountSettings();
 

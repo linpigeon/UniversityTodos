@@ -31,13 +31,14 @@
               Background="{DynamicResource TodoDialogBackground}"
               IsVisible="{Binding !ShowTodoPane}" />
 
-      <!-- ============ 48px 一体化无边框标题栏内容层（跨全宽，不因侧栏拖动被裁切） ============ -->
+      <!-- ============ 48px 一体化无边框标题栏内容层（跨全宽，三列对称使搜索栏严格水平居中） ============ -->
       <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Background="Transparent"
               PointerPressed="OnTitleBarPointerPressed">
-        <Grid ColumnDefinitions="Auto,*,Auto" Margin="10,0,8,0">
+        <Grid ColumnDefinitions="*,Auto,*" Margin="10,0,8,0">
 
           <!-- 左：折叠导航 + 应用标识 -->
-          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8"
+                      HorizontalAlignment="Left" VerticalAlignment="Center">
             <Button Classes="tool" Click="OnToggleSidebarClick"
                     Padding="8,6" ToolTip.Tip="收起 / 展开导航栏">
               <TextBlock Classes="icon" Text="&#xF0C9;" FontSize="14" />
@@ -51,10 +52,10 @@
                        VerticalAlignment="Center" />
           </StackPanel>
 
-          <!-- 中：居中全局搜索框（Fluent 2 底部 2px 焦点强调条 + Ctrl+K 键帽） -->
+          <!-- 中：严格水平居中的全局搜索框（Fluent 2 底部 2px 焦点强调条 + Ctrl+K 键帽） -->
           <Border x:Name="SearchInputFrame" Grid.Column="1" Classes="fluent-input"
-                  HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                  MaxWidth="400" Height="34" Margin="18,0">
+                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                  Width="380" MaxWidth="420" Height="34" Margin="12,0">
             <Grid>
               <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="6" Margin="10,0,6,0">
                 <TextBlock Grid.Column="0" Classes="icon" Text="&#xF002;" FontSize="12"
@@ -83,88 +84,9 @@
             </Grid>
           </Border>
 
-          <!-- 右：实时绿点同步胶囊 + 详情面板开关 + Win11 系统标题栏按钮留白 -->
-          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-            <Button Classes="sync-pill" Click="OnRefreshClick"
-                    ToolTip.Tip="立即同步全部平台（再次点击可取消）">
-              <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                <Ellipse Width="7" Height="7" VerticalAlignment="Center"
-                         Fill="{DynamicResource TodoSuccess}"
-                         IsVisible="{Binding !IsSyncing}" />
-                <TextBlock Classes="icon" Classes.spinning="{Binding IsSyncing}"
-                           Text="&#xF021;" FontSize="12"
-                           Foreground="{DynamicResource TodoAccent}" />
-                <TextBlock Text="{Binding SyncStatus}" FontSize="12" MaxWidth="148"
-                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
-              </StackPanel>
-            </Button>
-            <!-- 云同步状态云朵按钮（颜色/角标区分状态，悬停展示最近同步时间，点击立即同步或直达配置） -->
-            <Button Classes="sync-pill" Padding="9,5"
-                    Command="{Binding CloudSyncActionCommand}"
-                    ToolTip.Tip="{Binding CloudSyncTooltipText}">
-              <Grid Width="20" Height="16">
-                <!-- 已同步：绿色实心云 + 小绿勾圆徽 -->
-                <Path Width="17" Height="13" Stretch="Uniform"
-                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Fill="#16A34A"
-                      IsVisible="{Binding IsCloudSyncStateOk}"
-                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
-                <Border Width="8" Height="8" CornerRadius="999"
-                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        Background="#16A34A" BorderBrush="{DynamicResource TodoSurface}" BorderThickness="1"
-                        IsVisible="{Binding IsCloudSyncStateOk}">
-                  <Path Width="5" Height="4" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.5"
-                        HorizontalAlignment="Center" VerticalAlignment="Center"
-                        Data="M 0.5,2.2 L 2,3.6 L 4.6,0.6" />
-                </Border>
-
-                <!-- 同步中：蓝色云 + 旋转角标 -->
-                <Path Width="17" Height="13" Stretch="Uniform"
-                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Fill="#2563EB"
-                      IsVisible="{Binding IsCloudSyncing}"
-                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
-                <TextBlock Classes="icon" Classes.spinning="{Binding IsCloudSyncing}"
-                           Text="&#xF021;" FontSize="8" Foreground="#2563EB"
-                           HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                           IsVisible="{Binding IsCloudSyncing}" />
-
-                <!-- 待推送：琥珀云 + 上传小圆点 -->
-                <Path Width="17" Height="13" Stretch="Uniform"
-                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Fill="#D97706"
-                      IsVisible="{Binding IsCloudSyncStatePending}"
-                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
-                <Ellipse Width="7" Height="7" Fill="#F59E0B" Stroke="{DynamicResource TodoSurface}" StrokeThickness="1"
-                         HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                         IsVisible="{Binding IsCloudSyncStatePending}" />
-
-                <!-- 同步异常：红色云 + 警示圆徽 -->
-                <Path Width="17" Height="13" Stretch="Uniform"
-                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Fill="#DC2626"
-                      IsVisible="{Binding IsCloudSyncStateError}"
-                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
-                <Border Width="8" Height="8" CornerRadius="999"
-                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                        Background="#DC2626" BorderBrush="{DynamicResource TodoSurface}" BorderThickness="1"
-                        IsVisible="{Binding IsCloudSyncStateError}">
-                  <TextBlock Text="!" FontSize="7" FontWeight="Bold" Foreground="#FFFFFF"
-                             HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-1,0,0" />
-                </Border>
-
-                <!-- 未启用：灰暗轮廓云 + 斜线 -->
-                <Path Width="17" Height="13" Stretch="Uniform" Opacity="0.65"
-                      HorizontalAlignment="Left" VerticalAlignment="Center"
-                      Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.6" Fill="Transparent"
-                      IsVisible="{Binding IsCloudSyncStateIdle}"
-                      Data="M 6.5,14 H 17.5 A 4.5,4.5 0 0 0 18.2,5.05 A 6,6 0 0 0 6.8,3.6 A 4.8,4.8 0 0 0 6.5,14 Z" />
-                <Line StartPoint="2,14" EndPoint="16,2"
-                      Stroke="{DynamicResource TodoTextTertiary}" StrokeThickness="1.4" Opacity="0.7"
-                      IsVisible="{Binding IsCloudSyncStateIdle}" />
-              </Grid>
-            </Button>
+          <!-- 右：新手向导帮助 + 详情面板开关 + Win11 系统标题栏按钮留白（同步与云同步状态统一在左下角） -->
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6"
+                      HorizontalAlignment="Right" VerticalAlignment="Center">
             <Button Classes="tool" Command="{Binding OpenOnboardingCommand}"
                     Padding="7,6"
                     ToolTip.Tip="打开新手向导">

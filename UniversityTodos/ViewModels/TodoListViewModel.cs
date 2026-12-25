@@ -1,10 +1,31 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
 using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using UniversityTodos.Models;
 namespace UniversityTodos.ViewModels;
+
+/// <summary>
+/// 支持单次 Reset 批量替换的 <see cref="ObservableCollection{T}"/>：
+/// 视图切换（大量条目整体更换）时只发一次 Reset 通知，避免逐条 Remove/Insert 触发上百次布局刷新；
+/// 小幅增量变化与重排仍走逐项 Move/Remove/Insert，保留平滑无闪烁体验。
+/// </summary>
+public sealed class BulkObservableCollection<T> : ObservableCollection<T>
+{
+    public void ReplaceAll(IReadOnlyList<T> items)
+    {
+        CheckReentrancy();
+        Items.Clear();
+        for (var i = 0; i < items.Count; i++)
+            Items.Add(items[i]);
+        OnPropertyChanged(new PropertyChangedEventArgs(nameof(Count)));
+        OnPropertyChanged(new PropertyChangedEventArgs("Item[]"));
+        OnCollectionChanged(new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
+    }
+}
 
 /// <summary>左侧导航项。</summary>
 public sealed partial class NavItem(
@@ -46,7 +67,25 @@ public sealed partial class NavItem(
     partial void OnBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasBadge));
 }
 
-/// <summary>「计划内 / 作业」列表的分组方式。</summary>
+/// <summary>平台专页（雨课堂 / 学习通 / 批改网）顶部的二级小项标签。</summary>
+public sealed partial class PlatformSubTab(string key, string label, string glyph) : ViewModelBase
+{
+    public string Key { get; } = key;
+    public string Label { get; } = label;
+    public string Glyph { get; } = glyph;
+
+    [ObservableProperty]
+    private bool _isSelected;
+
+    [ObservableProperty]
+    private string _badgeText = string.Empty;
+
+    public bool HasBadge => !string.IsNullOrEmpty(BadgeText);
+
+    partial void OnBadgeTextChanged(string value) => OnPropertyChanged(nameof(HasBadge));
+}
+
+/// <summary>「计划内 / 作业 / 公告」列表的分组方式。</summary>
 public enum TodoGroupMode
 {
     /// <summary>平铺（默认）。</summary>
@@ -57,6 +96,9 @@ public enum TodoGroupMode
 
     /// <summary>按课程：学科名；自建事项归到「自建待办」。</summary>
     Course = 2,
+
+    /// <summary>按公告分类：调课考勤 / 作业考试 / 课件资料 / 课程通知 / 系统通知。</summary>
+    AnnouncementCategory = 3,
 }
 
 /// <summary>
@@ -64,9 +106,9 @@ public enum TodoGroupMode
 /// </summary>
 public sealed partial class TodoListViewModel : ViewModelBase
 {
-    public ObservableCollection<TodoItemViewModel> Items { get; } = [];
+    public ObservableCollection<TodoItemViewModel> Items { get; } = new BulkObservableCollection<TodoItemViewModel>();
 
-    public ObservableCollection<TodoItemViewModel> VisibleItems { get; } = [];
+    public ObservableCollection<TodoItemViewModel> VisibleItems { get; } = new BulkObservableCollection<TodoItemViewModel>();
 
     /// <summary>
     /// 当前分组方式（仅计划内 / 作业使用；其他视图由 MainViewModel 强制 None）。
@@ -156,11 +198,12 @@ public sealed partial class TodoListViewModel : ViewModelBase
     /// <summary>是否选中了课程（详情栏切换用）。</summary>
     public bool HasSelectedCourse => SelectedCourse is not null;
 
-    partial void OnSelectedCourseChanged(ChaoxingCourseViewModel? value)
+    partial void OnSelectedCourseChanged(ChaoxingCourseViewModel? oldValue, ChaoxingCourseViewModel? newValue)
     {
         OnPropertyChanged(nameof(HasSelectedCourse));
-        // 与待办行的 IsSelected 保持一致：选中一门就把其他课程的高亮去掉。
-        foreach (var c in Courses) c.IsSelected = ReferenceEquals(c, value);
+        // O(1) 切换课程高亮，避免每次点击遍历整张课程集合。
+        if (oldValue is not null) oldValue.IsSelected = false;
+        if (newValue is not null) newValue.IsSelected = true;
     }
 
     /// <summary>
@@ -257,7 +300,41 @@ public sealed partial class TodoListViewModel : ViewModelBase
 
     internal static void SynchronizeCollection<T>(ObservableCollection<T> target, IReadOnlyList<T> desired)
     {
+        // 快速路径：引用与顺序完全一致时零分配零通知
+        if (target.Count == desired.Count)
+        {
+            var identical = true;
+            for (var i = 0; i < desired.Count; i++)
+            {
+                if (!ReferenceEquals(target[i], desired[i]))
+                {
+                    identical = false;
+                    break;
+                }
+            }
+            if (identical) return;
+        }
+
         var desiredSet = new HashSet<T>(desired);
+
+        // 批量重置快路径：切换导航视图或平台标签导致大部分条目变化时，
+        // 用单次 Reset 替代数十/上百次 Remove/Insert，消除 Android 切页卡顿。
+        if (target is BulkObservableCollection<T> bulk && (target.Count > 0 || desired.Count > 1))
+        {
+            var kept = 0;
+            for (var i = 0; i < target.Count; i++)
+            {
+                if (desiredSet.Contains(target[i])) kept++;
+            }
+            var removed = target.Count - kept;
+            var added = desired.Count - kept;
+            if ((removed + added) > 8 && kept * 2 < Math.Max(target.Count, desired.Count))
+            {
+                bulk.ReplaceAll(desired);
+                return;
+            }
+        }
+
         for (var i = target.Count - 1; i >= 0; i--)
         {
             if (!desiredSet.Contains(target[i])) target.RemoveAt(i);
@@ -295,6 +372,7 @@ public sealed partial class TodoListViewModel : ViewModelBase
         TodoGroupMode.Course => item.IsManual
             ? "自建待办"
             : (string.IsNullOrWhiteSpace(item.SimplifiedSubject) ? "未分类科目" : item.SimplifiedSubject),
+        TodoGroupMode.AnnouncementCategory => item.AnnouncementCategoryText,
         _ => string.Empty,
     };
 

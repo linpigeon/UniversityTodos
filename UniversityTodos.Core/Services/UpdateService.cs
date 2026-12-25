@@ -99,6 +99,28 @@ public sealed class UpdateManifestInstaller
 /// </summary>
 public static class UpdateService
 {
+    /// <summary>更新源偏好常量：自动（双源并发）、仅 Gitea 镜像、仅 GitHub 官方。</summary>
+    public const string SourceAuto = "auto";
+    public const string SourceGitea = "gitea";
+    public const string SourceGitHub = "github";
+
+    /// <summary>将更新源偏好字符串归一化为 auto / gitea / github。</summary>
+    public static string NormalizeSourcePreference(string? raw) => (raw ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        SourceGitea => SourceGitea,
+        SourceGitHub => SourceGitHub,
+        _ => SourceAuto,
+    };
+
+    /// <summary>按用户指定的更新源偏好筛选要查询的源集合。</summary>
+    public static IReadOnlyList<(string Name, string ApiUrl, string RepoUrl)> ResolveSources(string? preferredSource) =>
+        NormalizeSourcePreference(preferredSource) switch
+        {
+            SourceGitea => Sources.Where(s => string.Equals(s.Name, "Gitea", StringComparison.OrdinalIgnoreCase)).ToArray(),
+            SourceGitHub => Sources.Where(s => string.Equals(s.Name, "GitHub", StringComparison.OrdinalIgnoreCase)).ToArray(),
+            _ => Sources,
+        };
+
     /// <summary>更新源（名称 + 列出 release 的 API + 仓库页面地址）。</summary>
     public static readonly (string Name, string ApiUrl, string RepoUrl)[] Sources =
     [
@@ -235,15 +257,22 @@ public static class UpdateService
     }
 
     /// <summary>并行查询全部更新源，单源失败不影响其他源。</summary>
+    public static Task<Outcome> CheckAsync(bool includePrerelease = false, CancellationToken ct = default) =>
+        CheckAsync(includePrerelease, SourceAuto, ct);
+
+    /// <summary>按指定更新源偏好查询最新 release（auto = 双源并发，gitea / github = 仅查指定源）。</summary>
     /// <param name="includePrerelease">
     /// 是否把**预发布版**也纳入候选。默认 false——预发布是给测试用的，
     /// 推给正式版用户会让所有人被提示升级到一个尚未验证的版本。
     /// 草稿（draft）任何时候都不算候选。
     /// </param>
+    /// <param name="preferredSource">更新源偏好（auto / gitea / github）。</param>
     /// <param name="ct">取消令牌。</param>
-    public static async Task<Outcome> CheckAsync(bool includePrerelease = false, CancellationToken ct = default)
+    public static async Task<Outcome> CheckAsync(
+        bool includePrerelease, string? preferredSource, CancellationToken ct = default)
     {
-        var tasks = Sources
+        var activeSources = ResolveSources(preferredSource);
+        var tasks = activeSources
             .Select(s => QuerySourceAsync(s.Name, s.ApiUrl, s.RepoUrl, includePrerelease, ct))
             .ToArray();
         try
@@ -288,11 +317,16 @@ public static class UpdateService
     /// 没有清单的旧 release 也能工作：按资产名 <c>*-Setup.exe</c> 兜底，只是无法校验哈希。
     /// </para>
     /// </summary>
+    public static Task<List<InstallerChoice>> FindInstallersAsync(
+        bool includePrerelease = false, CancellationToken ct = default) =>
+        FindInstallersAsync(includePrerelease, SourceAuto, ct);
+
     public static async Task<List<InstallerChoice>> FindInstallersAsync(
-        bool includePrerelease = false, CancellationToken ct = default)
+        bool includePrerelease, string? preferredSource, CancellationToken ct = default)
     {
+        var activeSources = ResolveSources(preferredSource);
         var results = await Task.WhenAll(
-                Sources.Select(s => QuerySourceAsync(s.Name, s.ApiUrl, s.RepoUrl, includePrerelease, ct)))
+                activeSources.Select(s => QuerySourceAsync(s.Name, s.ApiUrl, s.RepoUrl, includePrerelease, ct)))
             .ConfigureAwait(false);
 
         await Task.WhenAll(results.Select(r => ResolveManifestAsync(r.Release, ct, force: true)))
@@ -618,6 +652,7 @@ public static class UpdateService
 
         return choices
             .OrderBy(c => c.Manifest is not null ? 0 : c.ManifestFetchFailed ? 2 : 1)
+            .ThenBy(c => string.Equals(c.Source, "Gitea", StringComparison.OrdinalIgnoreCase) ? 0 : 1)
             .ToList();
     }
 

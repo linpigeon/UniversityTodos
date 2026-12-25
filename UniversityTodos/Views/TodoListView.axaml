@@ -15,39 +15,13 @@
   -->
   <UserControl.Styles>
     <Style Selector="views|TodoListView[DrawerMode=False] Grid.mobile-top-app-bar">
-      <Setter Property="Margin" Value="22,18,22,8" />
+      <Setter Property="Margin" Value="22,12,22,4" />
     </Style>
     <Style Selector="views|TodoListView[DrawerMode=False] StackPanel.mobile-search-region">
-      <Setter Property="Margin" Value="22,0,22,8" />
+      <Setter Property="Margin" Value="22,0,22,6" />
     </Style>
     <Style Selector="views|TodoListView[DrawerMode=False] TextBlock.sectionHeader">
       <Setter Property="FontSize" Value="23" />
-    </Style>
-    <!-- ListBox 仅用于为 VirtualizingStackPanel 提供原生视口虚拟化；容器本身保持全透明无边距，视觉完全交由 Border.row 控制 -->
-    <Style Selector="ListBox.virtual-feed">
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="Padding" Value="0" />
-    </Style>
-    <Style Selector="ListBox.virtual-feed > ListBoxItem">
-      <Setter Property="Padding" Value="0" />
-      <Setter Property="Margin" Value="0" />
-      <Setter Property="MinHeight" Value="0" />
-      <Setter Property="Background" Value="Transparent" />
-      <Setter Property="BorderThickness" Value="0" />
-      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-    </Style>
-    <Style Selector="ListBox.virtual-feed > ListBoxItem:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="ListBox.virtual-feed > ListBoxItem:selected /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="ListBox.virtual-feed > ListBoxItem:selected:pointerover /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
-    </Style>
-    <Style Selector="ListBox.virtual-feed > ListBoxItem:selected:focus /template/ ContentPresenter">
-      <Setter Property="Background" Value="Transparent" />
     </Style>
   </UserControl.Styles>
 
@@ -88,15 +62,33 @@
               <TextBlock Text="退出搜索" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
-          <!-- 桌面端显眼的新建待办主按钮 -->
-          <Button Classes="primary" Click="OnAddTodoClick" Padding="12,6" FontSize="12"
-                  IsVisible="{Binding !DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}"
-                  ToolTip.Tip="新建带截止时间、标签与备注的详细待办">
-            <StackPanel Orientation="Horizontal" Spacing="6">
-              <TextBlock Classes="icon" Text="&#xF067;" FontSize="11"
-                         Foreground="{DynamicResource TodoAccentOnFill}" />
-              <TextBlock Text="新建待办" VerticalAlignment="Center" />
+          <!-- 桌面端「我的一天」自定义卡片入口（原「今日概览」标题行已移除，卡片整体上移） -->
+          <Button Classes="outline bento-add-btn" Padding="9,5" FontSize="11.5"
+                  ToolTip.Tip="自定义顶部 Bento 卡片（添加实时卡片或自建倒计时/快捷卡片）">
+            <Button.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="ShowOverviewStrip" />
+                <Binding Path="!DrawerMode" RelativeSource="{RelativeSource AncestorType=views:TodoListView}" />
+              </MultiBinding>
+            </Button.IsVisible>
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="icon" Text="&#xF067;" FontSize="10"
+                         Foreground="{DynamicResource TodoAccent}" />
+              <TextBlock Text="添加卡片" VerticalAlignment="Center" />
             </StackPanel>
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="＋ 待办进度（实时）" Click="OnAddPresetPendingClick" />
+                <MenuItem Header="＋ 当前 / 下节课程（实时）" Click="OnAddPresetNextClassClick" />
+                <MenuItem Header="＋ 宿舍水电费（实时）" Click="OnAddPresetUtilityClick"
+                          IsVisible="{Binding EnableUtilityModule}" />
+                <MenuItem Header="＋ 近期考试（实时）" Click="OnAddPresetExamsClick" />
+                <MenuItem Header="＋ 未读公告（实时）" Click="OnAddPresetAnnouncementsClick" />
+                <Separator />
+                <MenuItem Header="自定义卡片 / 倒计时…" Click="OnAddCustomCardClick" />
+                <MenuItem Header="恢复默认 3 张卡片" Click="OnResetOverviewCardsClick" />
+              </MenuFlyout>
+            </Button.Flyout>
           </Button>
           <!-- 移动端顶栏云同步状态云朵 + 搜索展开切换键 -->
           <Button Classes="tool" Padding="6"
@@ -137,15 +129,15 @@
           </Button>
 
           <Button Classes="tool" Click="OnMarkAllReadClick"
-                  IsVisible="{Binding ShowUnreadBadge}"
-                  ToolTip.Tip="把公告全部标记为已读（雨课堂只提供「全部已读」接口）">
+                  IsVisible="{Binding ShowMarkAllReadButton}"
+                  ToolTip.Tip="把雨课堂公告全部标记为已读（雨课堂只提供「全部已读」接口）">
             <TextBlock Classes="icon" Text="&#xF560;" />
           </Button>
         </StackPanel>
       </Grid>
 
       <!-- ============ 头部区域：搜索（移动）、低电量 InfoBar、Bento 卡片、快捷新建、筛选胶囊 ============ -->
-      <StackPanel Grid.Row="1" Classes="mobile-search-region" Spacing="8">
+      <StackPanel Grid.Row="1" Classes="mobile-search-region" Spacing="6">
 
         <!-- 移动端折叠式 M3 搜索框（默认收起释放垂直空间，点顶栏放大镜或有搜索词时展开） -->
         <Grid Name="MobileSearchPanel" ColumnDefinitions="*,Auto" ColumnSpacing="6"
@@ -185,6 +177,34 @@
           </Grid>
         </Border>
 
+        <!-- 平台专页（雨课堂 / 学习通 / 批改网）二级小项切换条 -->
+        <ItemsControl Name="PlatformSubTabsControl"
+                      ItemsSource="{Binding ActivePlatformTabs}"
+                      IsVisible="{Binding ShowPlatformTabs}">
+          <ItemsControl.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" />
+            </ItemsPanelTemplate>
+          </ItemsControl.ItemsPanel>
+          <ItemsControl.ItemTemplate>
+            <DataTemplate x:DataType="vm:PlatformSubTab">
+              <Button Classes="m3-chip platform-tab"
+                      Classes.active="{Binding IsSelected}"
+                      Click="OnPlatformSubTabClick">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="icon" Text="{Binding Glyph}" FontSize="11"
+                             VerticalAlignment="Center" />
+                  <TextBlock Text="{Binding Label}" VerticalAlignment="Center" />
+                  <Border Classes="platform-tab-badge" IsVisible="{Binding HasBadge}"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding BadgeText}" />
+                  </Border>
+                </StackPanel>
+              </Button>
+            </DataTemplate>
+          </ItemsControl.ItemTemplate>
+        </ItemsControl>
+
         <!-- 移动端单行 M3 筛选胶囊：合并分组、排序与隐藏已勾选，释放整行垂直空间 -->
         <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6"
                    IsVisible="{Binding DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}">
@@ -194,7 +214,8 @@
             <Button.Flyout>
               <MenuFlyout>
                 <MenuItem Header="不分组" Click="OnGroupNoneClick" />
-                <MenuItem Header="按来源（雨课堂 / 学习通 / 批改网 / 自建）" Click="OnGroupSourceClick" />
+                <MenuItem Header="按来源（雨课堂 / 学习通 / 批改网 / 自建）" Click="OnGroupSourceClick"
+                          IsVisible="{Binding !IsPlatformView}" />
                 <MenuItem Header="按科目（自动合并同名课程）" Click="OnGroupCourseClick" />
               </MenuFlyout>
             </Button.Flyout>
@@ -218,6 +239,26 @@
               <TextBlock Text="仅看星标" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <Button Classes="m3-chip"
+                  IsVisible="{Binding ShowOverviewStrip}"
+                  ToolTip.Tip="自定义顶部 Bento 卡片">
+            <StackPanel Orientation="Horizontal" Spacing="4">
+              <TextBlock Classes="icon" Text="&#xF067;" FontSize="10" VerticalAlignment="Center" />
+              <TextBlock Text="添加卡片" VerticalAlignment="Center" />
+            </StackPanel>
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="＋ 待办进度（实时）" Click="OnAddPresetPendingClick" />
+                <MenuItem Header="＋ 当前 / 下节课程（实时）" Click="OnAddPresetNextClassClick" />
+                <MenuItem Header="＋ 宿舍水电费（实时）" Click="OnAddPresetUtilityClick"
+                          IsVisible="{Binding EnableUtilityModule}" />
+                <MenuItem Header="＋ 近期考试（实时）" Click="OnAddPresetExamsClick" />
+                <MenuItem Header="＋ 未读公告（实时）" Click="OnAddPresetAnnouncementsClick" />
+                <Separator />
+                <MenuItem Header="恢复默认 3 张卡片" Click="OnResetOverviewCardsClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
           <Button Classes="m3-chip" Classes.active="{Binding List.HideLocallyDone}"
                   IsVisible="{Binding ShowHideDoneToggle}"
                   Click="OnToggleHideDoneClick"
@@ -228,44 +269,53 @@
               <TextBlock Text="隐藏已完成" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
+          <!-- 平台公告分类 / 分组 / 仅未读（雨课堂与学习通「公告」小项显示） -->
+          <Button Classes="m3-chip" Classes.active="{Binding !IsAnnCatAll}"
+                  Content="{Binding AnnouncementCategoryButtonText}"
+                  IsVisible="{Binding ShowAnnouncementFilters}"
+                  ToolTip.Tip="按公告类型筛选">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="{Binding AnnCatAllLabel}" Click="OnAnnCatAllClick" />
+                <MenuItem Header="{Binding AnnCatScheduleLabel}" Click="OnAnnCatScheduleClick" />
+                <MenuItem Header="{Binding AnnCatExamLabel}" Click="OnAnnCatExamClick" />
+                <MenuItem Header="{Binding AnnCatMaterialLabel}" Click="OnAnnCatMaterialClick" />
+                <MenuItem Header="{Binding AnnCatCourseLabel}" Click="OnAnnCatCourseClick" />
+                <MenuItem Header="{Binding AnnCatSystemLabel}" Click="OnAnnCatSystemClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button Classes="m3-chip" Content="{Binding AnnouncementGroupButtonText}"
+                  IsVisible="{Binding ShowAnnouncementFilters}"
+                  ToolTip.Tip="公告分组：不分组 / 按科目 / 按分类">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="不分组" Click="OnAnnGroupNoneClick" />
+                <MenuItem Header="按科目（自动合并同名课程）" Click="OnAnnGroupCourseClick" />
+                <MenuItem Header="按分类（调课 / 考试 / 资料 / 课程 / 系统）" Click="OnAnnGroupCategoryClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <Button Classes="m3-chip" Classes.active="{Binding AnnouncementUnreadOnly}"
+                  IsVisible="{Binding ShowAnnouncementFilters}"
+                  Click="OnToggleAnnUnreadOnlyClick"
+                  ToolTip.Tip="仅显示未读公告">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+              <TextBlock Classes="icon" Text="&#xF00C;" FontSize="10"
+                         IsVisible="{Binding AnnouncementUnreadOnly}" VerticalAlignment="Center" />
+              <TextBlock Text="仅未读" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
         </WrapPanel>
 
         <!--
-          「我的一天」可自定义顶部 Bento 卡片区（保留 Name="TodayOverviewPanel" 供移动端统一滚动与审计复用）。
+          「我的一天」可自定义顶部 Bento 卡片区（已移除「今日概览」标题行以将卡片上移，保留 Name="TodayOverviewPanel" 供移动端统一滚动与审计复用）。
         -->
-        <Grid Name="TodayOverviewPanel" RowDefinitions="Auto,Auto" RowSpacing="8"
+        <Grid Name="TodayOverviewPanel" RowDefinitions="Auto"
               IsVisible="{Binding ShowOverviewStrip}">
 
-          <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-            <TextBlock Grid.Column="0" Text="今日概览" FontSize="13" FontWeight="SemiBold"
-                       VerticalAlignment="Center"
-                       Foreground="{DynamicResource TodoTextSecondary}" />
-            <Button Grid.Column="1" Classes="outline bento-add-btn" Padding="9,4" FontSize="11.5"
-                    ToolTip.Tip="自定义顶部 Bento 卡片（添加实时卡片或自建倒计时/快捷卡片）">
-              <StackPanel Orientation="Horizontal" Spacing="5">
-                <TextBlock Classes="icon" Text="&#xF067;" FontSize="10"
-                           Foreground="{DynamicResource TodoAccent}" />
-                <TextBlock Text="添加卡片" VerticalAlignment="Center" />
-              </StackPanel>
-              <Button.Flyout>
-                <MenuFlyout>
-                  <MenuItem Header="＋ 待办进度（实时）" Click="OnAddPresetPendingClick" />
-                  <MenuItem Header="＋ 当前 / 下节课程（实时）" Click="OnAddPresetNextClassClick" />
-                  <MenuItem Header="＋ 宿舍水电费（实时）" Click="OnAddPresetUtilityClick"
-                            IsVisible="{Binding EnableUtilityModule}" />
-                  <MenuItem Header="＋ 近期考试（实时）" Click="OnAddPresetExamsClick" />
-                  <MenuItem Header="＋ 未读公告（实时）" Click="OnAddPresetAnnouncementsClick" />
-                  <Separator />
-                  <MenuItem Header="自定义卡片 / 倒计时…" Click="OnAddCustomCardClick"
-                            IsVisible="{Binding !DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}" />
-                  <MenuItem Header="恢复默认 3 张卡片" Click="OnResetOverviewCardsClick" />
-                </MenuFlyout>
-              </Button.Flyout>
-            </Button>
-          </Grid>
-
           <!-- 可自定义 Bento 卡片网格（桌面自适应 1 / 2 / 3 列；移动端切为横向滚动条释放首屏空间） -->
-          <ScrollViewer Grid.Row="1" Name="OverviewCardsScroller"
+          <ScrollViewer Grid.Row="0" Name="OverviewCardsScroller"
                         HorizontalScrollBarVisibility="Disabled"
                         VerticalScrollBarVisibility="Auto"
                         IsVisible="{Binding HasOverviewCards}">
@@ -355,7 +405,7 @@
             </ItemsControl>
           </ScrollViewer>
 
-          <Border Grid.Row="1" Classes="detail-card" Padding="12,9"
+          <Border Grid.Row="0" Classes="detail-card" Padding="12,9"
                   IsVisible="{Binding ShowEmptyOverviewHint}">
             <TextBlock Text="已隐藏全部顶部卡片，可点击右上角「添加卡片」按需添加实时卡片或自定义倒计时。"
                        FontSize="12" TextWrapping="Wrap"
@@ -363,38 +413,52 @@
           </Border>
         </Grid>
 
-        <!-- 桌面端统一精简工具条：来源与星标筛选胶囊 + 紧凑分组/排序 + 隐藏已完成（移除重复快捷输入框，统一使用右上角「新建待办」） -->
+        <!-- 桌面端统一精简工具条：总览页展示来源与星标筛选胶囊；平台作业/考试页保留分组/排序与隐藏已完成 -->
         <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
           <WrapPanel.IsVisible>
             <MultiBinding Converter="{x:Static BoolConverters.And}">
-              <Binding Path="ShowQuickFilterChips" />
+              <Binding Path="ShowDesktopFilterBar" />
               <Binding Path="!DrawerMode" RelativeSource="{RelativeSource AncestorType=views:TodoListView}" />
             </MultiBinding>
           </WrapPanel.IsVisible>
 
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterAll}"
-                  Content="全部" Click="OnFilterAllClick" />
+                  Content="全部" Click="OnFilterAllClick"
+                  IsVisible="{Binding ShowQuickFilterChips}" />
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterStarred}"
-                  Click="OnFilterStarredClick" ToolTip.Tip="只显示已加星标的重点事项（未完成列表默认星标置顶）">
+                  Click="OnFilterStarredClick"
+                  IsVisible="{Binding ShowQuickFilterChips}"
+                  ToolTip.Tip="只显示已加星标的重点事项（未完成列表默认星标置顶）">
             <StackPanel Orientation="Horizontal" Spacing="4">
               <TextBlock Classes="icon" Text="&#xF005;" FontSize="10" VerticalAlignment="Center" />
               <TextBlock Text="仅看星标" VerticalAlignment="Center" />
             </StackPanel>
           </Button>
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterUrgent}"
-                  Content="临近截止" Click="OnFilterUrgentClick" />
+                  Content="临近截止" Click="OnFilterUrgentClick"
+                  IsVisible="{Binding ShowQuickFilterChips}" />
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterYkt}"
-                  Content="雨课堂" Click="OnFilterYktClick" />
+                  Content="雨课堂" Click="OnFilterYktClick"
+                  IsVisible="{Binding ShowQuickFilterChips}" />
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterChaoxing}"
-                  Content="学习通" Click="OnFilterChaoxingClick" />
+                  Content="学习通" Click="OnFilterChaoxingClick"
+                  IsVisible="{Binding ShowQuickFilterChips}" />
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterPigai}"
-                  Content="批改网" Click="OnFilterPigaiClick" />
+                  Content="批改网" Click="OnFilterPigaiClick"
+                  IsVisible="{Binding ShowQuickFilterChips}" />
           <Button Classes="filter-chip" Classes.active="{Binding IsFilterManual}"
-                  Content="自建" Click="OnFilterManualClick" />
+                  Content="自建" Click="OnFilterManualClick"
+                  IsVisible="{Binding ShowQuickFilterChips}" />
 
           <Border Width="1" Height="16" Background="{DynamicResource TodoBorder}"
-                  VerticalAlignment="Center" Margin="2,0"
-                  IsVisible="{Binding ShowListLayoutControls}" />
+                  VerticalAlignment="Center" Margin="2,0">
+            <Border.IsVisible>
+              <MultiBinding Converter="{x:Static BoolConverters.And}">
+                <Binding Path="ShowQuickFilterChips" />
+                <Binding Path="ShowListLayoutControls" />
+              </MultiBinding>
+            </Border.IsVisible>
+          </Border>
 
           <Button Classes="filter-chip" Content="{Binding ListGroupButtonText}"
                   IsVisible="{Binding ShowListLayoutControls}"
@@ -402,7 +466,8 @@
             <Button.Flyout>
               <MenuFlyout>
                 <MenuItem Header="不分组" Click="OnGroupNoneClick" />
-                <MenuItem Header="按来源（雨课堂 / 学习通 / 批改网 / 自建）" Click="OnGroupSourceClick" />
+                <MenuItem Header="按来源（雨课堂 / 学习通 / 批改网 / 自建）" Click="OnGroupSourceClick"
+                          IsVisible="{Binding !IsPlatformView}" />
                 <MenuItem Header="按科目（自动合并同名课程）" Click="OnGroupCourseClick" />
               </MenuFlyout>
             </Button.Flyout>
@@ -423,6 +488,47 @@
                     Foreground="{DynamicResource TodoTextSecondary}"
                     IsChecked="{Binding List.HideLocallyDone}"
                     IsVisible="{Binding ShowHideDoneToggle}" />
+
+          <!-- 桌面端平台公告分类胶囊 + 分组 + 仅未读 -->
+          <Button Classes="filter-chip" Classes.active="{Binding IsAnnCatAll}"
+                  Content="{Binding AnnCatAllLabel}" Click="OnAnnCatAllClick"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+          <Button Classes="filter-chip" Classes.active="{Binding IsAnnCatSchedule}"
+                  Content="{Binding AnnCatScheduleLabel}" Click="OnAnnCatScheduleClick"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+          <Button Classes="filter-chip" Classes.active="{Binding IsAnnCatExam}"
+                  Content="{Binding AnnCatExamLabel}" Click="OnAnnCatExamClick"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+          <Button Classes="filter-chip" Classes.active="{Binding IsAnnCatMaterial}"
+                  Content="{Binding AnnCatMaterialLabel}" Click="OnAnnCatMaterialClick"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+          <Button Classes="filter-chip" Classes.active="{Binding IsAnnCatCourse}"
+                  Content="{Binding AnnCatCourseLabel}" Click="OnAnnCatCourseClick"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+          <Button Classes="filter-chip" Classes.active="{Binding IsAnnCatSystem}"
+                  Content="{Binding AnnCatSystemLabel}" Click="OnAnnCatSystemClick"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+
+          <Border Width="1" Height="16" Background="{DynamicResource TodoBorder}"
+                  VerticalAlignment="Center" Margin="2,0"
+                  IsVisible="{Binding ShowAnnouncementFilters}" />
+
+          <Button Classes="filter-chip" Content="{Binding AnnouncementGroupButtonText}"
+                  IsVisible="{Binding ShowAnnouncementFilters}"
+                  ToolTip.Tip="公告分组：不分组 / 按科目 / 按分类">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="不分组" Click="OnAnnGroupNoneClick" />
+                <MenuItem Header="按科目（自动合并同名课程）" Click="OnAnnGroupCourseClick" />
+                <MenuItem Header="按分类（调课 / 考试 / 资料 / 课程 / 系统）" Click="OnAnnGroupCategoryClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+          <CheckBox Classes="todo" Content="仅未读" FontSize="11.5"
+                    Margin="4,0,0,0" VerticalAlignment="Center"
+                    Foreground="{DynamicResource TodoTextSecondary}"
+                    IsChecked="{Binding AnnouncementUnreadOnly}"
+                    IsVisible="{Binding ShowAnnouncementFilters}" />
         </WrapPanel>
 
         <!-- 数据版本高于程序：Fluent 2 InfoBar -->
@@ -458,22 +564,18 @@
         <!-- 移动端「隐藏已勾选」已并入上方 M3 筛选胶囊行，这里不再重复占用一整行。 -->
       </StackPanel>
 
-      <!-- 移动端「我的一天」统一滚动容器 -->
-      <ScrollViewer Name="MobileMergedScrollViewer" Grid.Row="2"
-                    HorizontalScrollBarVisibility="Disabled" IsVisible="False">
-        <StackPanel Name="MobileMergedContent" />
-      </ScrollViewer>
-
-      <!-- ============ 待办圆角卡片列表（桌面端直连 ListBox 内置 ScrollViewer 实现真虚拟化） ============ -->
+      <!-- ============ 待办圆角卡片列表（桌面端与移动端统一直连 ListBox 内置 ScrollViewer 实现真虚拟化） ============ -->
       <Grid Name="TodoListHost" Grid.Row="2">
         <ListBox Name="TodoItemsControl"
                  Classes="virtual-feed"
                  ItemsSource="{Binding List.VisibleItems}"
                  IsVisible="{Binding List.HasItems}"
                  AutoScrollToSelectedItem="False"
+                 IsTextSearchEnabled="False"
                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                  ScrollViewer.VerticalScrollBarVisibility="Auto"
-                 Margin="0,2,0,16">
+                 Margin="0"
+                 Padding="0,2,0,84">
           <ListBox.ItemsPanel>
             <ItemsPanelTemplate>
               <VirtualizingStackPanel />
@@ -482,14 +584,14 @@
           <ListBox.ItemTemplate>
             <DataTemplate x:DataType="vm:TodoItemViewModel">
               <StackPanel>
-                <Border IsVisible="{Binding IsGroupStart}" Margin="22,10,22,4">
-                  <TextBlock Classes="groupHeader" Text="{Binding GroupLabel}" />
-                </Border>
+                <TextBlock Classes="groupHeader"
+                           IsVisible="{Binding IsGroupStart}"
+                           Margin="22,10,22,4"
+                           Text="{Binding GroupLabel}" />
 
                 <Border Classes="row"
                         Classes.selected="{Binding IsSelected}"
                         Classes.serverdone="{Binding IsEffectivelyCompleted}"
-                        Classes.localdone="{Binding IsDone}"
                         Tapped="OnRowTapped">
                   <Grid ColumnDefinitions="Auto,Auto,*,Auto">
 
@@ -501,64 +603,68 @@
                               IsChecked="{Binding IsCheckedForDisplay, Mode=OneWay}"
                               IsEnabled="{Binding CanToggleDone}"
                               Click="OnCheckboxClick"
-                              VerticalAlignment="Top" Margin="0,1,0,0"
-                              ToolTip.Tip="{Binding CheckBoxTooltip}" />
+                              VerticalAlignment="Top" Margin="0,1,0,0" />
 
-                    <!-- 精简双行结构：行 1 具体任务标题；行 2 [来源徽标] 精简科目 · 截止时间 -->
+                    <!-- 极简双行定高结构：行内颜色全部绑定预缓存冻结画刷，彻底消除虚拟化复用时 10+ 个 Classes.* 与后代选择器样式重算 -->
                     <StackPanel Grid.Column="2" Margin="12,0,10,0" Spacing="4">
-                      <TextBlock Classes="title" Text="{Binding CardTitle}" FontWeight="Medium" />
+                      <TextBlock Classes="title" Text="{Binding CardTitle}" FontWeight="Medium"
+                                 Foreground="{Binding CardTitleForeground}" />
 
-                      <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="3">
-                        <Border Classes="src-pill"
-                                Classes.ykt="{Binding IsSourceYkt}"
-                                Classes.cx="{Binding IsSourceChaoxing}"
-                                Classes.pg="{Binding IsSourcePigai}">
-                          <TextBlock Text="{Binding SourceBadgeText}" />
+                      <Grid ColumnDefinitions="Auto,Auto,*">
+                        <Border Grid.Column="0"
+                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
+                                Margin="0,0,6,0"
+                                Background="{Binding SourcePillBackground}">
+                          <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                     Text="{Binding SourceBadgeText}"
+                                     Foreground="{Binding SourcePillForeground}" />
                         </Border>
-                        <TextBlock Classes="meta" Text="{Binding SimplifiedSubject}"
-                                   FontWeight="Medium" VerticalAlignment="Center"
-                                   IsVisible="{Binding HasSimplifiedSubject}" />
-                        <TextBlock Classes="faint" Text="·" VerticalAlignment="Center"
-                                   IsVisible="{Binding HasSimplifiedSubject}" />
-                        <TextBlock Classes="meta" Text="{Binding DisplayTimeText}" VerticalAlignment="Center" />
-                        <TextBlock Classes="faint" Text="·" VerticalAlignment="Center"
-                                   IsVisible="{Binding ShowRemaining}" />
-                        <TextBlock Classes="meta" Text="{Binding RemainingText}" VerticalAlignment="Center"
-                                   IsVisible="{Binding ShowRemainingNotOverdue}" />
-                        <TextBlock Classes="overdue" Text="{Binding RemainingText}" VerticalAlignment="Center"
-                                   IsVisible="{Binding ShowRemainingOverdue}" />
-                        <TextBlock Classes="meta" Text="{Binding EffectiveStatusText}" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TodoSuccess}"
-                                   IsVisible="{Binding IsEffectivelyCompleted}" />
-                      </WrapPanel>
+                        <Border Grid.Column="1"
+                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
+                                Margin="0,0,6,0"
+                                Background="{Binding AnnCatBackground}"
+                                IsVisible="{Binding ShowAnnouncementCategoryBadge}">
+                          <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                     Text="{Binding AnnouncementCategoryText}"
+                                     Foreground="{Binding AnnCatForeground}" />
+                        </Border>
+                        <TextBlock Grid.Column="2"
+                                   FontSize="12"
+                                   Foreground="{Binding CardMetaForeground}"
+                                   FontWeight="{Binding CardMetaFontWeight}"
+                                   Text="{Binding CardMetaLine}"
+                                   TextWrapping="NoWrap"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center" />
+                      </Grid>
                     </StackPanel>
 
                     <StackPanel Grid.Column="3" Spacing="4" VerticalAlignment="Top" HorizontalAlignment="Right">
                       <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                        <Border Classes="badge" Classes.warn="{Binding IsHighPriority}"
+                        <Border CornerRadius="9" Padding="7,2"
+                                Background="{Binding PriorityBadgeBackground}"
                                 IsVisible="{Binding ShowPriorityBadge}"
-                                VerticalAlignment="Center"
-                                ToolTip.Tip="平台作业按剩余时间自动划分：3 天内 / 3–5 天 / 5–7 天 / 7 天以上">
-                          <TextBlock Text="{Binding PriorityText}" />
+                                VerticalAlignment="Center">
+                          <TextBlock FontSize="11"
+                                     Text="{Binding PriorityText}"
+                                     Foreground="{Binding PriorityBadgeForeground}"
+                                     FontWeight="{Binding PriorityBadgeFontWeight}" />
                         </Border>
                         <Button Classes="star-btn" Classes.starred="{Binding IsStarred}"
-                                Click="OnStarClick" VerticalAlignment="Center"
-                                ToolTip.Tip="{Binding StarTooltip}">
-                          <TextBlock Classes="icon" Text="&#xF005;" FontSize="12"
-                                     Foreground="{DynamicResource TodoWarningBorder}" />
+                                Click="OnStarClick" VerticalAlignment="Center">
+                          <TextBlock FontFamily="{StaticResource TodoIconFont}"
+                                     Text="&#xF005;" FontSize="12"
+                                     VerticalAlignment="Center" />
                         </Button>
                       </StackPanel>
-                      <Border Classes="badge progress" IsVisible="{Binding ShowProgress}"
+                      <Border CornerRadius="9" Padding="7,2"
+                              Background="{Binding RightBadgeBackground}"
+                              IsVisible="{Binding HasRightStatusBadge}"
                               HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding ProgressText}" />
-                      </Border>
-                      <Border Classes="badge warn" IsVisible="{Binding ShowOverdueBadge}"
-                              HorizontalAlignment="Right">
-                        <TextBlock Text="已过期" />
-                      </Border>
-                      <Border Classes="badge ok" IsVisible="{Binding IsEffectivelyCompleted}"
-                              HorizontalAlignment="Right">
-                        <TextBlock Text="{Binding CompletedBadgeText}" />
+                        <TextBlock FontSize="11"
+                                   Text="{Binding RightStatusBadgeText}"
+                                   Foreground="{Binding RightBadgeForeground}"
+                                   FontWeight="{Binding RightBadgeFontWeight}" />
                       </Border>
                     </StackPanel>
                   </Grid>
@@ -575,9 +681,11 @@
                ItemsSource="{Binding List.Courses}"
                IsVisible="{Binding List.ShowCourseList}"
                AutoScrollToSelectedItem="False"
+               IsTextSearchEnabled="False"
                ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                ScrollViewer.VerticalScrollBarVisibility="Auto"
-               Margin="0,2,0,16">
+               Margin="0"
+               Padding="0,2,0,16">
         <ListBox.ItemsPanel>
           <ItemsPanelTemplate>
             <VirtualizingStackPanel />
@@ -593,17 +701,15 @@
                           IsVisible="{Binding IsSelected}" />
                   <StackPanel Grid.Column="1" Margin="2,0,10,0" Spacing="4">
                     <TextBlock Classes="title" Text="{Binding CourseName}" FontWeight="Medium" />
-                    <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="3">
-                      <Border Classes="src-pill cx">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6">
+                      <Border Grid.Column="0" Classes="src-pill cx">
                         <TextBlock Text="学习通" />
                       </Border>
-                      <TextBlock Classes="faint" Text="{Binding SummaryText}"
+                      <TextBlock Grid.Column="1" Classes="faint" Text="{Binding SummaryText}"
                                  VerticalAlignment="Center"
+                                 TextWrapping="NoWrap"
                                  TextTrimming="CharacterEllipsis" />
-                      <TextBlock Classes="meta" Text="{Binding ClazzText}"
-                                 VerticalAlignment="Center"
-                                 IsVisible="{Binding HasClazzText}" />
-                    </WrapPanel>
+                    </Grid>
                   </StackPanel>
                   <Border Grid.Column="2" Classes="badge progress"
                           IsVisible="{Binding HasPending}"
@@ -615,6 +721,10 @@
             </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+
+      <!-- 雨课堂 → 课堂课件内嵌宿主（首次切到「课堂课件」小项时懒加载 YktPptView） -->
+      <ContentControl Name="EmbeddedYktPptHost" Grid.Row="2"
+                      IsVisible="{Binding ShowEmbeddedYktPpt}" />
 
       <!-- 空状态 -->
       <StackPanel Grid.Row="2" Classes="empty-state"
@@ -631,13 +741,13 @@
                    Text="{Binding List.EmptyMessage}" />
       </StackPanel>
 
-      <!-- 移动端右下角 M3 悬浮新建按钮（FAB）：拇指可达，替代原顶栏右上角 + 号 -->
+      <!-- 双端统一右下角悬浮新建按钮（FAB）：仅在「我的一天」和「计划内」（非搜索态）出现 -->
       <Border Name="MobileFabShell" Grid.Row="2" Classes="m3-fab-shell"
               HorizontalAlignment="Right" VerticalAlignment="Bottom"
-              Margin="0,0,16,16"
-              IsVisible="{Binding DrawerMode, RelativeSource={RelativeSource AncestorType=views:TodoListView}}">
+              Margin="0,0,20,20"
+              IsVisible="{Binding ShowQuickAddBar}">
         <Button Name="MobileAddFab" Classes="m3-fab" Click="OnAddTodoClick"
-                ToolTip.Tip="新建自建待办">
+                ToolTip.Tip="新建待办">
           <TextBlock Classes="icon" Text="&#xF067;" />
         </Button>
       </Border>
