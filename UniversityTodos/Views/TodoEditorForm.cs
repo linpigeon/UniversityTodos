@@ -150,7 +150,18 @@ internal sealed class TodoEditorForm
                     VerticalAlignment = VerticalAlignment.Center,
                 },
             };
-            backBtn.Click += (_, _) => Completed?.Invoke(this, EventArgs.Empty);
+            var completed = false;
+            void FinishOnce(bool clearResult)
+            {
+                if (completed) return;
+                completed = true;
+                save.IsEnabled = false;
+                cancel.IsEnabled = false;
+                if (clearResult) Result = null;
+                Completed?.Invoke(this, EventArgs.Empty);
+            }
+
+            backBtn.Click += (_, _) => FinishOnce(clearResult: true);
 
             var topBar = new Grid
             {
@@ -272,8 +283,12 @@ internal sealed class TodoEditorForm
             };
         }
 
+        var isSubmitted = false;
+
         save.Click += (_, _) =>
         {
+            if (isSubmitted) return;
+
             void Fail(string message)
             {
                 error.Text = message;
@@ -315,6 +330,9 @@ internal sealed class TodoEditorForm
                 }
                 : selectedPriority;
 
+            isSubmitted = true;
+            save.IsEnabled = false;
+            cancel.IsEnabled = false;
             Result = new MainViewModel.ManualTodoDraft(
                 text,
                 dueAt,
@@ -325,7 +343,15 @@ internal sealed class TodoEditorForm
             Completed?.Invoke(this, EventArgs.Empty);
         };
 
-        cancel.Click += (_, _) => Completed?.Invoke(this, EventArgs.Empty);
+        cancel.Click += (_, _) =>
+        {
+            if (isSubmitted) return;
+            isSubmitted = true;
+            save.IsEnabled = false;
+            cancel.IsEnabled = false;
+            Result = null;
+            Completed?.Invoke(this, EventArgs.Empty);
+        };
     }
 
     public Control View { get; }

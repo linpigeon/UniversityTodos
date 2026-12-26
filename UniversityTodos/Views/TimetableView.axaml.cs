@@ -344,9 +344,11 @@ public partial class TimetableView : UserControl
     {
         if (Vm is not { } vm || !vm.Timetable.HasSelection) return;
 
-        // 详情面板内部的点击不收起（否则点面板里的关闭按钮之外的地方会闪一下）。
-        if (e.Source is Visual visual && visual.FindAncestorOfType<Border>(true) is { } border
-            && border.Classes.Contains("tt-detail"))
+        // 详情面板内部的点击不收起（必须遍历全部视觉祖先，不能只查最近一个 Border：
+        // 按钮模板自带内层 Border，仅查最近一层会把颜色圆点/编辑/删除按钮误判成“点在弹窗外”而在隧道阶段提前清空 SelectedBlock）。
+        if (e.Source is Visual visual && visual.GetSelfAndVisualAncestors()
+                .OfType<Border>()
+                .Any(b => b.Classes.Contains("tt-detail")))
         {
             return;
         }

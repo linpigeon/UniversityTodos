@@ -120,6 +120,7 @@ public sealed class YktLoginService
             navigate ? $"正在打开{editionName}登录页…" : $"正在等待{editionName}登录…"));
         if (navigate)
         {
+            ct.ThrowIfCancellationRequested();
             try
             {
                 var loginUrl = YktUrls.LoginUrl(activeBaseUrl);

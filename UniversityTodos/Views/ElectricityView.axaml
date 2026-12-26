@@ -4,7 +4,7 @@
              xmlns:models="using:UniversityTodos.Models"
              x:Class="UniversityTodos.Views.ElectricityView"
              x:DataType="vm:MainViewModel">
-  <Border Classes="electricity-root" Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="electricity-root" Classes.has-wallpaper="{Binding HasWallpaper}">
     <Grid RowDefinitions="Auto,*">
 
       <!-- 顶部标题栏：窄屏自动换行到第二行，避免按钮与标题挤压 -->

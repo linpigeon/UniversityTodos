@@ -3,6 +3,8 @@
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:minWidth="148dp"
+    android:minHeight="148dp"
     android:orientation="vertical"
     android:background="@drawable/widget_card_bg"
     android:padding="11dp">

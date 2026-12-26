@@ -890,43 +890,42 @@
                   </StackPanel>
                 </Border>
 
-                <!-- 每节时间卡片（纯移动布局） -->
+                <!-- 每节时间卡片（单行紧凑移动布局：[时段] 第N节 [起] — [止] [停用]） -->
                 <ItemsControl ItemsSource="{Binding PeriodsEditor.Rows}">
                   <ItemsControl.ItemTemplate>
                     <DataTemplate x:DataType="vm:PeriodRowViewModel">
                       <Border Classes="period-edit-card">
-                        <Grid RowDefinitions="Auto,Auto,Auto">
-                          <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
-                            <Border Grid.Column="0" Classes="badge" VerticalAlignment="Center">
+                        <StackPanel Spacing="4">
+                          <Grid ColumnDefinitions="Auto,Auto,*,Auto,*,Auto" ColumnSpacing="5">
+                            <Border Grid.Column="0" Classes="badge" Padding="5,2" VerticalAlignment="Center">
                               <TextBlock Text="{Binding SessionBand}" FontSize="10" />
                             </Border>
-                            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="13" FontWeight="SemiBold"
+                            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold"
+                                       MinWidth="38"
                                        Foreground="{DynamicResource TodoTextPrimary}"
-                                       Text="{Binding Period, StringFormat='第 {0} 节'}" />
-                            <StackPanel Grid.Column="2" Orientation="Horizontal">
-                              <Button Classes="tool" Content="停用" Padding="8,3" FontSize="11"
-                                      Click="OnDisablePeriodClick" IsVisible="{Binding !IsDisabled}" />
-                              <Button Classes="tool" Content="启用" Padding="8,3" FontSize="11"
-                                      Click="OnEnablePeriodClick" IsVisible="{Binding IsDisabled}" />
-                            </StackPanel>
-                          </Grid>
-                          <Grid Grid.Row="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="8" Margin="0,6,0,0">
-                            <Button Grid.Column="0" Classes="period-time-btn" Tag="start"
+                                       Text="{Binding Period, StringFormat='第{0}节'}" />
+                            <Button Grid.Column="2" Classes="period-time-btn" Tag="start"
                                     Content="{Binding StartTime}"
                                     HorizontalAlignment="Stretch"
                                     Click="OnPeriodTimeButtonClick" />
-                            <TextBlock Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Center"
-                                       FontSize="12" Foreground="{DynamicResource TodoTextTertiary}" Text="—" />
-                            <Button Grid.Column="2" Classes="period-time-btn" Tag="end"
+                            <TextBlock Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center"
+                                       FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" Text="—" />
+                            <Button Grid.Column="4" Classes="period-time-btn" Tag="end"
                                     Content="{Binding EndTime}"
                                     HorizontalAlignment="Stretch"
                                     Click="OnPeriodTimeButtonClick" />
+                            <StackPanel Grid.Column="5" Orientation="Horizontal" VerticalAlignment="Center">
+                              <Button Classes="tool" Content="停用" MinWidth="0" MinHeight="32" Padding="6,2" FontSize="11"
+                                      Click="OnDisablePeriodClick" IsVisible="{Binding !IsDisabled}" />
+                              <Button Classes="tool" Content="启用" MinWidth="0" MinHeight="32" Padding="6,2" FontSize="11"
+                                      Click="OnEnablePeriodClick" IsVisible="{Binding IsDisabled}" />
+                            </StackPanel>
                           </Grid>
-                          <TextBlock Grid.Row="2" FontSize="11" Margin="0,6,0,0" TextWrapping="Wrap"
+                          <TextBlock FontSize="11" TextWrapping="Wrap"
                                      IsVisible="{Binding HasDisabledHint}"
                                      Foreground="{DynamicResource TodoTextTertiary}"
                                      Text="{Binding DisabledHint}" />
-                        </Grid>
+                        </StackPanel>
                       </Border>
                     </DataTemplate>
                   </ItemsControl.ItemTemplate>
@@ -1572,7 +1571,7 @@
     一级页为 Material 3 Expressive 拼接圆角分组主页；
     点击任意一项直接进入对应的扁平子页，只展示该项自身卡片，不使用电脑端的折叠下拉框（Expander）。
   -->
-  <Border Classes="settings-root" Background="{DynamicResource M3PageBackground}">
+  <Border Classes="settings-root" Classes.has-wallpaper="{Binding HasWallpaper}">
     <Grid RowDefinitions="Auto,*">
 
       <!-- 二级直达子页顶栏（返回设置主页 + 当前子页标题） -->

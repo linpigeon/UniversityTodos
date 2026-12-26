@@ -1,8 +1,10 @@
 using System;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using UniversityTodos.Services;
 using UniversityTodos.ViewModels;
 
@@ -146,6 +148,8 @@ public partial class LoginView : UserControl
 
 
     private readonly PageReadyGate _pageGate = new();
+    private CancellationTokenSource? _styleInjectCts;
+    private bool _detached;
 
     public LoginView()
     {
@@ -153,21 +157,35 @@ public partial class LoginView : UserControl
 
         LoginWebView.AdapterCreated += (_, _) =>
         {
+            if (_detached) return;
             _webViewUsable = true;
             _pageGate.MarkAdapterCreated();
             WebViewPlaceholder.IsVisible = false;
+            // Android 原生 WebView 必须等 AdapterCreated 后再发起 Navigate 与自动探测，
+            // 否则加载前快速点返回会触发原生 WebView 初始化半途被拆卸导致的 UI 卡死。
+            Avalonia.Threading.Dispatcher.UIThread.Post(AutoStartLogin, Avalonia.Threading.DispatcherPriority.Loaded);
         };
         LoginWebView.AdapterDestroyed += (_, _) =>
         {
             _webViewUsable = false;
             _pageGate.Reset();
+            CancelStyleInject();
         };
         LoginWebView.NavigationStarted += (_, _) => _pageGate.MarkNavigating();
         LoginWebView.NavigationCompleted += async (_, _) =>
         {
+            if (_detached) return;
             _pageGate.MarkReady();
             await InjectLoginPageStyleAsync();
         };
+    }
+
+    private void CancelStyleInject()
+    {
+        var cts = Interlocked.Exchange(ref _styleInjectCts, null);
+        if (cts is null) return;
+        try { cts.Cancel(); } catch (ObjectDisposedException) { }
+        cts.Dispose();
     }
 
     /// <summary>
@@ -179,17 +197,20 @@ public partial class LoginView : UserControl
     /// </summary>
     private async Task InjectLoginPageStyleAsync()
     {
+        CancelStyleInject();
+        var cts = _styleInjectCts = new CancellationTokenSource();
+        var ct = cts.Token;
         try
         {
-            if (!_pageGate.HasCompletedNavigation) return;
+            if (_detached || !_webViewUsable || !_pageGate.HasCompletedNavigation) return;
             // Android 上扫码无意义（微信就在本机），直接切账号登录；桌面沿用扫码页样式。
             var script = OperatingSystem.IsAndroid() ? AccountModeScript : LoginPageStyleScript;
             await LoginWebView.InvokeScript(script).ConfigureAwait(true);
 
             foreach (var delay in new[] { 1, 2, 3 })
             {
-                await Task.Delay(TimeSpan.FromSeconds(delay)).ConfigureAwait(true);
-                if (!_pageGate.HasCompletedNavigation) return;
+                await Task.Delay(TimeSpan.FromSeconds(delay), ct).ConfigureAwait(true);
+                if (ct.IsCancellationRequested || _detached || !_webViewUsable || !_pageGate.HasCompletedNavigation) return;
                 await LoginWebView.InvokeScript(script).ConfigureAwait(true);
             }
 
@@ -233,6 +254,7 @@ public partial class LoginView : UserControl
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
+        _detached = false;
 
         // 让 ViewModel 在退出登录时能清掉 WebView 内部的 Cookie。
         MainViewModel.WebViewAccessor = () => LoginWebView;
@@ -240,18 +262,24 @@ public partial class LoginView : UserControl
         if (Vm is { } vm)
         {
             vm.PropertyChanged += OnVmPropertyChanged;
+            if (vm.LoginPageOpen == "ykt" && !vm.ShowCookieInput)
+                ShowWebView();
         }
 
-        // 登录页出现即自动挂载 WebView 并开始检测：
-        // 浏览器控件里可能已经有可用的登录态（用户之前登录过），
-        // 此时不该再要求他点一次「扫码登录」——那会让人以为必须重新扫码。
-        Avalonia.Threading.Dispatcher.UIThread.Post(AutoStartLogin, Avalonia.Threading.DispatcherPriority.Loaded);
+        // 登录页出现后先显示 WebView 宿主触发适配器创建；若适配器已就绪则立即开始检测，
+        // 否则在 AdapterCreated 回调中启动，避免对未就绪的 Android 原生 WebView 调 Navigate。
+        if (_webViewUsable)
+            Avalonia.Threading.Dispatcher.UIThread.Post(AutoStartLogin, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        _detached = true;
+        CancelStyleInject();
         if (Vm is { } vm) vm.PropertyChanged -= OnVmPropertyChanged;
+        if (MainViewModel.WebViewAccessor?.Invoke() == LoginWebView)
+            MainViewModel.WebViewAccessor = null;
     }
 
     private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -285,7 +313,7 @@ public partial class LoginView : UserControl
 
     private async void AutoStartLogin()
     {
-        if (_autoLoginStarted) return;
+        if (_detached || _autoLoginStarted || !_webViewUsable || !this.IsAttachedToVisualTree()) return;
         if (Vm is not { } vm || vm.LoginPageOpen != "ykt") return;
         if (vm.ShowCookieInput) return;
 

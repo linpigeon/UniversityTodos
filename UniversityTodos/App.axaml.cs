@@ -3,7 +3,6 @@ using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
-using Avalonia.Markup.Xaml.Styling;
 using Avalonia.Threading;
 using UniversityTodos.ViewModels;
 using UniversityTodos.Views;
@@ -75,12 +74,10 @@ public partial class App : Application
         }
         else
         {
-            // 桌面端：由桌面头注入 FluentTheme 至首位（供 TodoTheme / WidgetTheme 覆盖）并加载桌面小组件样式。
+            // 桌面端：由桌面头注入 FluentTheme 至首位（供 TodoTheme / WidgetTheme 覆盖）并强类型加载桌面小组件样式
+            // （必须用 x:Class 强类型实例化，不可用动态 StyleInclude(Uri)，否则 PublishTrimmed 裁剪发布会被 ILLink 裁掉）。
             DesktopThemeHook?.Invoke(this);
-            Styles.Add(new StyleInclude(new Uri("avares://UniversityTodos/App.axaml"))
-            {
-                Source = new Uri("avares://UniversityTodos/Styles/WidgetTheme.axaml"),
-            });
+            Styles.Add(new Styles.WidgetTheme());
         }
     }
 

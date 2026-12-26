@@ -7,6 +7,38 @@
 >
 > 历史版本：v1.2.0（基线，双端）→ v1.1.0（桌面）→ v1.0.0（桌面）。
 
+## v1.9.1（2026-12-26）· 桌面端裁剪闪退热修复与安卓 8 项实测交互体验修复
+
+### 修复与稳定性
+
+- **修复 Windows `v1.9.0` 更新后启动崩溃（P0）**：
+  - 将桌面小组件样式 [WidgetTheme.axaml](UniversityTodos/Styles/WidgetTheme.axaml) 改为强类型 `x:Class` 实例化（替代运行时 `StyleInclude(Uri)`），根治 `PublishTrimmed` 裁剪发布包被 ILLink 裁掉预编译 XAML 导致启动抛出 `XamlLoadException` 的问题；
+  - 在发布脚本 `tools/release.ps1` 增加裁剪单文件启动冒烟闸门（自动校验 `--selfcheck` 与 `--selfcheck-widget`），杜绝未来发版回归。
+- **修复 Android 新建待办快速连点「保存」导致底栏消失（P0）**：
+  - 为 `TodoEditorForm` 补齐防重入提交锁与按钮即时禁用；关闭新建覆盖层时增加短暂透明防穿透护盾，避免连点穿透到底栏「设置」键；
+  - 移动端新建待办完成后留在当前列表页并弹出提示，同时将移动端全屏详情二级页（`ShowMobileDetailOverlay`）与设置 / 课表 / 电费等页面严格互斥，杜绝详情覆层盖住底栏。
+- **修复 Android 课表详情弹窗「切换颜色 / 编辑课程 / 删除课程」无响应（P0）**：
+  - 修复 `TimetableView.OnSurfacePressed` 仅检查最近一层 `Border` 祖先导致点击弹窗内按钮被误判为“点击弹窗外”并提前清空 `SelectedBlock` 的问题；
+  - 移动端课表详情 8 色快捷圆点升级为轻量 `MobileButtonTheme`（26×26 触摸目标）。
+- **修复 Android 雨课堂「扫码 / 重新登录」连点或加载前快速返回导致 UI 卡死（P0）**：
+  - `LoginView` 改为严格等待 `AdapterCreated` 就绪后再发起导航与探测，`OnDetachedFromVisualTree` 清理全部定时脚本与回调；
+  - `OpenLogin` 增加防连点保护，`CloseLoginPage` 立即复位残留的「正在打开…」状态文案；关闭登录页时立即隐藏覆盖层归还触摸并延迟安全卸载原生 `WebView`，避免初始化半途同步销毁引发死锁。
+
+### 体验与界面优化
+
+- **修复新手教程点击「上一步」文字背景标蓝**：将移动端 `Button.outline` / `Button.tool` 按下与悬停底色从紧贴文字的 `ContentPresenter` 移至外层圆角按钮背景。
+- **修复 M3 开关开启态 ✅ 对勾偏右下未居中**：为 `M3ToggleSwitchTheme` 内对勾 `Path` 显式固定 `24×24` 且 `Stretch="None"`。
+- **优化「课程表与作息」移动端节次卡片**：由两行合并为单行紧凑布局（`[时段] 第N节 [开始] — [结束] [停用]`），大幅减少纵向滚动高度。
+- **全页面支持自定义壁纸透出**：课表、设置、考试与电费页开启壁纸后同步透出底层烘焙壁纸（无壁纸时保持纯净 M3 底色）。
+- **优化 Android 桌面小组件预览图长宽比**：为 2×2 与 4×2 小组件布局及 provider 补齐标准最小尺寸，避免第三方启动器添加弹窗中 2×2 预览被挤压成细长竖条。
+
+### 验证
+
+- Windows 裁剪单文件实测 `--selfcheck`、`--selfcheck-widget`、`--toastcheck`、`--jsoncheck` 与真实 GUI 启动全部通过；
+- `--androidcheck desktop` 全尺寸 **0 缺陷**；Android ARM64 Full AOT APK 已在 Pixel 4a (5G) 真机复测全部修复项。
+
+---
+
 ## v1.9.0（2026-12-25）· 安卓桌面小组件与全面屏 M3 体验重构、平台专页与统一配置云同步、全链路性能深度优化
 
 ### 新增与改进

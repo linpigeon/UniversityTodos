@@ -953,6 +953,11 @@
     <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
   </Style>
 
+  <!-- 主功能页面根底色（桌面保持不透明底；移动端开启壁纸后由 MobileTheme.has-wallpaper 设为透明透出底层壁纸） -->
+  <Style Selector="Border.timetable-root, Border.exam-root, Border.electricity-root">
+    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+  </Style>
+
   <!-- ============ 课表周视图 ============ -->
   <Style Selector="Border.tt-period">
     <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />

@@ -96,23 +96,25 @@
       启动时不为不可见课表创建控件、执行文字排版。
     -->
     <Border Grid.Row="0" Classes="m3-page-bg"
-            Background="{DynamicResource TodoDialogBackground}"
+            Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding TimetableOpen}">
       <ContentControl Name="TimetableContentHost" />
     </Border>
 
     <Border Grid.Row="0" Classes="m3-page-bg"
-            Background="{DynamicResource TodoDialogBackground}"
+            Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding ElectricityOpen}">
       <ContentControl Name="ElectricityContentHost" />
     </Border>
 
-    <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
+    <Border Grid.RowSpan="2" Classes="m3-page-bg"
+            Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding ExamInfoOpen}">
       <ContentControl Name="ExamInfoContentHost" />
     </Border>
 
-    <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
+    <Border Grid.RowSpan="2" Classes="m3-page-bg"
+            Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding YktPptOpen}">
       <ContentControl Name="YktPptContentHost" />
     </Border>
@@ -125,11 +127,10 @@
     </Border>
 
     <!-- 详情二级页：选中事项或学习通课程后全屏覆盖，左上角返回。
-         背景必须不透明：SurfaceBrush 为壁纸效果带透明度，浮层会透出列表。 -->
+         严格与设置/课表/电费等页面互斥（ShowMobileDetailOverlay），绝不与设置页叠放盖住底栏。 -->
     <Border Grid.RowSpan="2"
             Classes="m3-page-bg"
-            Background="{DynamicResource TodoDialogBackground}"
-            IsVisible="{Binding HasDetailSelection}">
+            IsVisible="{Binding ShowMobileDetailOverlay}">
       <Grid Name="DetailOverlayGrid" RowDefinitions="Auto,*">
         <Grid Grid.Row="0" ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="8,8,16,0">
           <Button Grid.Column="0" Classes="tool" Click="OnDetailBackClick"
@@ -146,7 +147,7 @@
     <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。首次进入再加载设置页以缩短 Android 冷启动。 -->
     <Border Grid.Row="0"
             Classes="m3-page-bg"
-            Background="{DynamicResource TodoDialogBackground}"
+            Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding SettingsOpen}">
       <ContentControl Name="SettingsContentHost" />
     </Border>

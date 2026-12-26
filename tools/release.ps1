@@ -194,6 +194,28 @@ if (-not $exeInPkg) {
     Write-Host "== $pkgDir 里没有 exe，无法打包 ==" -ForegroundColor Red
     exit 1
 }
+
+# ---- ②.5 裁剪单文件启动冒烟闸门（防止 ILLink 裁掉动态 XAML / 资源导致更新后闪退）----
+Write-Host ''
+Write-Host "== 裁剪单文件启动冒烟校验（--selfcheck / --selfcheck-widget）==" -ForegroundColor Cyan
+foreach ($checkArg in @('--selfcheck', '--selfcheck-widget')) {
+    $outTmp = Join-Path $env:TEMP ("utodo-smoke-" + [Guid]::NewGuid().ToString('N') + ".out.txt")
+    $errTmp = Join-Path $env:TEMP ("utodo-smoke-" + [Guid]::NewGuid().ToString('N') + ".err.txt")
+    try {
+        $proc = Start-Process -FilePath $exeInPkg.FullName -ArgumentList $checkArg -Wait -PassThru `
+            -RedirectStandardOutput $outTmp -RedirectStandardError $errTmp
+        if ($proc.ExitCode -ne 0) {
+            Write-Host "   [FAIL] $checkArg 退出码=$($proc.ExitCode)，中止发版！" -ForegroundColor Red
+            if (Test-Path $errTmp) { Get-Content $errTmp -Tail 30 | Write-Host }
+            if (Test-Path $outTmp) { Get-Content $outTmp -Tail 20 | Write-Host }
+            exit 1
+        }
+        Write-Host "   [OK] $checkArg" -ForegroundColor Green
+    } finally {
+        Remove-Item $outTmp, $errTmp -ErrorAction SilentlyContinue
+    }
+}
+
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
 
 Write-Host ''

@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="UniversityTodos.Styles.WidgetTheme">
 
   <!--
     桌面小组件专用样式（与主界面 Win11 Fluent 2 × Bento 体系保持一致）。

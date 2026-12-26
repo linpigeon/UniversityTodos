@@ -341,6 +341,9 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>右侧按需详情面板是否打开（选中待办或课程时自动展开，未选中时收起避免大面积留白）。</summary>
     public bool HasDetailSelection => SelectedItem is not null || CanShowCourseDetail;
 
+    /// <summary>移动端详情全屏二级页是否可见：严格与设置/课表/电费/考试/课件页互斥，防止全屏详情覆层（RowSpan=2）与设置页同时出现盖住底部导航栏。</summary>
+    public bool ShowMobileDetailOverlay => HasDetailSelection && ShowTodoPane;
+
     /// <summary>右侧按需详情面板记忆宽度。</summary>
     public double DetailPaneWidth => Math.Clamp(AppSettings.Current.DetailWidth, 300, 560);
 
@@ -517,15 +520,21 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public bool ShowTodoPane => !SettingsOpen && !TimetableOpen && !ElectricityOpen && !JwImportOpen && !ExamInfoOpen && !YktPptOpen;
 
-    partial void OnExamInfoOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
+    internal void NotifyTodoPaneVisibilityChanged()
+    {
+        OnPropertyChanged(nameof(ShowTodoPane));
+        OnPropertyChanged(nameof(ShowMobileDetailOverlay));
+    }
 
-    partial void OnTimetableOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
+    partial void OnExamInfoOpenChanged(bool value) => NotifyTodoPaneVisibilityChanged();
 
-    partial void OnElectricityOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
+    partial void OnTimetableOpenChanged(bool value) => NotifyTodoPaneVisibilityChanged();
 
-    partial void OnSettingsOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
+    partial void OnElectricityOpenChanged(bool value) => NotifyTodoPaneVisibilityChanged();
 
-    partial void OnJwImportOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
+    partial void OnSettingsOpenChanged(bool value) => NotifyTodoPaneVisibilityChanged();
+
+    partial void OnJwImportOpenChanged(bool value) => NotifyTodoPaneVisibilityChanged();
 
     /// <summary>课表页的状态/结果提示（导入结果、错误原因等）。</summary>
     [ObservableProperty]
@@ -1019,6 +1028,7 @@ public sealed partial class MainViewModel : ViewModelBase
         {
             OnPropertyChanged(nameof(CanShowCourseDetail));
             OnPropertyChanged(nameof(HasDetailSelection));
+        OnPropertyChanged(nameof(ShowMobileDetailOverlay));
         }
 
         if (e.PropertyName is nameof(TodoListViewModel.Count)
@@ -1193,8 +1203,19 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(LoginOverlayOffsetX));
     }
 
+    private DateTimeOffset _lastLoginOpenAt = DateTimeOffset.MinValue;
+
     private void OpenLogin(string provider, bool background)
     {
+        // 防连点：同类登录覆盖层已打开或 350ms 内重复触发时直接忽略，避免 Android 原生 WebView 反复重建卡死。
+        var now = DateTimeOffset.UtcNow;
+        if (string.Equals(LoginPageOpen, provider, StringComparison.Ordinal)
+            && LoginBackground == (background && OperatingSystem.IsWindows()))
+            return;
+        if ((now - _lastLoginOpenAt).TotalMilliseconds < 350 && LoginPageOpen is not null)
+            return;
+        _lastLoginOpenAt = now;
+
         _loginCts?.Cancel();
         LoginBackgroundRequested = background && OperatingSystem.IsWindows();
         LoginBackground = provider == "water"
@@ -1309,6 +1330,14 @@ public sealed partial class MainViewModel : ViewModelBase
         PigaiPreferWeChat = false;
         PigaiAutoSubmitCredentials = false;
         ChaoxingAutoSubmitCredentials = false;
+        // 用户在网页加载中途取消返回时，恢复真实登录状态文案，避免设置页长期残留「正在打开…登录页」。
+        if (LoginStatusText.StartsWith("正在打开", StringComparison.Ordinal)
+            || LoginStatusText.StartsWith("正在检测", StringComparison.Ordinal)
+            || LoginStatusText.StartsWith("正在等待", StringComparison.Ordinal)
+            || LoginStatusText.StartsWith("请在上方", StringComparison.Ordinal))
+        {
+            LoginStatusText = _api is not null ? "已登录" : "未登录";
+        }
     }
 
     /// <summary>雨课堂登录态失效时的提示（列表顶部横幅）。</summary>
@@ -1329,6 +1358,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenAccountSettings()
     {
         ExitSearchForNavigation();
+        CloseDetail();
         SettingsTabIndex = 1;
         CurrentMobileSettingsPage = MobileSettingsPage.PlatformAccounts;
         SettingsOpen = true;
@@ -1490,6 +1520,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenElectricity()
     {
         ExitSearchForNavigation();
+        CloseDetail();
         SettingsOpen = false;
         TimetableOpen = false;
         ExamInfoOpen = false;
@@ -1676,6 +1707,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenTimetable()
     {
         ExitSearchForNavigation();
+        CloseDetail();
         SettingsOpen = false;
         ElectricityOpen = false;
         ExamInfoOpen = false;
@@ -1688,6 +1720,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenExamInfo()
     {
         ExitSearchForNavigation();
+        CloseDetail();
         SelectedNav = NavItems.First(item => item.Key == "exam-info");
         SettingsOpen = false;
         ElectricityOpen = false;
@@ -3858,6 +3891,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public void OpenSettings()
     {
         ExitSearchForNavigation();
+        CloseDetail();
         CurrentMobileSettingsPage = MobileSettingsPage.Hub;
         SettingsOpen = true;
         // 设置与课表都是整页覆盖，同时打开会互相遮挡。
@@ -5465,6 +5499,7 @@ public sealed partial class MainViewModel : ViewModelBase
             newValue.IsSelected = true;
         }
         OnPropertyChanged(nameof(HasDetailSelection));
+        OnPropertyChanged(nameof(ShowMobileDetailOverlay));
     }
 
     partial void OnIsCheckingLoginChanged(bool value) => OnPropertyChanged(nameof(LoginButtonText));
@@ -5552,7 +5587,9 @@ public sealed partial class MainViewModel : ViewModelBase
         BuildCache(_lastResult ?? new SyncResult());
         ApplyFilter();
         RefreshNavState();
-        if (selectId is not null)
+        // 仅在桌面端且当前处于待办列表页时自动选中新建项以展示右侧详情栏；
+        // 移动端新建后应留在列表页，绝不强行弹出全屏详情二级页（更不能在用户已切去设置页时盖住底栏）。
+        if (selectId is not null && App.MobileThemeHook is null && ShowTodoPane)
             SelectedItem = _cache.FirstOrDefault(i => i.Id == selectId);
         NotifyHomeWidgetsDirty();
         Synced?.Invoke(this, EventArgs.Empty);

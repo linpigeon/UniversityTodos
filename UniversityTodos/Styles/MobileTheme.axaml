@@ -174,7 +174,7 @@
                             Background="{DynamicResource TodoTextTertiary}"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center" />
-                    <!-- 开态：24dp 主色反白圆块 + 细对勾 -->
+                    <!-- 开态：24dp 主色反白圆块 + 严格居中的细对勾（固定 24x24 且 Stretch=None，避免 Path 边界框偏移右下） -->
                     <Border Name="ThumbOn"
                             Width="24" Height="24"
                             CornerRadius="12"
@@ -182,13 +182,12 @@
                             HorizontalAlignment="Center"
                             VerticalAlignment="Center"
                             IsVisible="False">
-                      <Path Data="M 6,12.2 L 10.2,16.2 L 18,8.2"
+                      <Path Width="24" Height="24" Stretch="None"
+                            Data="M 6.5,12.2 L 10.2,15.9 L 17.6,8.3"
                             Stroke="{DynamicResource TodoAccent}"
                             StrokeThickness="2.2"
                             StrokeLineCap="Round"
-                            StrokeJoin="Round"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
+                            StrokeJoin="Round" />
                     </Border>
                   </Panel>
                 </Canvas>
@@ -561,11 +560,10 @@
     <Setter Property="VerticalContentAlignment" Value="Center" />
     <Setter Property="Cursor" Value="Hand" />
   </Style>
-  <Style Selector="Button.tool:pointerover /template/ ContentPresenter">
+  <Style Selector="Button.tool:pointerover">
     <Setter Property="Background" Value="{DynamicResource TodoHover}" />
-    <Setter Property="CornerRadius" Value="24" />
   </Style>
-  <Style Selector="Button.tool:pressed /template/ ContentPresenter">
+  <Style Selector="Button.tool:pressed">
     <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
   </Style>
 
@@ -731,14 +729,14 @@
     <Setter Property="TextAlignment" Value="Center" />
     <Setter Property="HorizontalContentAlignment" Value="Center" />
   </Style>
-  <!-- 移动端节次时间超轻量按钮：替代 24 个重型 TimePicker，点击弹出全页共享单滚轮 -->
+  <!-- 移动端节次时间超轻量按钮：替代 24 个重型 TimePicker，点击弹出全页共享单滚轮（紧凑单行高度） -->
   <Style Selector="views|MobileSettingsView Button.period-time-btn">
     <Setter Property="Theme" Value="{StaticResource MobileButtonTheme}" />
-    <Setter Property="Height" Value="40" />
-    <Setter Property="MinHeight" Value="40" />
-    <Setter Property="CornerRadius" Value="12" />
-    <Setter Property="Padding" Value="10,0" />
-    <Setter Property="FontSize" Value="14.5" />
+    <Setter Property="Height" Value="34" />
+    <Setter Property="MinHeight" Value="34" />
+    <Setter Property="CornerRadius" Value="10" />
+    <Setter Property="Padding" Value="8,0" />
+    <Setter Property="FontSize" Value="13.5" />
     <Setter Property="FontWeight" Value="SemiBold" />
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
@@ -789,11 +787,24 @@
     <Setter Property="Padding" Value="14,6" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="Button.outline:pointerover /template/ ContentPresenter">
+  <!-- MobileButtonTheme 的 ContentPresenter 仅包住文字；悬停与按下底色必须设在按钮自身 Background 上，
+       否则按「上一步」等按钮时会只在文字背后画一块蓝色矩形（“字标蓝”）。 -->
+  <Style Selector="Button.outline:pointerover">
     <Setter Property="Background" Value="{DynamicResource TodoHover}" />
   </Style>
-  <Style Selector="Button.outline:pressed /template/ ContentPresenter">
+  <Style Selector="Button.outline:pressed">
     <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+  </Style>
+  <!-- 课表详情页 8 色快捷切换圆点：使用极简模板避免 Material 默认按钮最小高度/水波纹撑变形 -->
+  <Style Selector="views|MobileShellView Button.tt-swatch">
+    <Setter Property="Theme" Value="{StaticResource MobileButtonTheme}" />
+    <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
+    <Setter Property="MinWidth" Value="26" />
+    <Setter Property="MinHeight" Value="26" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="Transitions" Value="{x:Null}" />
+    <Setter Property="RenderTransform" Value="{x:Null}" />
   </Style>
 
   <!-- 列表里的分组/排序仍保留 12dp 圆角的 filter chip 形状。 -->
@@ -1108,12 +1119,21 @@
   <!-- ============ Material 3 Expressive 移动端表面、卡片、分组列表与表单控件 ============
        全部限定在 MobileShellView 或 CompactMode=True 下，不影响桌面外壳审计。 -->
 
-  <!-- M3 页面级浅冷灰 / 深炭底色 -->
+  <!-- M3 页面级浅冷灰 / 深炭底色；已设置壁纸时各主页面透明透出 MainView 底层已烘焙的遮罩壁纸 -->
   <Style Selector="views|MobileShellView Border.m3-page-bg">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
   </Style>
+  <Style Selector="views|MobileShellView Border.m3-page-bg.has-wallpaper">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
   <Style Selector="views|MobileSettingsView Border.settings-root">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
+  </Style>
+  <Style Selector="views|MobileSettingsView Border.settings-root.has-wallpaper">
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="views|MobileShellView Border.timetable-root.has-wallpaper, views|MobileShellView Border.exam-root.has-wallpaper, views|MobileShellView Border.electricity-root.has-wallpaper">
+    <Setter Property="Background" Value="Transparent" />
   </Style>
   <Style Selector="views|ElectricityView[CompactMode=True] Border.electricity-root">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
@@ -1151,6 +1171,8 @@
   <Style Selector="views|MobileSettingsView Border.period-edit-card">
     <Setter Property="Background" Value="{DynamicResource M3PageBackground}" />
     <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="Padding" Value="10,7" />
+    <Setter Property="Margin" Value="0,3" />
   </Style>
 
   <!-- M3 Expressive 拼接圆角分组列表（设置一级主页专用） -->
@@ -1744,6 +1766,11 @@
   <Style Selector="views|MobileSettingsView Border.sc-icon TextBlock.icon, views|MobileShellView Border.sc-icon TextBlock.icon">
     <Setter Property="Foreground" Value="{DynamicResource M3OnPrimaryContainer}" />
     <Setter Property="FontSize" Value="15" />
+  </Style>
+
+  <!-- 开启自定义壁纸时，各功能主页面根容器一律透明透出 MainView 底层烘焙壁纸（置底确保覆盖上方默认底色规则） -->
+  <Style Selector="views|MobileShellView Border.m3-page-bg.has-wallpaper, views|MobileSettingsView Border.settings-root.has-wallpaper, views|TimetableView[CompactMode=True] Border.timetable-root.has-wallpaper, views|ElectricityView[CompactMode=True] Border.electricity-root.has-wallpaper, views|MobileShellView views|ExamInfoView Border.exam-root.has-wallpaper">
+    <Setter Property="Background" Value="Transparent" />
   </Style>
 
 </Styles>

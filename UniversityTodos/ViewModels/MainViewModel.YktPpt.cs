@@ -14,7 +14,7 @@ public partial class MainViewModel
     [ObservableProperty]
     private bool _yktPptOpen;
 
-    partial void OnYktPptOpenChanged(bool value) => OnPropertyChanged(nameof(ShowTodoPane));
+    partial void OnYktPptOpenChanged(bool value) => NotifyTodoPaneVisibilityChanged();
 
     private void InitYktPpt()
     {

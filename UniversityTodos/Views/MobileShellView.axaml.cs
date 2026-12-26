@@ -47,6 +47,8 @@ public partial class MobileShellView : UserControl
     private Avalonia.Point _drawerGestureStart;
     private bool _trackingDrawerCloseGesture;
     private Avalonia.Point _drawerCloseStart;
+    private int _loginDestroyGeneration;
+    private bool _closingManualEditor;
 
     /// <summary>当前挂上的 PropertyChanged 处理器；退订必须用同一个委托实例。</summary>
     private System.ComponentModel.PropertyChangedEventHandler? _vmHandler;
@@ -111,7 +113,9 @@ public partial class MobileShellView : UserControl
             {
                 UpdateJwImportPage();
             }
-            else if (e.PropertyName is nameof(MainViewModel.SelectedItem) or nameof(MainViewModel.HasDetailSelection))
+            else if (e.PropertyName is nameof(MainViewModel.SelectedItem)
+                     or nameof(MainViewModel.HasDetailSelection)
+                     or nameof(MainViewModel.ShowMobileDetailOverlay))
             {
                 UpdateDetailPage();
             }
@@ -558,7 +562,7 @@ public partial class MobileShellView : UserControl
 
     private void UpdateDetailPage()
     {
-        if (Vm?.HasDetailSelection != true) return;
+        if (Vm?.ShowMobileDetailOverlay != true) return;
         _detailView ??= new TodoDetailView { CompactMode = true };
         if (!ReferenceEquals(DetailContentHost.Content, _detailView))
             DetailContentHost.Content = _detailView;
@@ -576,7 +580,42 @@ public partial class MobileShellView : UserControl
     {
         if (Vm is not { } vm) return;
 
-        LoginContentHost.Content = vm.LoginPageOpen switch
+        var gen = ++_loginDestroyGeneration;
+        var provider = vm.LoginPageOpen;
+        if (provider is null)
+        {
+            // 关闭登录覆盖层时，外层 Border 已由 LoginHostVisible=false 立刻隐藏并归还底层全部触摸；
+            // Android 上延迟 260ms 再卸载 NativeWebView，避免用户在 WebView Adapter 初始化半途立刻返回时
+            // 同步拆卸原生 android.webkit.WebView 引发主线程卡死。
+            if (OperatingSystem.IsAndroid() && LoginContentHost.Content is not null)
+            {
+                _ = System.Threading.Tasks.Task.Run(async () =>
+                {
+                    await System.Threading.Tasks.Task.Delay(260).ConfigureAwait(false);
+                    Dispatcher.UIThread.Post(() =>
+                    {
+                        if (_loginDestroyGeneration == gen && Vm?.LoginPageOpen is null)
+                            LoginContentHost.Content = null;
+                    }, DispatcherPriority.Background);
+                });
+            }
+            else
+            {
+                LoginContentHost.Content = null;
+            }
+            return;
+        }
+
+        // 若延迟卸载队列中仍是同一种登录视图且尚未销毁，直接复用避免反复重建原生 WebView。
+        if ((provider == "ykt" && LoginContentHost.Content is LoginView)
+            || (provider == "chaoxing" && LoginContentHost.Content is ChaoxingLoginView)
+            || (provider == "pigai" && LoginContentHost.Content is PigaiLoginView)
+            || (provider == "water" && LoginContentHost.Content is WaterLoginView))
+        {
+            return;
+        }
+
+        LoginContentHost.Content = provider switch
         {
             "ykt" => new LoginView(),
             "chaoxing" => new ChaoxingLoginView(),
@@ -708,19 +747,28 @@ public partial class MobileShellView : UserControl
     {
         if (Vm is null) return;
 
-        CloseManualEditor();
+        _closingManualEditor = false;
+        CloseManualEditorImmediate();
         var form = new TodoEditorForm(null, mobile: true);
         ManualEditorOverlay.Child = form.View;
+        ManualEditorOverlay.Opacity = 1;
+        ManualEditorOverlay.IsHitTestVisible = true;
         ManualEditorOverlay.IsVisible = true;
         form.Completed += async (_, _) =>
         {
+            if (_closingManualEditor) return;
+            _closingManualEditor = true;
             var draft = form.Result;
-            CloseManualEditor();
+
+            // 先挡住同坐标上的连续快速点击（约 180ms 内吞掉残留连点，避免穿透命中右下角底栏「设置」键），
+            // 再移除覆盖层。
+            CloseManualEditorDeferred();
             if (draft is null || Vm is not { } vm) return;
 
             try
             {
                 await vm.AddManualTodoAsync(draft);
+                vm.ShowToast("已添加待办");
             }
             catch (Exception ex)
             {
@@ -729,10 +777,34 @@ public partial class MobileShellView : UserControl
         };
     }
 
-    private void CloseManualEditor()
+    private void CloseManualEditor() => CloseManualEditorImmediate();
+
+    private void CloseManualEditorImmediate()
     {
+        _closingManualEditor = false;
+        ManualEditorOverlay.Opacity = 1;
         ManualEditorOverlay.IsVisible = false;
         ManualEditorOverlay.Child = null;
+    }
+
+    private void CloseManualEditorDeferred()
+    {
+        // 视觉上立刻退回列表（Opacity=0 零闪烁），同时保持 180ms 透明护盾吸收连点「保存」残留触摸，防止穿透点到底栏。
+        ManualEditorOverlay.Opacity = 0;
+        ManualEditorOverlay.Child = null;
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(180).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (ManualEditorOverlay.Child is null)
+                {
+                    ManualEditorOverlay.IsVisible = false;
+                    ManualEditorOverlay.Opacity = 1;
+                    _closingManualEditor = false;
+                }
+            }, DispatcherPriority.Input);
+        });
     }
 
     private void OnTodoPointerPressed(object? sender, PointerPressedEventArgs e)

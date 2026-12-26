@@ -52,7 +52,7 @@
     课表页是整页覆盖，半透明背景会把壁纸/底下的列表透出来，正文对比度掉得很快
     （实测：壁纸亮部压在白底课块旁，周次与时间几乎读不出来）。
   -->
-  <Border Classes="timetable-root" Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="timetable-root" Classes.has-wallpaper="{Binding HasWallpaper}">
   <Grid RowDefinitions="Auto,Auto,*" ClipToBounds="True">
     <!-- 顶部：标题 + 周次切换 + 操作 -->
     <!-- 手机竖屏放不下这一整行（1440px 宽 @3x = 480dip），所以按钮区可横向滚动：
@@ -639,14 +639,14 @@
 
                 <!-- 移动端课程配色快选 + 单次停课 -->
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8" VerticalAlignment="Center">
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#3B82F6" Tag="#3B82F6" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#22C55E" Tag="#22C55E" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#F97316" Tag="#F97316" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#A855F7" Tag="#A855F7" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#EC4899" Tag="#EC4899" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#06B6D4" Tag="#06B6D4" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#EAB308" Tag="#EAB308" Click="OnCourseColorSwatchClick" />
-                  <Button Width="22" Height="22" Padding="0" CornerRadius="11" Background="#64748B" Tag="#64748B" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#3B82F6" Tag="#3B82F6" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#22C55E" Tag="#22C55E" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#F97316" Tag="#F97316" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#A855F7" Tag="#A855F7" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#EC4899" Tag="#EC4899" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#06B6D4" Tag="#06B6D4" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#EAB308" Tag="#EAB308" Click="OnCourseColorSwatchClick" />
+                  <Button Classes="tt-swatch" Width="26" Height="26" Padding="0" CornerRadius="13" Background="#64748B" Tag="#64748B" Click="OnCourseColorSwatchClick" />
                   <Button Classes="tool" Content="默认色" Padding="8,3" FontSize="11.5" IsVisible="{Binding HasCustomColor}"
                           Click="OnCourseColorResetClick" />
                 </WrapPanel>

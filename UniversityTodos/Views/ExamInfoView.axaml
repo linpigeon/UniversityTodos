@@ -4,7 +4,7 @@
              xmlns:views="using:UniversityTodos.Views"
              x:Class="UniversityTodos.Views.ExamInfoView"
              x:DataType="vm:MainViewModel">
-  <Border Classes="exam-root" Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="exam-root" Classes.has-wallpaper="{Binding HasWallpaper}">
     <Grid RowDefinitions="Auto,*">
       <!-- 页面头 + M3 分段页签 -->
       <StackPanel Grid.Row="0" Margin="16,14,16,4" Spacing="12">
