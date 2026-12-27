@@ -100,6 +100,21 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         UsageHistoryChanged?.Invoke();
     }
 
+    private int _accountGeneration;
+    private CancellationTokenSource? _activeRefreshCts;
+
+    /// <summary>由云同步拉取配置后调用，将 AppSettings 中的水电配置同步回内存属性。</summary>
+    public void SyncSettingsFromAppSettings()
+    {
+        var s = AppSettings.Current;
+        if (!string.Equals(Account, s.ElectricityAccount, StringComparison.Ordinal))
+            Account = s.ElectricityAccount;
+        if (Math.Abs(LowBalanceThreshold - s.ElectricityLowBalanceThreshold) > 0.001)
+            LowBalanceThresholdInput = s.ElectricityLowBalanceThreshold;
+        if (NotifyLowBalance != s.NotifyElectricityLowBalance)
+            NotifyLowBalance = s.NotifyElectricityLowBalance;
+    }
+
     public async Task<bool> RefreshAsync(CancellationToken ct = default)
     {
         var account = Account.Trim();
@@ -110,11 +125,17 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         }
         if (!await _queryGate.WaitAsync(0, ct).ConfigureAwait(true)) return false;
 
+        var generation = Volatile.Read(ref _accountGeneration);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Volatile.Write(ref _activeRefreshCts, linkedCts);
+        var linkedToken = linkedCts.Token;
+
         try
         {
             IsLoading = true;
             StatusMessage = "正在查询宿舍电费…";
-            var rooms = await _api.GetBoundRoomsAsync(account, ct).ConfigureAwait(true);
+            var rooms = await _api.GetBoundRoomsAsync(account, linkedToken).ConfigureAwait(true);
+            if (generation != Volatile.Read(ref _accountGeneration)) return false;
             if (rooms is null)
             {
                 StatusMessage = _api is ElectricityApiClient { LastError: { } reason }
@@ -137,7 +158,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
                 try
                 {
                     var roomHistory = await _api.GetDailyUsageHistoryAsync(
-                        account, room.RoomVerify, historyStart, today, ct).ConfigureAwait(true);
+                        account, room.RoomVerify, historyStart, today, linkedToken).ConfigureAwait(true);
                     if (roomHistory is { Count: > 0 })
                         fetchedDaily.AddRange(roomHistory);
                 }
@@ -151,6 +172,8 @@ public sealed partial class ElectricityViewModel : ViewModelBase
                 }
             }
 
+            if (generation != Volatile.Read(ref _accountGeneration)) return false;
+
             var snapshots = CaptureUsageSnapshots(_usageSnapshots, rooms, now);
             var dailyRecords = MergeDailyRecords(_dailyRecords, fetchedDaily, now);
             await _store.SaveAsync(new ElectricityCacheFile
@@ -159,7 +182,9 @@ public sealed partial class ElectricityViewModel : ViewModelBase
                 UsageSnapshots = snapshots,
                 DailyRecords = dailyRecords,
                 SyncedAt = now
-            }, ct).ConfigureAwait(true);
+            }, linkedToken).ConfigureAwait(true);
+
+            if (generation != Volatile.Read(ref _accountGeneration)) return false;
 
             var selectedId = SelectedRoom?.RoomVerify;
             _usageSnapshots = snapshots;
@@ -187,6 +212,7 @@ public sealed partial class ElectricityViewModel : ViewModelBase
         }
         finally
         {
+            Interlocked.CompareExchange(ref _activeRefreshCts, null, linkedCts);
             IsLoading = false;
             _queryGate.Release();
         }
@@ -326,6 +352,10 @@ public sealed partial class ElectricityViewModel : ViewModelBase
 
         if (changed)
         {
+            // 递增代次并取消在途旧学号查询，避免旧响应回来覆盖新学号的清空状态。
+            Interlocked.Increment(ref _accountGeneration);
+            try { Volatile.Read(ref _activeRefreshCts)?.Cancel(); } catch { }
+
             _usageSnapshots = [];
             _dailyRecords = [];
             Rooms.Clear();

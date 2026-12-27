@@ -7,19 +7,26 @@
   <Border Classes="exam-root" Classes.has-wallpaper="{Binding HasWallpaper}">
     <Grid RowDefinitions="Auto,*">
       <!-- 页面头 + M3 分段页签 -->
-      <StackPanel Grid.Row="0" Margin="16,14,16,4" Spacing="12">
-        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+      <StackPanel Grid.Row="0" Margin="16,12,16,4" Spacing="10">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6">
           <Button Grid.Column="0" Classes="tool" Width="38" Height="38"
                   Click="OnCloseClick" ToolTip.Tip="返回">
             <TextBlock Classes="icon" Text="&#xF060;" FontSize="15" />
           </Button>
-          <TextBlock Grid.Column="1" Text="考试与成绩" FontSize="20" FontWeight="SemiBold"
-                     VerticalAlignment="Center"
+          <TextBlock Grid.Column="1" Text="考试与成绩" FontSize="19" FontWeight="SemiBold"
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-          <Button Grid.Column="2" Classes="m3-tonal-btn" Content="申请适配"
-                  Padding="14,6" FontSize="12.5" VerticalAlignment="Center"
-                  Click="OnRequestAdaptClick"
-                  ToolTip.Tip="考试或成绩页无法解析时，脱敏上传 HTML 申请本校适配" />
+          <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+            <Button Classes="primary" Content="从教务获取"
+                    MinWidth="0" MinHeight="34" Padding="11,5" CornerRadius="17" FontSize="12"
+                    Click="OnHeaderImportClick"
+                    IsEnabled="{Binding !ExamInfo.IsLoading}" />
+            <Button Classes="outline m3-tonal-btn" Content="手动添加"
+                    MinWidth="0" MinHeight="34" Padding="10,5" CornerRadius="17" FontSize="12"
+                    Click="OnOpenManualExamClick"
+                    IsVisible="{Binding ExamScheduleActive}"
+                    ToolTip.Tip="手动补录只在课程群或学院通知里公布的考试安排" />
+          </StackPanel>
         </Grid>
 
         <Border Classes="m3-seg-track">
@@ -35,75 +42,27 @@
       <Grid Grid.Row="1">
         <ScrollViewer IsVisible="{Binding ExamScheduleActive}"
                       Classes.pagefadein="{Binding ExamScheduleActive}"
-                      Margin="16,8,16,22" HorizontalScrollBarVisibility="Disabled">
-          <StackPanel Spacing="12">
+                      Margin="16,6,16,22" HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Spacing="10">
 
-            <!-- 查询条件卡片 -->
-            <Border Classes="settings-card">
-              <StackPanel Spacing="12">
-                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-                  <Border Grid.Column="0" Classes="sc-icon">
-                    <TextBlock Classes="icon" Text="&#xF073;" />
-                  </Border>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="{Binding ExamInfo.TermText}" FontSize="14"
-                               FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="{Binding ExamInfo.LastUpdatedText}" FontSize="11"
-                               Foreground="{DynamicResource TodoTextTertiary}" />
-                  </StackPanel>
-                  <Border Grid.Column="2" Classes="badge progress" VerticalAlignment="Center"
-                          IsVisible="{Binding ExamInfo.HasItems}">
-                    <TextBlock Text="{Binding ExamInfo.CountText}" />
-                  </Border>
-                </Grid>
-
-                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="10">
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <TextBlock Text="学年" FontSize="12.5" VerticalAlignment="Center"
-                               Foreground="{DynamicResource TodoTextSecondary}" />
-                    <NumericUpDown Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
-                                   Width="132" VerticalAlignment="Center"
-                                   Value="{Binding ExamInfo.AcademicYear, Mode=TwoWay}"
-                                   IsEnabled="{Binding !ExamInfo.IsLoading}" />
-                  </StackPanel>
-                  <ComboBox MinWidth="138" VerticalAlignment="Center"
-                            SelectedIndex="{Binding ExamInfo.SemesterIndex, Mode=TwoWay}"
-                            IsEnabled="{Binding !ExamInfo.IsLoading}">
-                    <ComboBoxItem Content="第 1 学期" />
-                    <ComboBoxItem Content="第 2 学期" />
-                    <ComboBoxItem Content="第 3 学期" />
-                  </ComboBox>
-                </WrapPanel>
-
-                <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
-                  <Button Classes="primary" Content="从教务获取" Padding="18,8" FontSize="13"
-                          Click="OnImportClick"
-                          IsEnabled="{Binding !ExamInfo.IsLoading}" />
-                  <Button Classes="outline" Content="＋ 手动添加" Padding="16,8" FontSize="13"
-                          Click="OnOpenManualExamClick"
-                          ToolTip.Tip="手动补录只在课程群或学院通知里公布的考试安排" />
-                </WrapPanel>
-
-                <TextBlock Text="支持正方自动读取、强智/树维/金智/任意教务表格页抓取，也支持手动补录考试安排。"
-                           FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}" />
-              </StackPanel>
-            </Border>
-
-            <!-- 教务会话状态条 -->
-            <Border Classes="detail-card" Padding="12,9">
-              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                <TextBlock Grid.Column="0" Classes="icon" Text="&#xF05A;" FontSize="12"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource TodoAccent}" />
-                <StackPanel Grid.Column="1" Spacing="2">
-                  <TextBlock Text="{Binding JwSessionStatus}" FontSize="11.5" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock Text="{Binding ExamInfo.StatusMessage}" FontSize="11.5" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextTertiary}"
-                             IsVisible="{Binding ExamInfo.StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                </StackPanel>
+            <!-- 简化单行学期选择条 -->
+            <Border Classes="settings-card" Padding="10,8">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+                <NumericUpDown Grid.Column="0" Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
+                               Width="108" VerticalAlignment="Center"
+                               Value="{Binding ExamInfo.AcademicYear, Mode=TwoWay}"
+                               IsEnabled="{Binding !ExamInfo.IsLoading}" />
+                <ComboBox Grid.Column="1" MinWidth="92" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                          SelectedIndex="{Binding ExamInfo.SemesterIndex, Mode=TwoWay}"
+                          IsEnabled="{Binding !ExamInfo.IsLoading}">
+                  <ComboBoxItem Content="第 1 学期" />
+                  <ComboBoxItem Content="第 2 学期" />
+                  <ComboBoxItem Content="第 3 学期" />
+                </ComboBox>
+                <Border Grid.Column="2" Classes="badge progress" VerticalAlignment="Center"
+                        IsVisible="{Binding ExamInfo.HasItems}">
+                  <TextBlock Text="{Binding ExamInfo.CountText}" />
+                </Border>
               </Grid>
             </Border>
 
@@ -217,49 +176,55 @@
                         Classes.pagefadein="{Binding GradeActive}" />
       </Grid>
 
-      <!-- 手动添加考试轻弹窗（桌面与 Android 通用） -->
+      <!-- 手动添加考试轻弹窗（桌面与 Android 通用，含滚动防止小屏/软键盘截断） -->
       <Grid Grid.RowSpan="2" Name="ManualExamOverlay" IsVisible="False">
         <Border Background="#55000000" PointerPressed="OnCloseManualExamScrim" />
-        <Border Classes="settings-card" MaxWidth="380" Margin="16" Padding="18"
+        <Border Classes="settings-card" MaxWidth="380" MaxHeight="560" Margin="16" Padding="16"
                 HorizontalAlignment="Center" VerticalAlignment="Center"
                 Background="{DynamicResource TodoDialogBackground}">
-          <StackPanel Spacing="10">
-            <TextBlock Text="手动添加考试" FontSize="16" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoTextPrimary}" />
-            <TextBlock Text="适用于仅在课程群或学院通知公布的考试；刷新教务数据时会自动保留手动条目。"
-                       FontSize="11.5" TextWrapping="Wrap" Foreground="{DynamicResource TodoTextSecondary}" />
-            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
-              <TextBlock Grid.Row="0" Grid.Column="0" Text="课程名称" FontSize="12" VerticalAlignment="Center" />
-              <TextBox Grid.Row="0" Grid.Column="1" Name="ManualExamNameBox" PlaceholderText="例如：高等数学（下）" />
+          <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+            <StackPanel Spacing="12">
+              <TextBlock Text="手动添加考试" FontSize="17" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto" ColumnSpacing="10" RowSpacing="8">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="课程名称" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Grid.Row="0" Grid.Column="1" Name="ManualExamNameBox" PlaceholderText="例如：高等数学（下）" />
 
-              <TextBlock Grid.Row="1" Grid.Column="0" Text="考试日期" FontSize="12" VerticalAlignment="Center" />
-              <TextBox Grid.Row="1" Grid.Column="1" Name="ManualExamDateBox" PlaceholderText="yyyy-MM-dd，如 2026-06-20" />
+                <TextBlock Grid.Row="1" Grid.Column="0" Text="考试日期" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Grid.Row="1" Grid.Column="1" Name="ManualExamDateBox" PlaceholderText="yyyy-MM-dd，如 2026-06-20" />
 
-              <TextBlock Grid.Row="2" Grid.Column="0" Text="起止时间" FontSize="12" VerticalAlignment="Center" />
-              <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
-                <TextBox Grid.Column="0" Name="ManualExamStartBox" PlaceholderText="09:00" />
-                <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" />
-                <TextBox Grid.Column="2" Name="ManualExamEndBox" PlaceholderText="11:00" />
+                <TextBlock Grid.Row="2" Grid.Column="0" Text="起止时间" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <Grid Grid.Row="2" Grid.Column="1" ColumnDefinitions="*,Auto,*" ColumnSpacing="6">
+                  <TextBox Grid.Column="0" Name="ManualExamStartBox" TextAlignment="Center" PlaceholderText="09:00" />
+                  <TextBlock Grid.Column="1" Text="–" VerticalAlignment="Center" Foreground="{DynamicResource TodoTextTertiary}" />
+                  <TextBox Grid.Column="2" Name="ManualExamEndBox" TextAlignment="Center" PlaceholderText="11:00" />
+                </Grid>
+
+                <TextBlock Grid.Row="3" Grid.Column="0" Text="考场地点" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Grid.Row="3" Grid.Column="1" Name="ManualExamLocBox" PlaceholderText="可选，如：明德楼 B201" />
+
+                <TextBlock Grid.Row="4" Grid.Column="0" Text="座位号" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Grid.Row="4" Grid.Column="1" Name="ManualExamSeatBox" PlaceholderText="可选，如：24" />
+
+                <TextBlock Grid.Row="5" Grid.Column="0" Text="备注" FontSize="12.5" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBox Grid.Row="5" Grid.Column="1" Name="ManualExamRemarkBox" PlaceholderText="可选，如：闭卷 / 带计算器" />
               </Grid>
 
-              <TextBlock Grid.Row="3" Grid.Column="0" Text="考场地点" FontSize="12" VerticalAlignment="Center" />
-              <TextBox Grid.Row="3" Grid.Column="1" Name="ManualExamLocBox" PlaceholderText="可选，如：明德楼 B201" />
+              <TextBlock Name="ManualExamErrorText" FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoDanger}" IsVisible="False" />
 
-              <TextBlock Grid.Row="4" Grid.Column="0" Text="座位号" FontSize="12" VerticalAlignment="Center" />
-              <TextBox Grid.Row="4" Grid.Column="1" Name="ManualExamSeatBox" PlaceholderText="可选，如：24" />
-
-              <TextBlock Grid.Row="5" Grid.Column="0" Text="备注" FontSize="12" VerticalAlignment="Center" />
-              <TextBox Grid.Row="5" Grid.Column="1" Name="ManualExamRemarkBox" PlaceholderText="可选，如：闭卷 / 带计算器" />
-            </Grid>
-
-            <TextBlock Name="ManualExamErrorText" FontSize="11.5" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TodoDanger}" IsVisible="False" />
-
-            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
-              <Button Classes="outline" Content="取消" Padding="12,6" Click="OnCloseManualExamClick" />
-              <Button Classes="primary" Content="保存考试" Padding="12,6" Click="OnConfirmManualExamClick" />
+              <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                <Button Classes="outline m3-subtle-btn" Content="取消" Padding="14,7" Click="OnCloseManualExamClick" />
+                <Button Classes="primary" Content="保存考试" Padding="16,7" Click="OnConfirmManualExamClick" />
+              </StackPanel>
             </StackPanel>
-          </StackPanel>
+          </ScrollViewer>
         </Border>
       </Grid>
     </Grid>

@@ -41,7 +41,7 @@ public static class ExamService
     };
 
     public static async Task<ExamFetchResult> FetchExamsAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         int academicYear,
         int semester,
@@ -153,7 +153,7 @@ public static class ExamService
     }
 
     private static async Task<string?> FetchPageAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         int academicYear,
         int semester,
@@ -198,7 +198,12 @@ public static class ExamService
         return null;
     }
 
-    internal static string BuildFetchScript(int academicYear, int semester, int page, string? contextPrefix = null) => $$"""
+    internal static string BuildFetchScript(int academicYear, int semester, int page, string? contextPrefix = null)
+    {
+        var endpointJson = JsonSerializer.Serialize(
+            $"{contextPrefix ?? string.Empty}{ExamQueryPath}",
+            AppJsonContext.Default.String);
+        return $$"""
         (()=>{
           var p=new URLSearchParams();
           p.set('xnm','{{academicYear}}');
@@ -211,7 +216,7 @@ public static class ExamService
           p.set('queryModel.sortName',' ');p.set('queryModel.sortOrder','asc');
           p.set('time','{{page}}');
           window.__utExamPage={done:false,ok:false,status:0,text:''};
-          fetch('{{contextPrefix ?? string.Empty}}{{ExamQueryPath}}',{
+          fetch({{endpointJson}},{
             method:'POST',credentials:'same-origin',
             headers:{'Content-Type':'application/x-www-form-urlencoded;charset=UTF-8','X-Requested-With':'XMLHttpRequest'},
             body:p.toString()
@@ -223,6 +228,7 @@ public static class ExamService
           return 'started';
         })()
         """;
+    }
 
     private const string ReadFetchResultScript = """
         (()=>{

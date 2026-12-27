@@ -64,10 +64,6 @@ public partial class ElectricityView : UserControl
             ChartHeaderGrid.ColumnDefinitions = new ColumnDefinitions(compactHeader ? "*" : "*,Auto");
             Grid.SetColumn(ChartModeToggle, compactHeader ? 0 : 1);
             Grid.SetRow(ChartModeToggle, compactHeader ? 1 : 0);
-
-            FooterTipGrid.ColumnDefinitions = new ColumnDefinitions(compactHeader ? "*" : "*,Auto");
-            Grid.SetColumn(FooterSettingsButton, compactHeader ? 0 : 1);
-            Grid.SetRow(FooterSettingsButton, compactHeader ? 1 : 0);
         }
     }
 

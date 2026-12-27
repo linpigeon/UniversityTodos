@@ -44,21 +44,44 @@ public sealed class ElectricityReminderService : IDisposable
         get { lock (_lifecycleLock) return _loop is { IsCompleted: false } || !_shutdown.IsCompleted; }
     }
 
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
     public async Task StartAsync(int intervalMinutes)
     {
-        await StopAsync().ConfigureAwait(false);
-        IntervalMinutes = AppSettings.NormalizeRefreshMinutes(intervalMinutes);
-        if (IntervalMinutes <= 0) return;
-
-        lock (_lifecycleLock)
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            await StopUnlockedAsync().ConfigureAwait(false);
+            IntervalMinutes = AppSettings.NormalizeRefreshMinutes(intervalMinutes);
+            if (IntervalMinutes <= 0) return;
+
+            lock (_lifecycleLock)
+            {
+                var cts = new CancellationTokenSource();
+                _cts = cts;
+                _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            }
+        }
+        finally
+        {
+            _lifecycleGate.Release();
         }
     }
 
-    public Task StopAsync()
+    public async Task StopAsync()
+    {
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await StopUnlockedAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private Task StopUnlockedAsync()
     {
         lock (_lifecycleLock)
         {

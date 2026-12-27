@@ -48,6 +48,7 @@ public partial class MobileShellView : UserControl
     private bool _trackingDrawerCloseGesture;
     private Avalonia.Point _drawerCloseStart;
     private int _loginDestroyGeneration;
+    private int _gcRequestGeneration;
     private bool _closingManualEditor;
 
     /// <summary>当前挂上的 PropertyChanged 处理器；退订必须用同一个委托实例。</summary>
@@ -127,6 +128,7 @@ public partial class MobileShellView : UserControl
                 SyncMobileNav();
             }
         };
+        _hookedVm = vm;
         vm.PropertyChanged += _vmHandler;
         SyncMobileNav();
         UpdateTimetablePage();
@@ -143,11 +145,21 @@ public partial class MobileShellView : UserControl
         ConsumePendingLaunchTarget();
     }
 
+    private MainViewModel? _hookedVm;
+
     private void UnhookVm()
     {
         UnhookLaunchTarget();
         if (_vmHandler is null) return;
-        if (DataContext is MainViewModel vm) vm.PropertyChanged -= _vmHandler;
+        if (_hookedVm is not null)
+        {
+            _hookedVm.PropertyChanged -= _vmHandler;
+            _hookedVm = null;
+        }
+        else if (DataContext is MainViewModel vm)
+        {
+            vm.PropertyChanged -= _vmHandler;
+        }
         _vmHandler = null;
     }
 
@@ -179,8 +191,12 @@ public partial class MobileShellView : UserControl
         _ = MainViewModel.ConsumePendingMobileLaunchTarget();
 
         CloseManualEditor();
+        if (vm.OnboardingOpen) vm.CloseOnboarding();
+        if (vm.LoginPageOpen is not null) vm.CloseLoginPage();
+        if (vm.ExamWebUrl is not null) vm.CloseExamWeb();
         vm.DrawerOpen = false;
         vm.SelectedItem = null;
+        vm.List.ClearCourseSelection();
         if (vm.SettingsOpen) vm.SettingsOpen = false;
         if (vm.ExamInfoOpen) vm.CloseExamInfo();
         if (vm.YktPptOpen) vm.CloseYktPpt();
@@ -432,12 +448,16 @@ public partial class MobileShellView : UserControl
         var bottom = Math.Max(0, safe.Bottom);
         imeExtra = Math.Max(0, imeExtra);
 
-        // 顶部内容区（底栏位于 Grid.Row=1 承接底部安全区；软键盘弹出时适当补底避免遮挡输入框）
+        // 顶部内容区（底栏位于 Grid.Row=1 承接底部安全区；软键盘弹出时为含弹窗/输入框的页面补底避让）
         var topSurfacePad = new Thickness(left, top, right, 0);
+        var tabImeBottom = imeExtra > 0 ? Math.Max(0, imeExtra - 68) : 0;
+        var tabImePad = new Thickness(left, top, right, tabImeBottom);
         MobileTodoList.Padding = topSurfacePad;
-        TimetableContentHost.Padding = topSurfacePad;
-        ElectricityContentHost.Padding = topSurfacePad;
-        SettingsContentHost.Padding = new Thickness(left, top, right, imeExtra > 0 ? Math.Max(0, imeExtra - 68) : 0);
+        TimetableContentHost.Padding = tabImePad;
+        ElectricityContentHost.Padding = tabImePad;
+        ExamInfoContentHost.Padding = tabImePad;
+        YktPptContentHost.Padding = topSurfacePad;
+        SettingsContentHost.Padding = tabImePad;
 
         // 底部导航栏：背景延伸到底部小白条下方，图标与文字整体上移避让手势条
         MobileNavBar.Padding = new Thickness(left, 4, right, 4 + bottom);
@@ -445,8 +465,6 @@ public partial class MobileShellView : UserControl
         // 全屏覆盖层（Grid.RowSpan=2）：不透明底色铺满全面屏，内部内容区四边避让安全区与软键盘
         var overlayBottom = bottom + imeExtra;
         var fullSafePad = new Thickness(left, top, right, overlayBottom);
-        ExamInfoContentHost.Padding = fullSafePad;
-        YktPptContentHost.Padding = fullSafePad;
         JwImportContentHost.Padding = fullSafePad;
         DetailOverlayGrid.Margin = new Thickness(left, top, right, bottom);
         ExamWebGrid.Margin = fullSafePad;
@@ -455,6 +473,7 @@ public partial class MobileShellView : UserControl
 
         // 侧边抽屉：底色延伸到顶部状态栏与底部手势条，内部导航项避让左上/底安全区
         DrawerContentHost.Padding = new Thickness(left, top, 0, bottom);
+        MobileToastHost.Margin = new Thickness(16 + left, 0, 16 + right, 80 + bottom + imeExtra);
     }
 
     private void UnhookBackRequested()
@@ -468,20 +487,20 @@ public partial class MobileShellView : UserControl
     {
         if (Vm is not { } vm) return;
 
-        // 顺序与叠放层次一致（后加的在上）：新手向导 → 编辑器 → 登录页 → 答题页 → 教务导入 → 设置 → 详情 → 课表/电费 → 抽屉。
+        // 顺序与视觉叠放层次严格一致（后加的在上）：新手向导 → 编辑器 → 抽屉 → 登录页 → 答题页 → 教务导入 → 设置 → 详情 → 课表/考试/课件/电费。
         if (vm.OnboardingOpen) { vm.CloseOnboarding(); e.Handled = true; return; }
         if (ManualEditorOverlay.IsVisible) { CloseManualEditor(); e.Handled = true; return; }
+        if (vm.DrawerOpen) { vm.DrawerOpen = false; e.Handled = true; return; }
         if (vm.LoginPageOpen is not null) { vm.CloseLoginPage(); e.Handled = true; return; }
         if (vm.ExamWebUrl is not null) { vm.CloseExamWeb(); e.Handled = true; return; }
         if (vm.JwImportOpen)
         {
             if (vm.AdaptFeedback.IsOpen) vm.AdaptFeedback.Close();
+            else if (_jwImportView?.TryHandleAndroidBack() == true) { /* 由内嵌教务 WebView 消费返回 */ }
             else vm.CloseJwImport();
             e.Handled = true;
             return;
         }
-        if (vm.YktPptOpen) { vm.CloseYktPpt(); e.Handled = true; return; }
-        if (vm.ExamInfoOpen) { vm.CloseExamInfo(); e.Handled = true; return; }
         if (vm.SettingsOpen)
         {
             if (vm.SettingsMobileInSubpage) vm.CloseSettingsSubpage();
@@ -496,6 +515,14 @@ public partial class MobileShellView : UserControl
             e.Handled = true;
             return;
         }
+        if (vm.YktPptOpen) { vm.CloseYktPpt(); e.Handled = true; return; }
+        if (vm.ExamInfoOpen)
+        {
+            if (_examInfoView?.CloseOverlaysIfOpen() == true) { e.Handled = true; return; }
+            vm.CloseExamInfo();
+            e.Handled = true;
+            return;
+        }
         if (vm.TimetableOpen)
         {
             if (_timetableView?.CloseOverlaysIfOpen() == true) { e.Handled = true; return; }
@@ -505,7 +532,6 @@ public partial class MobileShellView : UserControl
             return;
         }
         if (vm.ElectricityOpen) { vm.CloseElectricityCommand.Execute(null); e.Handled = true; return; }
-        if (vm.DrawerOpen) { vm.DrawerOpen = false; e.Handled = true; return; }
         if (MobileTodoList.CollapseMobileSearchIfOpen()) { e.Handled = true; }
     }
 
@@ -530,7 +556,16 @@ public partial class MobileShellView : UserControl
 
     private void UpdateSettingsPage()
     {
-        if (Vm?.SettingsOpen != true) return;
+        if (Vm?.SettingsOpen != true)
+        {
+            // 离开设置标签页时释放已打开的重型二级子页（保留轻量的设置主页目录，兼顾切换速度与内存）。
+            if (_settingsView is not null)
+            {
+                _settingsView.ReleaseSubpages();
+                ScheduleIdleGc();
+            }
+            return;
+        }
         _settingsView ??= new MobileSettingsView();
         if (!ReferenceEquals(SettingsContentHost.Content, _settingsView))
             SettingsContentHost.Content = _settingsView;
@@ -538,7 +573,16 @@ public partial class MobileShellView : UserControl
 
     private void UpdateExamInfoPage()
     {
-        if (Vm?.ExamInfoOpen != true) return;
+        if (Vm?.ExamInfoOpen != true)
+        {
+            if (_examInfoView is not null)
+            {
+                ExamInfoContentHost.Content = null;
+                _examInfoView = null;
+                ScheduleIdleGc();
+            }
+            return;
+        }
         _examInfoView ??= new ExamInfoView();
         if (!ReferenceEquals(ExamInfoContentHost.Content, _examInfoView))
             ExamInfoContentHost.Content = _examInfoView;
@@ -546,7 +590,16 @@ public partial class MobileShellView : UserControl
 
     private void UpdateYktPptPage()
     {
-        if (Vm?.YktPptOpen != true) return;
+        if (Vm?.YktPptOpen != true)
+        {
+            if (_yktPptView is not null)
+            {
+                YktPptContentHost.Content = null;
+                _yktPptView = null;
+                ScheduleIdleGc();
+            }
+            return;
+        }
         _yktPptView ??= new YktPptView { CompactMode = true };
         if (!ReferenceEquals(YktPptContentHost.Content, _yktPptView))
             YktPptContentHost.Content = _yktPptView;
@@ -554,7 +607,16 @@ public partial class MobileShellView : UserControl
 
     private void UpdateJwImportPage()
     {
-        if (Vm?.JwImportOpen != true) return;
+        if (Vm?.JwImportOpen != true)
+        {
+            if (_jwImportView is not null)
+            {
+                JwImportContentHost.Content = null;
+                _jwImportView = null;
+                ScheduleIdleGc();
+            }
+            return;
+        }
         _jwImportView ??= new JwImportView();
         if (!ReferenceEquals(JwImportContentHost.Content, _jwImportView))
             JwImportContentHost.Content = _jwImportView;
@@ -562,10 +624,35 @@ public partial class MobileShellView : UserControl
 
     private void UpdateDetailPage()
     {
-        if (Vm?.ShowMobileDetailOverlay != true) return;
-        _detailView ??= new TodoDetailView { CompactMode = true };
+        if (Vm?.ShowMobileDetailOverlay != true)
+        {
+            if (_detailView is not null)
+            {
+                DetailContentHost.Content = null;
+                _detailView = null;
+            }
+            return;
+        }
+        if (_detailView is null)
+        {
+            _detailView = new TodoDetailView { CompactMode = true };
+            _detailView.EditManualRequested += (_, model) => OpenManualEditor(model);
+        }
         if (!ReferenceEquals(DetailContentHost.Content, _detailView))
             DetailContentHost.Content = _detailView;
+    }
+
+    /// <summary>卸载重型覆盖层后延迟 700ms 触发一次非阻塞优化 GC，促使 Mono SGen 及时回收空闲托管页而不打断切页动画。</summary>
+    private void ScheduleIdleGc()
+    {
+        if (!OperatingSystem.IsAndroid()) return;
+        var gen = System.Threading.Interlocked.Increment(ref _gcRequestGeneration);
+        _ = System.Threading.Tasks.Task.Run(async () =>
+        {
+            await System.Threading.Tasks.Task.Delay(700).ConfigureAwait(false);
+            if (System.Threading.Volatile.Read(ref _gcRequestGeneration) != gen) return;
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+        });
     }
 
     private void UpdateDrawerContent()
@@ -695,6 +782,7 @@ public partial class MobileShellView : UserControl
             // 而课表页已经关掉，底栏与列表内容对不上。
             if (vm.TimetableOpen) vm.CloseTimetable();
             if (vm.ExamInfoOpen) vm.CloseExamInfo();
+            if (vm.YktPptOpen) vm.CloseYktPpt();
             if (vm.ElectricityOpen) vm.CloseElectricityCommand.Execute(null);
             vm.OpenSettings();
         }
@@ -743,13 +831,13 @@ public partial class MobileShellView : UserControl
         SettingsNavButton.Classes.Set("selected", key == "settings");
     }
 
-    private void OpenManualEditor()
+    private void OpenManualEditor(Models.TodoItem? existing = null)
     {
         if (Vm is null) return;
 
         _closingManualEditor = false;
         CloseManualEditorImmediate();
-        var form = new TodoEditorForm(null, mobile: true);
+        var form = new TodoEditorForm(existing, mobile: true);
         ManualEditorOverlay.Child = form.View;
         ManualEditorOverlay.Opacity = 1;
         ManualEditorOverlay.IsHitTestVisible = true;
@@ -767,12 +855,20 @@ public partial class MobileShellView : UserControl
 
             try
             {
-                await vm.AddManualTodoAsync(draft);
-                vm.ShowToast("已添加待办");
+                if (existing is null)
+                {
+                    await vm.AddManualTodoAsync(draft);
+                    vm.ShowToast("已添加待办");
+                }
+                else
+                {
+                    await vm.UpdateManualTodoAsync(existing, draft);
+                    vm.ShowToast("已保存修改");
+                }
             }
             catch (Exception ex)
             {
-                SidebarView.ReportHandlerFailure(vm, "新建待办", ex);
+                SidebarView.ReportHandlerFailure(vm, existing is null ? "新建待办" : "编辑待办", ex);
             }
         };
     }

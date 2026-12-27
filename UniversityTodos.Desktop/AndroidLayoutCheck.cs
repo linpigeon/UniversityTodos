@@ -468,7 +468,7 @@ internal static class AndroidLayoutCheck
                 var overview = descendants.OfType<Grid>()
                     .FirstOrDefault(g => g.Name == "TodayOverviewPanel")
                     ?? throw new InvalidOperationException("我的一天缺少今日课程与水电总览");
-                var todos = descendants.OfType<ListBox>()
+                var todos = descendants.OfType<ItemsControl>()
                     .FirstOrDefault(items => items.Name == "TodoItemsControl")
                     ?? throw new InvalidOperationException("我的一天缺少虚拟化待办列表");
                 if (overview.GetVisualDescendants().OfType<ScrollViewer>()
@@ -476,7 +476,11 @@ internal static class AndroidLayoutCheck
                 {
                     throw new InvalidOperationException("移动端总览仍保留独立竖向滚动区");
                 }
-                var listScroller = todos.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()
+                if (todos.ItemsPanelRoot is not VirtualizingStackPanel)
+                    throw new InvalidOperationException("待办列表未使用 VirtualizingStackPanel 真虚拟化");
+                var listScroller = descendants.OfType<ScrollViewer>()
+                    .FirstOrDefault(sv => sv.Name == "TodoItemsScroller")
+                    ?? todos.GetVisualDescendants().OfType<ScrollViewer>().FirstOrDefault()
                     ?? throw new InvalidOperationException("我的一天待办列表缺少内置虚拟化滚动容器");
                 if (listScroller.Extent.Height <= listScroller.Viewport.Height)
                     throw new InvalidOperationException("审计样本未形成可滚动的今日待办内容");

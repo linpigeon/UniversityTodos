@@ -3,124 +3,84 @@
              xmlns:vm="using:UniversityTodos.ViewModels"
              x:Class="UniversityTodos.Views.GradeInfoView"
              x:DataType="vm:MainViewModel">
-  <ScrollViewer Margin="16,8,16,22" HorizontalScrollBarVisibility="Disabled">
-    <StackPanel Spacing="12">
+  <ScrollViewer Margin="16,6,16,22" HorizontalScrollBarVisibility="Disabled">
+    <StackPanel Spacing="10">
 
-      <!-- 查询条件卡片 -->
-      <Border Classes="settings-card">
-        <StackPanel Spacing="12">
-          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
-            <Border Grid.Column="0" Classes="sc-icon">
-              <TextBlock Classes="icon" Text="&#xF19D;" />
-            </Border>
-            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-              <TextBlock Text="{Binding GradeInfo.TermText}" FontSize="14"
-                         FontWeight="SemiBold" TextTrimming="CharacterEllipsis"
-                         Foreground="{DynamicResource TodoTextPrimary}" />
-              <TextBlock Text="{Binding GradeInfo.LastUpdatedText}" FontSize="11"
-                         Foreground="{DynamicResource TodoTextTertiary}" />
+      <!-- 简化单行学期选择条 -->
+      <Border Classes="settings-card" Padding="10,8">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
+          <NumericUpDown Grid.Column="0" Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
+                         Width="108" VerticalAlignment="Center"
+                         Value="{Binding GradeInfo.AcademicYear, Mode=TwoWay}"
+                         IsEnabled="{Binding !GradeInfo.IsLoading}" />
+          <ComboBox Grid.Column="1" MinWidth="92" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                    SelectedIndex="{Binding GradeInfo.SemesterIndex, Mode=TwoWay}"
+                    IsEnabled="{Binding !GradeInfo.IsLoading}">
+            <ComboBoxItem Content="第 1 学期" />
+            <ComboBoxItem Content="第 2 学期" />
+            <ComboBoxItem Content="第 3 学期" />
+          </ComboBox>
+          <Border Grid.Column="2" Classes="badge progress" VerticalAlignment="Center"
+                  IsVisible="{Binding GradeInfo.HasItems}">
+            <TextBlock Text="{Binding GradeInfo.CountText}" />
+          </Border>
+        </Grid>
+      </Border>
+
+      <!-- 学分与绩点紧凑汇总卡（合并原 6 块大卡 + 毕业学分进度条） -->
+      <Border Classes="settings-card" Padding="14,12">
+        <StackPanel Spacing="10">
+          <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+            <StackPanel Grid.Column="0" Spacing="2">
+              <TextBlock Text="平均绩点" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock Text="{Binding GradeInfo.WeightedGradePointText}" FontSize="22" FontWeight="SemiBold"
+                         Foreground="{DynamicResource TodoAccent}" />
             </StackPanel>
-            <Border Grid.Column="2" Classes="badge progress" VerticalAlignment="Center"
-                    IsVisible="{Binding GradeInfo.HasItems}">
-              <TextBlock Text="{Binding GradeInfo.CountText}" />
-            </Border>
+
+            <StackPanel Grid.Column="1" Spacing="2">
+              <TextBlock Text="平均分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+              <StackPanel Orientation="Horizontal" Spacing="2">
+                <TextBlock Text="{Binding GradeInfo.AverageScoreValueText}" FontSize="22" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoAccent}" />
+                <TextBlock Text="分" FontSize="11.5" VerticalAlignment="Bottom" Margin="0,0,0,3"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+              </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="2" Spacing="2">
+              <TextBlock Text="已获学分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+              <StackPanel Orientation="Horizontal" Spacing="1">
+                <TextBlock Text="{Binding GradeInfo.EarnedCreditsValueText}" FontSize="22" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoSuccess}" />
+                <TextBlock Text="{Binding GradeInfo.GraduationTargetSlashText}" FontSize="11.5"
+                           VerticalAlignment="Bottom" Margin="0,0,0,3"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+            </StackPanel>
           </Grid>
 
-          <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="10">
-            <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-              <TextBlock Text="学年" FontSize="12.5" VerticalAlignment="Center"
-                         Foreground="{DynamicResource TodoTextSecondary}" />
-              <NumericUpDown Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
-                             Width="132" VerticalAlignment="Center"
-                             Value="{Binding GradeInfo.AcademicYear, Mode=TwoWay}"
-                             IsEnabled="{Binding !GradeInfo.IsLoading}" />
-            </StackPanel>
-            <ComboBox MinWidth="138" VerticalAlignment="Center"
-                      SelectedIndex="{Binding GradeInfo.SemesterIndex, Mode=TwoWay}"
-                      IsEnabled="{Binding !GradeInfo.IsLoading}">
-              <ComboBoxItem Content="第 1 学期" />
-              <ComboBoxItem Content="第 2 学期" />
-              <ComboBoxItem Content="第 3 学期" />
-            </ComboBox>
-          </WrapPanel>
+          <ProgressBar Minimum="0" Maximum="100" Height="6" CornerRadius="3"
+                       Value="{Binding GradeInfo.CreditProgressPercent}" />
 
-          <WrapPanel Orientation="Horizontal" ItemSpacing="10" LineSpacing="8">
-            <Button Classes="primary" Content="从教务获取" Padding="18,8" FontSize="13"
-                    Click="OnImportClick"
-                    IsEnabled="{Binding !GradeInfo.IsLoading}" />
-          </WrapPanel>
-
-          <TextBlock Text="成绩按学期筛选；学分与绩点统计使用全部学年成绩和专业执行计划。"
-                     FontSize="11" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextTertiary}" />
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Text="{Binding GradeInfo.CreditProgressFooterText}"
+                       FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Grid.Column="1" Text="{Binding GradeInfo.PlanSummaryFooterText}"
+                       FontSize="11.5" Foreground="{DynamicResource TodoTextTertiary}" />
+          </Grid>
         </StackPanel>
       </Border>
 
-      <!-- 学分与绩点 Bento KPI 对称网格（移动端 2×3 满宽，宽屏自动 3×2） -->
-      <UniformGrid x:Name="GradeKpiGrid" Columns="2" Margin="-5">
-        <Border Classes="bento-card grade-kpi-card" Margin="5">
-          <StackPanel Spacing="4">
-            <TextBlock Text="加权平均绩点" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-            <TextBlock Text="{Binding GradeInfo.WeightedGradePointText}" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoAccent}" />
-          </StackPanel>
-        </Border>
-        <Border Classes="bento-card grade-kpi-card" Margin="5">
-          <StackPanel Spacing="4">
-            <TextBlock Text="百分制平均分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-            <TextBlock Text="{Binding GradeInfo.AverageScoreText}" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoAccent}" />
-          </StackPanel>
-        </Border>
-        <Border Classes="bento-card grade-kpi-card" Margin="5">
-          <StackPanel Spacing="4">
-            <TextBlock Text="已获学分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-            <TextBlock Text="{Binding GradeInfo.EarnedCreditsText}" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoSuccess}" />
-          </StackPanel>
-        </Border>
-        <Border Classes="bento-card grade-kpi-card" Margin="5">
-          <StackPanel Spacing="4">
-            <TextBlock Text="距毕业还差" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-            <TextBlock Text="{Binding GradeInfo.RemainingCreditsText}" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoTextPrimary}" />
-          </StackPanel>
-        </Border>
-        <Border Classes="bento-card grade-kpi-card" Margin="5">
-          <StackPanel Spacing="4">
-            <TextBlock Text="最低毕业学分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-            <TextBlock Text="{Binding GradeInfo.MinimumGraduationCreditsText}" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoTextPrimary}" />
-          </StackPanel>
-        </Border>
-        <Border Classes="bento-card grade-kpi-card" Margin="5">
-          <StackPanel Spacing="4">
-            <TextBlock Text="计划课程数" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-            <TextBlock Text="{Binding GradeInfo.PlannedCourseCountText}" FontSize="20" FontWeight="SemiBold"
-                       Foreground="{DynamicResource TodoTextPrimary}" />
-          </StackPanel>
-        </Border>
-      </UniformGrid>
-
-      <Border Classes="detail-card" Padding="12,10"
-              IsVisible="{Binding GradeInfo.StatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-          <TextBlock Grid.Column="0" Classes="icon" Text="&#xF05A;" FontSize="12"
-                     VerticalAlignment="Center"
-                     Foreground="{DynamicResource TodoAccent}" />
-          <TextBlock Grid.Column="1" Text="{Binding GradeInfo.StatusMessage}" FontSize="11.5" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextSecondary}" />
-        </Grid>
-      </Border>
       <ProgressBar IsIndeterminate="{Binding GradeInfo.IsLoading}" Height="3" IsVisible="{Binding GradeInfo.IsLoading}" />
 
       <!-- 成绩明细卡片列表 -->
       <ItemsControl ItemsSource="{Binding GradeInfo.Items}">
         <ItemsControl.ItemTemplate>
           <DataTemplate x:DataType="vm:GradeListItemViewModel">
-            <Border Classes="settings-card" Margin="0,0,0,8">
-              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="14">
-                <StackPanel Grid.Column="0" Spacing="6">
+            <Border Classes="settings-card" Margin="0,0,0,8" Padding="14,12">
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                <StackPanel Grid.Column="0" Spacing="5">
                   <TextBlock Text="{Binding CourseName}" FontSize="15" FontWeight="SemiBold"
                              TextWrapping="Wrap" Foreground="{DynamicResource TodoTextPrimary}" />
 
@@ -148,15 +108,16 @@
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
 
-                <!-- 右侧分数与等级高亮卡 -->
+                <!-- 右侧分数与等级高亮卡（仅当等级文案与分数不同时才显示副行） -->
                 <Border Grid.Column="1" Background="{DynamicResource TodoAccentSoft}"
-                        CornerRadius="8" Padding="12,8" VerticalAlignment="Center" MinWidth="74">
-                  <StackPanel Spacing="2" HorizontalAlignment="Center">
-                    <TextBlock Text="{Binding PercentScoreText}" FontSize="20" FontWeight="SemiBold"
+                        CornerRadius="10" Padding="11,8" VerticalAlignment="Center" MinWidth="70">
+                  <StackPanel Spacing="1" HorizontalAlignment="Center">
+                    <TextBlock Text="{Binding PercentScoreText}" FontSize="19" FontWeight="SemiBold"
                                HorizontalAlignment="Center"
                                Foreground="{DynamicResource TodoAccent}" />
                     <TextBlock Text="{Binding GradeText}" FontSize="11"
                                HorizontalAlignment="Center"
+                               IsVisible="{Binding ShowSubGradeText}"
                                Foreground="{DynamicResource TodoTextSecondary}" />
                   </StackPanel>
                 </Border>

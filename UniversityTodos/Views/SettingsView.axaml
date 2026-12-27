@@ -177,10 +177,7 @@
                              FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"
                              Foreground="{DynamicResource TodoAccent}" />
                 </Grid>
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}"
-                           Text="数值越大越透（有壁纸透壁纸，无壁纸透 Mica）。" />
-                <Slider Minimum="0" Maximum="85" TickFrequency="5" Margin="0,4,0,0"
+                <Slider Minimum="0" Maximum="85" TickFrequency="5" Margin="0,2,0,0"
                         Value="{Binding WallpaperOpacityPercent, Mode=TwoWay}" />
               </StackPanel>
             </StackPanel>
@@ -201,7 +198,7 @@
                   </StackPanel>
                 </Grid>
               </Expander.Header>
-            <StackPanel Spacing="12">
+            <StackPanel Spacing="10">
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="自动同步" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource TodoTextSecondary}" />
@@ -212,11 +209,7 @@
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </Grid>
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="0 为关闭，最小 5 分钟，改后立即生效。" />
 
-              <!-- 上课提醒：与「新作业提醒」同属于「什么时候打扰用户」，放在一起 -->
               <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <TextBlock Grid.Column="0" Text="距上课前提醒" FontSize="13" VerticalAlignment="Center"
                            Foreground="{DynamicResource TodoTextSecondary}" />
@@ -227,10 +220,6 @@
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </Grid>
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="0 为不提醒（上限 120 分钟），需先设置「学期第一周的周一」。" />
-              <!-- 前提不满足时把原因说出来，否则用户只会觉得提醒坏了 -->
               <TextBlock FontSize="11" TextWrapping="Wrap"
                          IsVisible="{Binding HasClassReminderHint}"
                          Foreground="{DynamicResource TodoWarningBorder}"
@@ -268,12 +257,8 @@
                       HorizontalAlignment="Left"
                       Command="{Binding ApplyTermCommand}"
                       IsEnabled="{Binding !IsBusy}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="切换学期会清空本地缓存并重新全量同步。" />
 
-              <!-- 学期第一周：课表把「第 N 周」换算成具体日期要靠它 -->
-              <StackPanel Spacing="8">
+              <StackPanel Spacing="6">
                 <TextBlock Text="学期第一周的周一" FontSize="13"
                            Foreground="{DynamicResource TodoTextSecondary}" />
                 <StackPanel Orientation="Horizontal" Spacing="10">
@@ -284,9 +269,6 @@
                   <Button Classes="outline m3-subtle-btn" Content="清除" Padding="12,6" FontSize="12"
                           VerticalAlignment="Center" Command="{Binding ClearTermStartDateCommand}" />
                 </StackPanel>
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}"
-                           Text="用于将课表周次换算为具体日期。" />
               </StackPanel>
             </StackPanel>
             </Expander>
@@ -306,21 +288,14 @@
                   </StackPanel>
                 </Grid>
               </Expander.Header>
-            <StackPanel Spacing="12">
+            <StackPanel Spacing="10">
               <ComboBox SelectedIndex="{Binding CloseBehaviorIndex, Mode=TwoWay}"
                         HorizontalAlignment="Left" MinWidth="240">
                 <ComboBoxItem>最小化到托盘，后台继续同步</ComboBoxItem>
                 <ComboBoxItem>直接退出程序</ComboBoxItem>
               </ComboBox>
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="收起至托盘后，自动同步与提醒仍正常执行。" />
-
               <CheckBox Content="在应用内窗口打开学习平台（免重复登录）"
                         IsChecked="{Binding OpenLinksInApp, Mode=TwoWay}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="自动复用并续期登录态；关闭则改用系统浏览器。" />
             </StackPanel>
             </Expander>
 
@@ -339,15 +314,12 @@
                   </StackPanel>
                 </Grid>
               </Expander.Header>
-            <StackPanel Spacing="12">
+            <StackPanel Spacing="10">
               <ToggleSwitch Content="随 Windows 登录自动启动"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding LaunchAtLogin, Mode=TwoWay}"
                             FontSize="13"
                             Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="写入当前用户启动项，无需管理员权限。" />
               <ToggleSwitch Content="显示桌面小组件"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding WidgetEnabled, Mode=TwoWay}"
@@ -395,9 +367,6 @@
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </Grid>
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="同一截止时间只提醒一次，改期后重新提醒。" />
 
               <ToggleSwitch Content="每日逾期汇总"
                             OnContent="开" OffContent="关"
@@ -412,9 +381,6 @@
                             SelectedTime="{Binding OverdueDigestTimeValue, Mode=TwoWay}"
                             ClockIdentifier="24HourClock" UseSeconds="False" MinuteIncrement="1" />
               </Grid>
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="到点存在逾期事项时，每天仅发一条汇总通知。" />
 
               <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" Margin="0,4" />
 
@@ -440,12 +406,12 @@
                       IsVisible="{Binding ShowAndroidPushControls}">
                   <TextBlock Grid.Column="0" Text="后台拉取周期" FontSize="12.5" VerticalAlignment="Center"
                              Foreground="{DynamicResource TodoTextSecondary}" />
-                  <ComboBox Grid.Column="1" Width="156" HorizontalAlignment="Left"
-                            SelectedIndex="{Binding CloudPushBackgroundIntervalIndex, Mode=TwoWay}">
-                    <ComboBoxItem Content="每 15 分钟（推荐）" />
-                    <ComboBoxItem Content="每 30 分钟" />
-                    <ComboBoxItem Content="每 60 分钟（省电）" />
-                  </ComboBox>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown Minimum="15" Maximum="120" Increment="5" FormatString="0" Width="130"
+                                   Value="{Binding CloudPushBackgroundIntervalMinutes, Mode=TwoWay}" />
+                    <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
                 </Grid>
 
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
@@ -521,22 +487,18 @@
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                     <TextBlock Grid.Column="0" Text="课前提前显示" FontSize="12.5" VerticalAlignment="Center"
                                Foreground="{DynamicResource TodoTextSecondary}" />
-                    <ComboBox Grid.Column="1" Width="136" HorizontalAlignment="Left"
-                              SelectedIndex="{Binding AndroidLiveClassLeadMinutesIndex, Mode=TwoWay}">
-                      <ComboBoxItem Content="提前 30 分钟" />
-                      <ComboBoxItem Content="提前 45 分钟" />
-                      <ComboBoxItem Content="提前 60 分钟" />
-                      <ComboBoxItem Content="提前 90 分钟" />
-                    </ComboBox>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                      <NumericUpDown Minimum="15" Maximum="180" Increment="5" FormatString="0" Width="130"
+                                     Value="{Binding AndroidLiveClassLeadMinutes, Mode=TwoWay}" />
+                      <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
                   </Grid>
                   <ToggleSwitch Content="兼作云推送保活前台服务（SSE 长连接）"
                                 OnContent="开" OffContent="关"
                                 IsChecked="{Binding AndroidLiveClassKeepAliveSse, Mode=TwoWay}"
                                 FontSize="12.5"
                                 Foreground="{DynamicResource TodoTextSecondary}" />
-                  <TextBlock FontSize="11" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextTertiary}"
-                             Text="Android 16+ 自动升级为状态栏实况胶囊；Android 8–15（含鸿蒙 4.x）置顶显示实时上课进度条与倒计时，开启保活后无课时自动静默待机维持云推送秒达。" />
                   <Button Classes="outline m3-tonal-btn" Content="授权 Android 16 实况胶囊"
                           Padding="12,6" FontSize="12" HorizontalAlignment="Left"
                           Command="{Binding OpenLiveUpdatesPermissionCommand}"
@@ -611,20 +573,14 @@
               <ToggleSwitch Content="低于阈值时发送系统通知" OnContent="开" OffContent="关"
                             IsChecked="{Binding Electricity.NotifyLowBalance, Mode=TwoWay}"
                             FontSize="13" Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="低于阈值提醒一次，充值恢复后重置提醒状态。" />
 
-              <StackPanel Spacing="10" IsVisible="{Binding ShowWaterService}">
+              <StackPanel Spacing="8" IsVisible="{Binding ShowWaterService}">
                 <Border Height="1" Background="{DynamicResource TodoBorder}" />
 
                 <ToggleSwitch Content="显示往期水费" OnContent="开" OffContent="关"
                               IsChecked="{Binding ShowWaterHistory, Mode=TwoWay}"
                               IsEnabled="{Binding !Water.IsLoading}"
                               FontSize="13" Foreground="{DynamicResource TodoTextSecondary}" />
-                <TextBlock Text="缓存历史水费账单以补全月度图表，首次查询略慢。"
-                           FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}" />
 
                 <Border Background="{DynamicResource TodoAccentSoft}" CornerRadius="6" Padding="10,8">
                   <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
@@ -709,9 +665,6 @@
                             IsEnabled="{Binding !IsCloudAccountBusy}"
                             Click="OnLogoutCloudAccountClick" />
                   </WrapPanel>
-                  <TextBlock Text="支持 PNG / JPG / WebP，自动压缩并在已登录设备间同步"
-                             FontSize="11.5" TextWrapping="Wrap"
-                             Foreground="{DynamicResource TodoTextTertiary}" />
                   <TextBlock Text="{Binding AvatarStatusText}" FontSize="11.5" TextWrapping="Wrap"
                              Foreground="{DynamicResource TodoTextSecondary}"
                              IsVisible="{Binding AvatarStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
@@ -856,28 +809,17 @@
                                   IsChecked="{Binding CloudSyncEnabled}" />
                   </Grid>
 
-                  <StackPanel Spacing="10" IsVisible="{Binding CloudSyncEnabled}">
-                    <StackPanel Spacing="6">
-                      <TextBlock Text="定期同步间隔" FontSize="12"
+                  <StackPanel Spacing="8" IsVisible="{Binding CloudSyncEnabled}">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                      <TextBlock Grid.Column="0" Text="定期同步间隔" FontSize="12.5" VerticalAlignment="Center"
                                  Foreground="{DynamicResource TodoTextSecondary}" />
-                      <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
-                        <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval0}"
-                                Content="关闭定时"
-                                Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="0" />
-                        <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval1}"
-                                Content="1 分钟"
-                                Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="1" />
-                        <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval5}"
-                                Content="5 分钟"
-                                Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="5" />
-                        <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval15}"
-                                Content="15 分钟"
-                                Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="15" />
-                        <Button Classes="m3-chip" Classes.active="{Binding IsCloudSyncInterval30}"
-                                Content="30 分钟"
-                                Command="{Binding SetCloudSyncIntervalCommand}" CommandParameter="30" />
-                      </WrapPanel>
-                    </StackPanel>
+                      <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                        <NumericUpDown Minimum="0" Maximum="1440" Increment="1" FormatString="0" Width="130"
+                                       Value="{Binding CloudSyncIntervalMinutes, Mode=TwoWay}" />
+                        <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TodoTextTertiary}" />
+                      </StackPanel>
+                    </Grid>
 
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
                       <TextBlock Grid.Column="0" Text="实时推送与变更后自动同步" FontSize="13"
@@ -978,9 +920,6 @@
                 <TextBlock Text="{Binding LogoutCookieReport}" FontSize="11" TextWrapping="Wrap"
                            Foreground="{DynamicResource TodoTextTertiary}"
                            IsVisible="{Binding LogoutCookieReport, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
-                <TextBlock FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}"
-                           Text="支持应用内免登与跨端共享；外部浏览器重登可能顶掉当前会话。" />
               </StackPanel>
             </Border>
 
@@ -1701,9 +1640,6 @@
                 </StackPanel>
               </Expander.Header>
               <StackPanel Spacing="10">
-                <TextBlock Text="独立于软件本体更新，新增高校或解析规则后秒级热生效，免重装。"
-                           FontSize="11" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextTertiary}" />
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                   <Button Classes="outline" Content="检查适配资源更新" Padding="10,5" FontSize="12"
                           Command="{Binding CheckAcademicRulesUpdateCommand}"
@@ -1743,9 +1679,6 @@
                          Foreground="{DynamicResource TodoTextSecondary}" />
               <TextBlock Text="{Binding DataDirectoryText}" FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}" />
-              <TextBlock FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="含设置、登录态、待办、课表与标记；登录态与当前系统用户绑定，换机需重登。" />
             </StackPanel>
             </Expander>
 

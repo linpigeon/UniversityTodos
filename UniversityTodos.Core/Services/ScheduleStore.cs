@@ -112,10 +112,8 @@ public sealed class ScheduleStore : IScheduleStore
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var json = JsonSerializer.Serialize(file, AppJsonContext.Default.ScheduleFile);
 
-        // 先写临时文件再原子替换：进程中断不会留下半截 JSON（与其它 store 同口径）。
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        // 按路径串行化 + 随机后缀临时文件原子替换，避免并发保存冲突。
+        await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
     }
 
     private static ScheduleFile NewFile()
@@ -152,6 +150,7 @@ public sealed class ScheduleStore : IScheduleStore
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var ov in overrides ?? [])
         {
+            if (ov is null) continue;
             if (Timetable.ParseDate(ov.Date) is null) continue;
             if (ov.Kind == ScheduleOverrideKind.SwapWeekday
                 && (ov.SubstituteWeekday < 0 || ov.SubstituteWeekday > 7))
@@ -169,6 +168,9 @@ public sealed class ScheduleStore : IScheduleStore
 
     public static void NormalizeTimetables(ScheduleFile file)
     {
+        file.Items ??= [];
+        file.Overrides ??= [];
+        file.Timetables = (file.Timetables ?? []).Where(t => t is not null).ToList();
         if (file.Timetables.Count == 0)
         {
             file.ActiveTimetableId = "default";
@@ -217,6 +219,9 @@ public sealed class ScheduleStore : IScheduleStore
 
     public static void SyncActiveTimetable(ScheduleFile file)
     {
+        file.Items ??= [];
+        file.Overrides ??= [];
+        file.Timetables = (file.Timetables ?? []).Where(t => t is not null).ToList();
         if (file.Timetables.Count == 0)
         {
             NormalizeTimetables(file);
@@ -318,10 +323,8 @@ public sealed class JwProfileStore
 
     public async Task SaveAsync(JwProfile profile, CancellationToken ct = default)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+        if (DataCompatibility.IsReadOnly) return;
         var json = JsonSerializer.Serialize(profile, AppJsonContext.Default.JwProfile);
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
     }
 }

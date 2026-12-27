@@ -90,13 +90,14 @@ public sealed class JwKeepAliveService : IDisposable
         }
     }
 
-    /// <summary>构建教务只读心跳端点（保留原协议、主机与端口）。</summary>
+    /// <summary>构建教务只读心跳端点（保留原协议、主机、端口及正方子路径上下文如 <c>/jwglxt</c>）。</summary>
     public static bool TryBuildHeartbeatUri(string? loginUrl, out Uri heartbeatUri)
     {
         heartbeatUri = null!;
         if (!PlatformUrlValidator.TryGetSafeWebUri(loginUrl, out var baseUri))
             return false;
-        heartbeatUri = new Uri($"{baseUri.GetLeftPart(UriPartial.Authority)}{HeartbeatPath}");
+        var prefix = UniversalAcademicParser.ExtractZhengfangContextPrefix(loginUrl);
+        heartbeatUri = new Uri($"{baseUri.GetLeftPart(UriPartial.Authority)}{prefix}{HeartbeatPath}");
         return true;
     }
 

@@ -121,8 +121,10 @@ public static class ScheduleMerge
                     continue;
                 }
 
-                // 沿用既有 Id 原地更新（保留 Id，避免外部引用失效）。
+                // 沿用既有 Id 原地更新，并保留用户手动设置的课程配色与备注。
                 item.Id = hit.Id;
+                if (string.IsNullOrWhiteSpace(item.CustomColor)) item.CustomColor = hit.CustomColor;
+                if (string.IsNullOrWhiteSpace(item.Note)) item.Note = hit.Note;
                 var index = result.IndexOf(hit);
                 result[index] = item;
                 byKey[key] = item;

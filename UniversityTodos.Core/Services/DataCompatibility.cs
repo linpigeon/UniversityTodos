@@ -19,11 +19,24 @@ public static class DataCompatibility
     private static readonly object Gate = new();
     private static int _newerVersion;
     private static string _newerFile = string.Empty;
+    private static bool _restoringReadOnly;
 
-    /// <summary>是否检测到更高版本的数据文件（检测到后本次运行进入只读）。</summary>
+    /// <summary>是否检测到更高版本的数据文件或正在执行备份恢复（进入后本次运行拒绝写盘）。</summary>
     public static bool IsReadOnly
     {
-        get { lock (Gate) return _newerVersion > CurrentSchemaVersion; }
+        get { lock (Gate) return _restoringReadOnly || _newerVersion > CurrentSchemaVersion; }
+    }
+
+    /// <summary>恢复备份前进入只读模式，防止后台服务/退出保存把旧内存状态反写覆盖刚恢复的备份。</summary>
+    public static void EnterRestoringMode()
+    {
+        lock (Gate) _restoringReadOnly = true;
+    }
+
+    /// <summary>备份恢复在写盘前失败时退出只读保护。</summary>
+    public static void ExitRestoringMode()
+    {
+        lock (Gate) _restoringReadOnly = false;
     }
 
     /// <summary>触发只读的文件与版本（给用户看）。</summary>

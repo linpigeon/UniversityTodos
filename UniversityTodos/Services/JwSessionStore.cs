@@ -17,6 +17,13 @@ public static class JwSessionService
 {
     private static readonly TimeSpan RestoredSessionLifetime = TimeSpan.FromDays(30);
 
+    public static Task<bool> SaveAsync(JwWebViewHandle webView, string loginUrl, Uri? currentUri = null) =>
+        webView.Dialog is not null
+            ? SaveAsync(webView.Dialog, loginUrl, currentUri)
+            : webView.View is not null
+                ? SaveAsync(webView.View, loginUrl, currentUri?.AbsoluteUri)
+                : Task.FromResult(false);
+
     public static async Task<bool> SaveAsync(NativeWebDialog dialog, string loginUrl, Uri? currentUri = null)
     {
         if (IsLoginPageUrl(currentUri)) return false;
@@ -76,6 +83,13 @@ public static class JwSessionService
         return true;
     }
 
+    public static Task<int> RestoreAsync(JwWebViewHandle webView, string loginUrl) =>
+        webView.Dialog is not null
+            ? RestoreAsync(webView.Dialog, loginUrl)
+            : webView.View is not null
+                ? RestoreAsync(webView.View, loginUrl)
+                : Task.FromResult(0);
+
     public static async Task<int> RestoreAsync(NativeWebDialog dialog, string loginUrl)
     {
         try
@@ -94,6 +108,9 @@ public static class JwSessionService
 
     public static async Task<int> RestoreAsync(NativeWebView webView, string loginUrl)
     {
+        // Android 端 TryGetCookieManager 恒为 null（会话已由原生 Android.Webkit.CookieManager 持久化），
+        // 避免空等 2 秒拖慢教务页面首次导航。
+        if (OperatingSystem.IsAndroid()) return 0;
         try
         {
             if (!Uri.TryCreate(loginUrl, UriKind.Absolute, out var baseUri)) return 0;

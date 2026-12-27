@@ -53,7 +53,7 @@ public static class ChaoxingLoginService
                 c.Name,
                 c.Value,
                 c.Domain,
-                c.Expires == DateTime.MinValue ? (DateTimeOffset?)null : new DateTimeOffset(c.Expires))));
+                YktSession.TryNormalizeCookieExpiry(c.Expires))));
 
         return extracted is not { } session
             ? null
@@ -65,14 +65,16 @@ public static class ChaoxingLoginService
             };
     }
 
-    /// <summary>清掉 WebView 里 chaoxing.com 域的 Cookie（退出登录）。</summary>
-    public static async Task ClearCookiesAsync(NativeWebView webView)
+    /// <summary>清掉 WebView 里 chaoxing.com 域的 Cookie（退出登录；Android 走全局 CookieManager 不依赖存活的 WebView）。</summary>
+    public static async Task ClearCookiesAsync(NativeWebView? webView)
     {
         if (CookieClearOverride is not null)
         {
             await CookieClearOverride().ConfigureAwait(true);
             return;
         }
+
+        if (webView is null) return;
 
         try
         {

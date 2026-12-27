@@ -65,8 +65,16 @@ public sealed partial class WidgetViewModel : ViewModelBase
         _main.Electricity.PropertyChanged += (_, _) => RefreshMiniCards();
         _main.Water.BillsChanged += RefreshMiniCards;
         _main.TodayClasses.CollectionChanged += (_, _) => RefreshMiniCards();
+        _main.CloudConfigPulled += ReloadMiniCardsFromSettings;
 
         InitializeMiniCards();
+    }
+
+    public void ReloadMiniCardsFromSettings()
+    {
+        MiniCards.Clear();
+        InitializeMiniCards();
+        Refresh();
     }
 
     public IReadOnlyList<WidgetGroup> Groups { get; }
@@ -173,8 +181,8 @@ public sealed partial class WidgetViewModel : ViewModelBase
         var query = SelectedGroup.Key switch
         {
             "myday" => pending
-                .Where(i => i.Kind == TodoKind.Homework)
-                .Where(i => i.IsOverdue || (i.Model.EffectiveDueAt is { } d && d.Date <= DateTimeOffset.Now.Date))
+                .Where(i => i.Kind != TodoKind.Announcement)
+                .Where(i => i.InMyDay || i.IsOverdue || (i.Model.EffectiveDueAt is { } d && d.Date <= DateTimeOffset.Now.Date))
                 .OrderBy(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue),
 
             "planned" => pending

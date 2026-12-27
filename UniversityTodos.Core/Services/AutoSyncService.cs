@@ -59,35 +59,58 @@ public sealed class AutoSyncService : IDisposable
         }
     }
 
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
     /// <summary>
     /// 启动（或重启）周期同步。<paramref name="intervalMinutes"/> 为 0 时停止。
     /// 会先停掉并等上一次循环结束，保证任何时刻最多只有一个循环。
     /// </summary>
     public async Task StartAsync(int intervalMinutes)
     {
-        await StopAsync().ConfigureAwait(false);
-
-        IntervalMinutes = AppSettings.NormalizeRefreshMinutes(intervalMinutes);
-        if (IntervalMinutes <= 0)
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            _log?.Invoke("自动同步：已关闭");
-            return;
-        }
+            await StopUnlockedAsync().ConfigureAwait(false);
 
-        lock (_lifecycleLock)
-        {
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            IntervalMinutes = AppSettings.NormalizeRefreshMinutes(intervalMinutes);
+            if (IntervalMinutes <= 0)
+            {
+                _log?.Invoke("自动同步：已关闭");
+                return;
+            }
+
+            lock (_lifecycleLock)
+            {
+                var cts = new CancellationTokenSource();
+                _cts = cts;
+                _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            }
+            _log?.Invoke($"自动同步：每 {IntervalMinutes} 分钟一次");
         }
-        _log?.Invoke($"自动同步：每 {IntervalMinutes} 分钟一次");
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     /// <summary>
     /// 停止周期同步。返回的 Task 完成 = 旧循环已收尾，不会再访问基线与同步回调。
     /// 重复/并发调用安全，都会等到同一个收尾。
     /// </summary>
-    public Task StopAsync()
+    public async Task StopAsync()
+    {
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await StopUnlockedAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private Task StopUnlockedAsync()
     {
         lock (_lifecycleLock)
         {

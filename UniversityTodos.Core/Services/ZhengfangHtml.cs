@@ -278,6 +278,17 @@ public static partial class ZhengfangHtml
                     }
                 }
 
+                // 释放行末被上一行 rowspan 占用的列（典型场景：最右侧周日列跨行），避免后续行周日课被右移丢弃。
+                while (col < carry.Count)
+                {
+                    if (carry[col] > 0)
+                    {
+                        cells.Add(string.Empty);
+                        carry[col]--;
+                    }
+                    col++;
+                }
+
                 if (cells.Count > 0) rows.Add(cells);
             }
             if (rows.Count > 0) tables.Add(rows);

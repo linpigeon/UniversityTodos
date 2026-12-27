@@ -26,6 +26,11 @@ public partial class MainViewModel
     private bool _appSettingsSavedHooked;
     private CancellationTokenSource? _cloudConfigDiffDebounceCts;
     private string _lastEnqueuedCloudAppConfigJson = string.Empty;
+    private readonly object _cloudEnqueueGate = new();
+    private Task _cloudEnqueueChain = Task.CompletedTask;
+
+    /// <summary>远端云同步拉取并应用了应用配置或小组件迷你卡配置后触发。</summary>
+    public event Action? CloudConfigPulled;
 
     [ObservableProperty]
     private bool _cloudSyncEnabled;
@@ -82,9 +87,9 @@ public partial class MainViewModel
     public string SettingsCloudSyncSummary => "检查应用更新、高校规则热更新与本地备份";
 
     private CloudSyncScope CurrentCloudSyncScope => new(
-        ManualTodos: true,
-        PeriodSchedules: true,
-        OverviewCards: true);
+        ManualTodos: CloudSyncManualTodos,
+        PeriodSchedules: CloudSyncPeriodSchedules,
+        OverviewCards: CloudSyncOverviewCards);
 
     private void InitCloudSyncFromSettings()
     {
@@ -132,15 +137,16 @@ public partial class MainViewModel
 
         // 将整份云配置 JSON 序列化与 diff 挪到 300ms 后台防抖，避免每次保存设置都在 UI 线程阻塞序列化。
         var cts = new CancellationTokenSource();
+        var token = cts.Token;
         var prev = Interlocked.Exchange(ref _cloudConfigDiffDebounceCts, cts);
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        try { prev?.Cancel(); } catch { }
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(300, cts.Token).ConfigureAwait(false);
-                if (cts.IsCancellationRequested || _suppressCloudSyncHooks || !CloudSyncEnabled || _cloudSyncToken.Length < 32)
+                await Task.Delay(300, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || _suppressCloudSyncHooks || !CloudSyncEnabled || _cloudSyncToken.Length < 32)
                     return;
 
                 var current = BuildCurrentCloudAppConfig();
@@ -158,6 +164,10 @@ public partial class MainViewModel
             }
             catch (OperationCanceledException) { }
             catch { }
+            finally
+            {
+                cts.Dispose();
+            }
         });
     }
 
@@ -238,7 +248,9 @@ public partial class MainViewModel
         AppSettings.Current.CloudSyncManualTodos = value;
         AppSettings.Current.Save();
         if (value && CloudSyncEnabled && _cloudSyncToken.Length >= 32)
-            _ = SyncCloudAsync(silent: true);
+        {
+            _ = ResetCursorAndSyncOnScopeEnabledAsync();
+        }
     }
 
     partial void OnCloudSyncPeriodSchedulesChanged(bool value)
@@ -248,8 +260,7 @@ public partial class MainViewModel
         AppSettings.Current.Save();
         if (value && CloudSyncEnabled && _cloudSyncToken.Length >= 32)
         {
-            EnqueueCloudScheduleUpsert();
-            _ = SyncCloudAsync(silent: true);
+            _ = ResetCursorAndSyncOnScopeEnabledAsync();
         }
     }
 
@@ -260,9 +271,18 @@ public partial class MainViewModel
         AppSettings.Current.Save();
         if (value && CloudSyncEnabled && _cloudSyncToken.Length >= 32)
         {
-            EnqueueCloudOverviewCardsUpsert();
-            _ = SyncCloudAsync(silent: true);
+            _ = ResetCursorAndSyncOnScopeEnabledAsync();
         }
+    }
+
+    private async Task ResetCursorAndSyncOnScopeEnabledAsync()
+    {
+        try
+        {
+            await _cloudSyncEngine.ResetCursorAsync().ConfigureAwait(true);
+            await SyncCloudAsync(silent: true).ConfigureAwait(true);
+        }
+        catch { }
     }
 
     partial void OnCloudSyncOnNewItemChanged(bool value)
@@ -295,13 +315,14 @@ public partial class MainViewModel
     private void RestartCloudSyncPeriodicTimer()
     {
         var prev = Interlocked.Exchange(ref _cloudSyncPeriodicCts, null);
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        try { prev?.Cancel(); } catch { }
 
         // 无界面单元测试、自检模式或未启用/关闭定时时不启循环定时器
         if (App.DeferInitialLoad || Avalonia.Application.Current is null) return;
         if (!CloudSyncEnabled || CloudSyncIntervalMinutes <= 0 || _cloudSyncToken.Length < 32) return;
 
         var cts = new CancellationTokenSource();
+        var token = cts.Token;
         _cloudSyncPeriodicCts = cts;
         var interval = TimeSpan.FromMinutes(CloudSyncIntervalMinutes);
 
@@ -310,20 +331,24 @@ public partial class MainViewModel
             try
             {
                 using var timer = new PeriodicTimer(interval);
-                while (await timer.WaitForNextTickAsync(cts.Token).ConfigureAwait(false))
+                while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false))
                 {
                     if (!CloudSyncEnabled || _cloudSyncToken.Length < 32) break;
                     await Dispatcher.UIThread.InvokeAsync(() => SyncCloudAsync(silent: true));
                 }
             }
             catch (OperationCanceledException) { }
+            finally
+            {
+                cts.Dispose();
+            }
         });
     }
 
     private void RestartCloudSyncRealtimeListener()
     {
         var prev = Interlocked.Exchange(ref _cloudSyncRealtimeCts, null);
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        try { prev?.Cancel(); } catch { }
         _cloudSyncRealtimeConnected = false;
         CloudSseCoordinator.SetAppSseRunning(false);
 
@@ -331,6 +356,7 @@ public partial class MainViewModel
         if (!CloudSyncEnabled || !CloudSyncOnNewItem || _cloudSyncToken.Length < 32) return;
 
         var cts = new CancellationTokenSource();
+        var ct = cts.Token;
         _cloudSyncRealtimeCts = cts;
         var token = _cloudSyncToken;
         var serverUrl = CloudSyncUrl;
@@ -343,7 +369,7 @@ public partial class MainViewModel
             var attempt = 0;
             try
             {
-                while (!cts.IsCancellationRequested)
+                while (!ct.IsCancellationRequested)
                 {
                     try
                     {
@@ -364,7 +390,7 @@ public partial class MainViewModel
                             },
                             async (eventName, payload) =>
                             {
-                                if (cts.IsCancellationRequested) return;
+                                if (ct.IsCancellationRequested) return;
                                 if (eventName == "notification")
                                 {
                                     await HandleSseNotificationEventAsync(payload).ConfigureAwait(false);
@@ -382,10 +408,22 @@ public partial class MainViewModel
                                     await Dispatcher.UIThread.InvokeAsync(() => SyncCloudAsync(silent: true));
                                 }
                             },
-                            cts.Token).ConfigureAwait(false);
+                            ct).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
+                        break;
+                    }
+                    catch (System.Net.Http.HttpRequestException ex)
+                        when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+                    {
+                        // 令牌已失效/被吊销：停止无意义重连循环并在界面提示重新登录。
+                        Dispatcher.UIThread.Post(() =>
+                        {
+                            _cloudSyncLastFailed = true;
+                            CloudSyncStatusText = "云账号会话已失效，请重新登录云账号";
+                            RefreshCloudSyncStatusIndicators();
+                        });
                         break;
                     }
                     catch
@@ -397,12 +435,12 @@ public partial class MainViewModel
                         CloudSseCoordinator.SetAppSseConnected(false);
                     }
 
-                    if (cts.IsCancellationRequested) break;
+                    if (ct.IsCancellationRequested) break;
                     var delay = backoffSeconds[Math.Min(attempt, backoffSeconds.Length - 1)];
                     attempt++;
                     try
                     {
-                        await Task.Delay(TimeSpan.FromSeconds(delay), cts.Token).ConfigureAwait(false);
+                        await Task.Delay(TimeSpan.FromSeconds(delay), ct).ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
                     {
@@ -414,8 +452,19 @@ public partial class MainViewModel
             {
                 if (ReferenceEquals(_cloudSyncRealtimeCts, cts))
                     CloudSseCoordinator.SetAppSseRunning(false);
+                cts.Dispose();
             }
         });
+    }
+
+    internal void StopCloudSyncForRestore()
+    {
+        try { Interlocked.Exchange(ref _cloudConfigDiffDebounceCts, null)?.Cancel(); } catch { }
+        try { Interlocked.Exchange(ref _cloudSyncDebounceCts, null)?.Cancel(); } catch { }
+        try { Interlocked.Exchange(ref _cloudSyncPeriodicCts, null)?.Cancel(); } catch { }
+        try { Interlocked.Exchange(ref _cloudSyncRealtimeCts, null)?.Cancel(); } catch { }
+        CloudSseCoordinator.SetAppSseConnected(false);
+        CloudSseCoordinator.SetAppSseRunning(false);
     }
 
     private void RefreshCloudSyncStatusIndicators()
@@ -650,40 +699,82 @@ public partial class MainViewModel
         return await ImportCloudAccountPairingAsync(raw).ConfigureAwait(true);
     }
 
+    private void QueueCloudMutation(Func<Task> work, bool triggerImmediate = false)
+    {
+        lock (_cloudEnqueueGate)
+        {
+            var prev = _cloudEnqueueChain;
+            _cloudEnqueueChain = Task.Run(async () =>
+            {
+                try { await prev.ConfigureAwait(false); } catch { }
+                try
+                {
+                    await work().ConfigureAwait(false);
+                    Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
+                    if (triggerImmediate)
+                        TriggerImmediateCloudSync();
+                    else
+                        ScheduleDebouncedCloudSync();
+                }
+                catch { }
+            });
+        }
+    }
+
+    private Task DrainCloudEnqueueQueueAsync()
+    {
+        Task tail;
+        lock (_cloudEnqueueGate) tail = _cloudEnqueueChain;
+        return tail;
+    }
+
+    private static TodoItem CloneManualTodo(TodoItem item) => new()
+    {
+        Id = item.Id,
+        Kind = item.Kind,
+        Title = item.Title,
+        CourseName = item.CourseName,
+        Status = item.Status,
+        DueAt = item.DueAt,
+        RemindAt = item.RemindAt,
+        Priority = item.Priority,
+        Tags = item.Tags is { Count: > 0 } ? item.Tags.ToList() : [],
+        Note = item.Note,
+    };
+
+    private static OverviewCardConfig CloneOverviewCardConfig(OverviewCardConfig c) => new()
+    {
+        Id = c.Id,
+        Kind = c.Kind,
+        Title = c.Title,
+        Value = c.Value,
+        Unit = c.Unit,
+        Subtitle = c.Subtitle,
+        TagText = c.TagText,
+        TargetDate = c.TargetDate,
+        TargetUrl = c.TargetUrl,
+        AccentKind = c.AccentKind,
+    };
+
     private void EnqueueCloudManualUpsert(TodoItem? item, bool isNew = false)
     {
         if (_suppressCloudSyncHooks || !CloudSyncManualTodos || item is null || !item.IsManual) return;
-        _ = Task.Run(async () =>
-        {
-            await _cloudSyncEngine.RecordManualUpsertAsync(item).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
-            if (isNew && CloudSyncOnNewItem)
-                TriggerImmediateCloudSync();
-            else
-                ScheduleDebouncedCloudSync();
-        });
+        var snapshot = CloneManualTodo(item);
+        QueueCloudMutation(
+            () => _cloudSyncEngine.RecordManualUpsertAsync(snapshot),
+            triggerImmediate: isNew && CloudSyncOnNewItem);
     }
 
     private void EnqueueCloudManualDelete(string id)
     {
         if (_suppressCloudSyncHooks || !CloudSyncManualTodos || string.IsNullOrWhiteSpace(id)) return;
-        _ = Task.Run(async () =>
-        {
-            await _cloudSyncEngine.RecordManualDeleteAsync(id).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
-            ScheduleDebouncedCloudSync();
-        });
+        QueueCloudMutation(() => _cloudSyncEngine.RecordManualDeleteAsync(id));
     }
 
     private void EnqueueCloudLocalFlag(string bucket, string targetId, bool enabled)
     {
         if (_suppressCloudSyncHooks || !CloudSyncManualTodos || string.IsNullOrWhiteSpace(targetId)) return;
-        _ = Task.Run(async () =>
-        {
-            await _cloudSyncEngine.RecordLocalFlagAsync(bucket, targetId, enabled).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
-            ScheduleDebouncedCloudSync();
-        });
+        QueueCloudMutation(() => _cloudSyncEngine.RecordLocalFlagAsync(bucket, targetId, enabled));
     }
 
     private void EnqueueCloudLocalFlagsBatch(string bucket, IEnumerable<string> targetIds, bool enabled)
@@ -691,12 +782,10 @@ public partial class MainViewModel
         if (_suppressCloudSyncHooks || !CloudSyncManualTodos) return;
         var ids = targetIds.Where(x => !string.IsNullOrWhiteSpace(x)).ToList();
         if (ids.Count == 0) return;
-        _ = Task.Run(async () =>
+        QueueCloudMutation(async () =>
         {
             foreach (var id in ids)
                 await _cloudSyncEngine.RecordLocalFlagAsync(bucket, id, enabled).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
-            ScheduleDebouncedCloudSync();
         });
     }
 
@@ -712,14 +801,9 @@ public partial class MainViewModel
         var totalWeeks = _scheduleFile.TotalWeeks;
         var activeId = _scheduleFile.ActiveTimetableId;
         var timetables = CloneNamedTimetables(_scheduleFile.Timetables);
-        _ = Task.Run(async () =>
-        {
-            await _cloudSyncEngine.RecordScheduleUpsertAsync(
-                termStart, periods, profiles,
-                items, overrides, totalWeeks, activeId, timetables).ConfigureAwait(false);
-            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
-            ScheduleDebouncedCloudSync();
-        });
+        QueueCloudMutation(() => _cloudSyncEngine.RecordScheduleUpsertAsync(
+            termStart, periods, profiles,
+            items, overrides, totalWeeks, activeId, timetables));
     }
 
     private static List<ScheduleItem> CloneScheduleItems(IEnumerable<ScheduleItem> source) =>
@@ -771,19 +855,13 @@ public partial class MainViewModel
 
     internal void EnqueueCloudOverviewCardsUpsert()
     {
-        if (_suppressCloudSyncHooks || !CloudSyncEnabled) return;
-        var cards = OverviewCards.Select(c => c.Config).ToList();
+        if (_suppressCloudSyncHooks || !CloudSyncEnabled || !CloudSyncOverviewCards) return;
+        var cards = OverviewCards.Select(c => CloneOverviewCardConfig(c.Config)).ToList();
         var appConfig = BuildCurrentCloudAppConfig();
         var widgetMiniCards = AppSettings.Current.WidgetMiniCards?.ToList();
         _lastEnqueuedCloudAppConfigJson = SerializeCloudAppConfig(appConfig);
-        _ = Task.Run(async () =>
-        {
-            await _cloudSyncEngine
-                .RecordOverviewCardsUpsertAsync(cards, appConfig, widgetMiniCards)
-                .ConfigureAwait(false);
-            Dispatcher.UIThread.Post(RefreshCloudSyncStatusIndicators);
-            ScheduleDebouncedCloudSync();
-        });
+        QueueCloudMutation(() => _cloudSyncEngine
+            .RecordOverviewCardsUpsertAsync(cards, appConfig, widgetMiniCards));
     }
 
     private void TriggerImmediateCloudSync() => ScheduleDebouncedCloudSync(delayMs: 350);
@@ -793,16 +871,16 @@ public partial class MainViewModel
         if (!CloudSyncEnabled || _cloudSyncToken.Length < 32) return;
         if (App.DeferInitialLoad || Avalonia.Application.Current is null) return;
 
-        var prev = Interlocked.Exchange(ref _cloudSyncDebounceCts, new CancellationTokenSource());
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
-        var cts = _cloudSyncDebounceCts;
-        if (cts is null) return;
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        var prev = Interlocked.Exchange(ref _cloudSyncDebounceCts, cts);
+        try { prev?.Cancel(); } catch { }
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(delayMs, cts.Token).ConfigureAwait(false);
+                await Task.Delay(delayMs, token).ConfigureAwait(false);
                 await Dispatcher.UIThread.InvokeAsync(() =>
                 {
                     if (IsCloudSyncing)
@@ -814,6 +892,10 @@ public partial class MainViewModel
                 });
             }
             catch (OperationCanceledException) { }
+            finally
+            {
+                cts.Dispose();
+            }
         });
     }
 
@@ -854,10 +936,13 @@ public partial class MainViewModel
                 OnPropertyChanged(nameof(CloudSyncDeviceIdText));
             }
 
+            // 先排空本地入队队列，确保刚发生的修改已写入 Pending 再发 /v1/sync。
+            await DrainCloudEnqueueQueueAsync().ConfigureAwait(true);
+
             ScheduleStore.SyncActiveTimetable(_scheduleFile);
             var bag = new CloudSyncDataBag
             {
-                ManualTodos = _manualTodoCoordinator.Items.ToList(),
+                ManualTodos = _manualTodoCoordinator.Items.Select(CloneManualTodo).ToList(),
                 LocalState = new LocalState
                 {
                     SchemaVersion = _localState.SchemaVersion,
@@ -874,12 +959,11 @@ public partial class MainViewModel
                 TotalWeeks = _scheduleFile.TotalWeeks,
                 ActiveTimetableId = _scheduleFile.ActiveTimetableId,
                 NamedTimetables = CloneNamedTimetables(_scheduleFile.Timetables),
-                OverviewCards = OverviewCards.Select(c => c.Config).ToList(),
+                OverviewCards = OverviewCards.Select(c => CloneOverviewCardConfig(c.Config)).ToList(),
                 WidgetMiniCards = AppSettings.Current.WidgetMiniCards?.ToList(),
                 AppConfig = BuildCurrentCloudAppConfig(),
             };
             var scope = CurrentCloudSyncScope;
-            var versionBefore = _localStateVersion;
 
             var outcome = await Task.Run(
                 () => _cloudSyncEngine.SyncOnceAsync(serverUrl, token, deviceId, bag, scope))
@@ -887,28 +971,26 @@ public partial class MainViewModel
 
             var needListRebuild = false;
 
-            if (outcome.ManualTodosChanged)
+            if (outcome.ManualTodosChanged && outcome.AppliedManualDeltas is { Count: > 0 } manualDeltas)
             {
-                await _manualTodoCoordinator.ReplaceAllAsync(bag.ManualTodos).ConfigureAwait(true);
-                needListRebuild = true;
+                if (await _manualTodoCoordinator.ApplyRemoteDeltasAsync(manualDeltas).ConfigureAwait(true))
+                    needListRebuild = true;
             }
 
-            if (outcome.LocalStateChanged)
+            if (outcome.LocalStateChanged && outcome.AppliedFlagDeltas is { Count: > 0 } flagDeltas)
             {
-                if (versionBefore == _localStateVersion)
+                var appliedAnyFlag = false;
+                foreach (var delta in flagDeltas)
                 {
-                    _localState = bag.LocalState;
+                    if (CloudSyncEngine.ApplyRemoteLocalFlagDelta(_localState, delta))
+                        appliedAnyFlag = true;
                 }
-                else
+                if (appliedAnyFlag)
                 {
-                    foreach (var id in bag.LocalState.Done) _localState.Done.Add(id);
-                    foreach (var id in bag.LocalState.ReadAnnouncements) _localState.ReadAnnouncements.Add(id);
-                    foreach (var id in bag.LocalState.Starred) _localState.Starred.Add(id);
-                    foreach (var id in bag.LocalState.InMyDay) _localState.InMyDay.Add(id);
+                    _localStateVersion++;
+                    await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
+                    needListRebuild = true;
                 }
-                _localStateVersion++;
-                await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
-                needListRebuild = true;
             }
 
             if (outcome.ScheduleChanged)
@@ -923,7 +1005,8 @@ public partial class MainViewModel
 
             if (outcome.AppConfigChanged && (bag.AppConfig is not null || bag.WidgetMiniCards is not null))
             {
-                await ApplyPulledCloudAppConfigAsync(bag.AppConfig, bag.WidgetMiniCards).ConfigureAwait(true);
+                await ApplyPulledCloudAppConfigAsync(
+                    bag.AppConfig, bag.WidgetMiniCards, skipTermStartDate: outcome.ScheduleChanged).ConfigureAwait(true);
             }
 
             if (needListRebuild)
@@ -932,6 +1015,12 @@ public partial class MainViewModel
             }
 
             CloudSyncStatusText = outcome.Message;
+        }
+        catch (System.Net.Http.HttpRequestException ex)
+            when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            _cloudSyncLastFailed = true;
+            CloudSyncStatusText = "云账号登录态已失效，请重新登录云账号";
         }
         catch (Exception ex)
         {
@@ -968,7 +1057,11 @@ public partial class MainViewModel
                     _scheduleFile.ActiveTimetableId = bag.ActiveTimetableId.Trim();
                 if (bag.NamedTimetables is { Count: > 0 })
                     _scheduleFile.Timetables = CloneNamedTimetables(bag.NamedTimetables);
-                ScheduleStore.SyncActiveTimetable(_scheduleFile);
+                // 若远端携带了 NamedTimetables 但未携带顶层 Items，用 NormalizeTimetables 取出激活表，避免拿旧本地顶层覆盖远端。
+                if (bag.NamedTimetables is { Count: > 0 } && bag.ScheduleItems is null)
+                    ScheduleStore.NormalizeTimetables(_scheduleFile);
+                else
+                    ScheduleStore.SyncActiveTimetable(_scheduleFile);
                 scheduleFileDirty = true;
             }
 
@@ -1000,14 +1093,17 @@ public partial class MainViewModel
                 AppSettings.Current.TermStartDate = normalizedDate;
                 AppSettings.Current.Save();
                 TermStartDate = CreateTermStartDate(normalizedDate);
+                _lastEnqueuedCloudAppConfigJson = SerializeCloudAppConfig(BuildCurrentCloudAppConfig());
             }
 
+            UpdateScheduleSnapshot();
             RefreshTimetableCollections();
             OnPropertyChanged(nameof(ScheduleItemCount));
             RebuildTimetable();
             RefreshTodayClasses();
             RaiseClassReminderHint();
             RefreshOverviewCards();
+            RefreshBackgroundReminders();
             NotifyHomeWidgetsDirty();
         }
         finally
@@ -1059,7 +1155,8 @@ public partial class MainViewModel
 
     private async Task ApplyPulledCloudAppConfigAsync(
         CloudSyncAppConfigPayload? remote,
-        List<string>? widgetMiniCards)
+        List<string>? widgetMiniCards,
+        bool skipTermStartDate = false)
     {
         _suppressCloudSyncHooks = true;
         try
@@ -1078,7 +1175,7 @@ public partial class MainViewModel
                     s.UniversityId = uid;
                 if (remote.Term is { } term && term >= 0)
                     s.Term = term;
-                if (remote.TermStartDate is not null)
+                if (!skipTermStartDate && remote.TermStartDate is not null)
                 {
                     var normalizedDate = string.IsNullOrWhiteSpace(remote.TermStartDate) ? null : remote.TermStartDate.Trim();
                     if (normalizedDate is null || Services.Timetable.ParseDate(normalizedDate) is not null)
@@ -1138,6 +1235,7 @@ public partial class MainViewModel
             NotifyOverdue = s.NotifyOverdue;
             OverdueDigestTime = s.OverdueDigestTime;
             TermStartDate = CreateTermStartDate(s.TermStartDate);
+            Electricity.SyncSettingsFromAppSettings();
             NotifyUpdateSourceChanged();
             InitCampusFromSettings();
             RebuildTimetable();
@@ -1147,6 +1245,8 @@ public partial class MainViewModel
             NotifySettingsHubSummaries();
             RefreshBackgroundReminders();
             NotifyHomeWidgetsDirty();
+            CloudConfigPulled?.Invoke();
+            Synced?.Invoke(this, EventArgs.Empty);
         }
         finally
         {

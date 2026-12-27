@@ -28,8 +28,9 @@ public sealed class ExamCacheStore
             var file = JsonSerializer.Deserialize(text, AppJsonContext.Default.ExamCacheFile)
                 ?? new ExamCacheFile();
             DataCompatibility.Observe(file.SchemaVersion, _path);
-            file.Items = file.Items.Where(item =>
-                item.AcademicYear is >= 2000 and <= 2100
+            file.Items = (file.Items ?? []).Where(item =>
+                item is not null
+                && item.AcademicYear is >= 2000 and <= 2100
                 && item.Semester is >= 1 and <= 3
                 && !string.IsNullOrWhiteSpace(item.CourseName)
                 && item.StartAt < item.EndAt).ToList();
@@ -44,10 +45,7 @@ public sealed class ExamCacheStore
     public async Task SaveAsync(ExamCacheFile file, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var json = JsonSerializer.Serialize(file, AppJsonContext.Default.ExamCacheFile);
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
     }
 }

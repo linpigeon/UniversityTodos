@@ -75,22 +75,44 @@ public sealed class ClassReminderService : IDisposable
         get { lock (_gate) return _loop is { IsCompleted: false }; }
     }
 
-    /// <summary>启动轮询（已在跑则先停）。</summary>
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
+    /// <summary>启动轮询（已在跑则先停，串行化启停避免并发启动产生僵尸循环）。</summary>
     public async Task StartAsync()
     {
-        await StopAsync().ConfigureAwait(false);
-
-        lock (_gate)
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            await StopCoreUnlockedAsync().ConfigureAwait(false);
+            lock (_gate)
+            {
+                var cts = new CancellationTokenSource();
+                _cts = cts;
+                _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            }
+            _log?.Invoke($"上课提醒：已启动（提前 {_minutesBefore()} 分钟）");
         }
-        _log?.Invoke($"上课提醒：已启动（提前 {_minutesBefore()} 分钟）");
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     /// <summary>停止轮询。重复/并发调用安全。</summary>
-    public Task StopAsync()
+    public async Task StopAsync()
+    {
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await StopCoreUnlockedAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private Task StopCoreUnlockedAsync()
     {
         CancellationTokenSource? cts;
         Task? loop;

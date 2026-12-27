@@ -111,12 +111,10 @@
                 Click="OnMoreButtonClick"
                 ToolTip.Tip="多课表切换、节假日调休与单次停课管理" />
         <Button Classes="primary" Content="导入 / 导出 ▾" Padding="10,5" FontSize="12"
-                ToolTip.Tip="教务网页抓取（支持六大系统）、WakeUp / ICS / CSV 导入导出">
+                ToolTip.Tip="教务网页抓取（支持六大系统）、CSV 导入与课表导出">
           <Button.Flyout>
             <MenuFlyout>
               <MenuItem Header="按高校索引 / 教务网址导入（300+ 高校）" Click="OnImportClick" />
-              <MenuItem Header="导入 WakeUp 课表 (.wakeup_schedule)…" Click="OnImportWakeUpClick" />
-              <MenuItem Header="导入标准日历 (.ics)…" Click="OnImportIcsClick" />
               <MenuItem Header="导入 CSV 课表 (.csv)…" Click="OnImportCsvClick" />
               <Separator />
               <MenuItem Header="导出标准日历 (.ics)…" Click="OnExportIcsClick" />
@@ -175,30 +173,33 @@
       </Grid>
     </Grid>
 
-    <!-- 提示条：下一节课 / 学期基准未配置 / 导入结果。桌面显示；紧凑移动端整块隐藏， -->
-    <!-- 数据仍在 VM 中，桌面 XAML 原样保留。空状态位于网格内，不受这里影响。 -->
-    <StackPanel Grid.Row="1" Classes="timetable-hints" Spacing="6"
-                IsVisible="{Binding !Timetable.CompactMode}">
-      <Border IsVisible="{Binding Timetable.HasNextClass}"
-              Classes="detail-card" Padding="12,8"
-              BorderBrush="{DynamicResource TodoAccent}">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-          <TextBlock Grid.Column="0" Classes="icon" Text="&#xF017;" FontSize="12" VerticalAlignment="Center"
-                     Foreground="{DynamicResource TodoAccent}" />
-          <TextBlock Grid.Column="1" Text="{Binding Timetable.NextClassText}" FontSize="12" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextPrimary}" />
-        </Grid>
-      </Border>
-      <Border IsVisible="{Binding Timetable.ShowTermHint}" Classes="infobar">
-        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-          <TextBlock Grid.Column="0" Classes="icon" Text="&#xF05A;" FontSize="12" VerticalAlignment="Center"
-                     Foreground="{DynamicResource TodoWarningBorder}" />
-          <TextBlock Grid.Column="1" FontSize="12" TextWrapping="Wrap"
-                     Foreground="{DynamicResource TodoTextPrimary}"
-                     Text="未设置「学期第一周」：日期按「本周为第 1 周」估算，仅供预览。到 设置 → 通用 的「学期」里填写学期第一周周一后，日期与周次才会准确。" />
-        </Grid>
-      </Border>
-      <Border IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+    <!-- 提示条：下一节课 / 学期基准未配置（桌面显示）+ 课表状态/错误横幅（双端均可见）。 -->
+    <StackPanel Grid.Row="1" Spacing="6">
+      <StackPanel Classes="timetable-hints" Spacing="6"
+                  IsVisible="{Binding !Timetable.CompactMode}">
+        <Border IsVisible="{Binding Timetable.HasNextClass}"
+                Classes="detail-card" Padding="12,8"
+                BorderBrush="{DynamicResource TodoAccent}">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Classes="icon" Text="&#xF017;" FontSize="12" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TodoAccent}" />
+            <TextBlock Grid.Column="1" Text="{Binding Timetable.NextClassText}" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+          </Grid>
+        </Border>
+        <Border IsVisible="{Binding Timetable.ShowTermHint}" Classes="infobar">
+          <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Classes="icon" Text="&#xF05A;" FontSize="12" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TodoWarningBorder}" />
+            <TextBlock Grid.Column="1" FontSize="12" TextWrapping="Wrap"
+                       Foreground="{DynamicResource TodoTextPrimary}"
+                       Text="未设置「学期第一周」：日期按「本周为第 1 周」估算，仅供预览。到 设置 → 通用 的「学期」里填写学期第一周周一后，日期与周次才会准确。" />
+          </Grid>
+        </Border>
+      </StackPanel>
+
+      <Border Margin="12,0,12,4"
+              IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
               Classes="detail-card" Padding="12,8">
         <TextBlock Text="{Binding TimetableStatus}" FontSize="12" TextWrapping="Wrap"
                    Foreground="{DynamicResource TodoTextPrimary}" />

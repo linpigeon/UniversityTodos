@@ -39,13 +39,21 @@ internal static class SettingsViewActions
         }
     }
 
-    public static async Task NotifyAsync(Control host, MainViewModel? vm, string title, string message)
+    public static async Task NotifyAsync(
+        Control host, MainViewModel? vm, string title, string message, bool blockingOnMobile = false)
     {
         try
         {
             if (TopLevel.GetTopLevel(host) is Window owner)
             {
                 await MessageBox.ShowAsync(owner, title, message);
+                return;
+            }
+
+            if (blockingOnMobile
+                && MainViewModel.PlatformServices?.AlertAsync(title, message) is { } alertTask)
+            {
+                await alertTask;
                 return;
             }
 
@@ -155,39 +163,56 @@ internal static class SettingsViewActions
             }
 
             var localPath = file.TryGetLocalPath();
+            var enteredRestoringMode = false;
             int count;
-            if (!string.IsNullOrWhiteSpace(localPath) && File.Exists(localPath))
+            try
             {
-                count = DataBackupService.RestoreBackup(localPath, AppPaths.DataDirectory);
-            }
-            else
-            {
-                var tempZip = Path.Combine(
-                    AppPaths.DataDirectory,
-                    $"restore-backup-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.zip");
-                try
+                // 恢复落盘前先停掉全部后台同步/提醒循环并锁住进程内落盘开关，
+                // 防止在恢复或退出前把旧内存快照反写覆盖刚恢复的数据。
+                if (vm is not null)
+                    await vm.StopBackgroundServicesForRestoreAsync();
+                DataCompatibility.EnterRestoringMode();
+                enteredRestoringMode = true;
+
+                if (!string.IsNullOrWhiteSpace(localPath) && File.Exists(localPath))
                 {
-                    await using (var src = await file.OpenReadAsync())
-                    await using (var dst = File.Create(tempZip))
+                    count = DataBackupService.RestoreBackup(localPath, AppPaths.DataDirectory);
+                }
+                else
+                {
+                    var tempZip = Path.Combine(
+                        Path.GetTempPath(),
+                        $"restore-backup-{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}.zip");
+                    try
                     {
-                        await src.CopyToAsync(dst);
+                        await using (var src = await file.OpenReadAsync())
+                        await using (var dst = File.Create(tempZip))
+                        {
+                            await src.CopyToAsync(dst);
+                        }
+                        count = DataBackupService.RestoreBackup(tempZip, AppPaths.DataDirectory);
                     }
-                    count = DataBackupService.RestoreBackup(tempZip, AppPaths.DataDirectory);
+                    finally
+                    {
+                        try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
+                    }
                 }
-                finally
-                {
-                    try { if (File.Exists(tempZip)) File.Delete(tempZip); } catch { }
-                }
+            }
+            catch
+            {
+                if (enteredRestoringMode) DataCompatibility.ExitRestoringMode();
+                throw;
             }
 
             await NotifyAsync(host, vm, "恢复完成",
                 $"已恢复 {count} 个文件。\n\n恢复前的数据已备份到：\n{safety}"
-                + "\n\n应用将退出，请重新打开。");
+                + "\n\n应用将退出，请重新打开。",
+                blockingOnMobile: true);
             MainViewModel.PlatformServices?.RequestExitForUpdate();
         }
         catch (Exception ex)
         {
-            await NotifyAsync(host, vm, "恢复失败", ex.Message);
+            await NotifyAsync(host, vm, "恢复失败", ex.Message, blockingOnMobile: true);
         }
     }
 

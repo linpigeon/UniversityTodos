@@ -135,6 +135,8 @@ public partial class PigaiLoginView : UserControl
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        if (MainViewModel.PigaiWebViewAccessor?.Invoke() == PigaiWebView)
+            MainViewModel.PigaiWebViewAccessor = null;
         UnhookVm();
         StopSilentFallback();
         StopWaiting();

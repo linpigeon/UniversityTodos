@@ -3,73 +3,31 @@ using System.Threading.Tasks;
 using Android.App;
 using Android.Appwidget;
 using Android.Content;
-using Android.Graphics;
 using Android.Views;
 using Android.Widget;
-using AndroidX.Core.Content;
 using UniversityTodos.Services;
 
 namespace UniversityTodos.Android.Widgets;
 
 /// <summary>
 /// 「待办清单 (4×2)」安卓原生桌面小组件。
-/// 展示星标/逾期/临近截止的 4 条核心待办，支持点左侧圆圈直接勾选完成（无需打开主应用）以及右上角快速新建。
+/// 采用 <c>ListView + RemoteViewsService</c> 支持多条待办原生上下滑动，支持点左侧圆圈直接勾选完成及右上角快速新建。
 /// </summary>
 [BroadcastReceiver(
     Name = "com.CompanyName.UniversityTodos.TodoWidgetProvider",
     Label = "@string/widget_todo_label",
     Exported = true)]
-[IntentFilter([
-    AppWidgetManager.ActionAppwidgetUpdate,
-    ActionCompleteItem,
-    ActionRefresh,
-])]
+[IntentFilter([AppWidgetManager.ActionAppwidgetUpdate])]
 [MetaData("android.appwidget.provider", Resource = "@xml/widget_todo_info")]
 public sealed class TodoWidgetProvider : AppWidgetProvider
 {
+    internal const string ActionItemClick = "com.CompanyName.UniversityTodos.action.TODO_ITEM_CLICK";
     internal const string ActionCompleteItem = "com.CompanyName.UniversityTodos.action.TODO_COMPLETE_ITEM";
     internal const string ActionRefresh = "com.CompanyName.UniversityTodos.action.TODO_REFRESH";
     internal const string ExtraItemId = "utodo_widget_item_id";
-
-    private static readonly int[] RowIds =
-    [
-        Resource.Id.widget_todo_row_0,
-        Resource.Id.widget_todo_row_1,
-        Resource.Id.widget_todo_row_2,
-        Resource.Id.widget_todo_row_3,
-    ];
-
-    private static readonly int[] CheckIds =
-    [
-        Resource.Id.widget_todo_check_0,
-        Resource.Id.widget_todo_check_1,
-        Resource.Id.widget_todo_check_2,
-        Resource.Id.widget_todo_check_3,
-    ];
-
-    private static readonly int[] BarIds =
-    [
-        Resource.Id.widget_todo_bar_0,
-        Resource.Id.widget_todo_bar_1,
-        Resource.Id.widget_todo_bar_2,
-        Resource.Id.widget_todo_bar_3,
-    ];
-
-    private static readonly int[] TitleIds =
-    [
-        Resource.Id.widget_todo_title_0,
-        Resource.Id.widget_todo_title_1,
-        Resource.Id.widget_todo_title_2,
-        Resource.Id.widget_todo_title_3,
-    ];
-
-    private static readonly int[] MetaIds =
-    [
-        Resource.Id.widget_todo_meta_0,
-        Resource.Id.widget_todo_meta_1,
-        Resource.Id.widget_todo_meta_2,
-        Resource.Id.widget_todo_meta_3,
-    ];
+    internal const string ExtraItemAction = "utodo_widget_item_action";
+    internal const string ItemActionComplete = "complete";
+    internal const string ItemActionOpen = "open";
 
     public override void OnUpdate(Context? context, AppWidgetManager? appWidgetManager, int[]? appWidgetIds)
     {
@@ -103,19 +61,33 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
         if (context is null || intent is null) return;
 
         var action = intent.Action;
-        if (action is not (ActionCompleteItem or ActionRefresh))
+        if (action is not (ActionItemClick or ActionCompleteItem or ActionRefresh))
             return;
 
         var appCtx = context.ApplicationContext ?? context;
-        var itemId = intent.GetStringExtra(ExtraItemId);
-        var pending = GoAsync();
+        if (action == ActionItemClick
+            && string.Equals(intent.GetStringExtra(ExtraItemAction), ItemActionOpen, StringComparison.Ordinal))
+        {
+            var launch = new Intent(appCtx, typeof(MainActivity));
+            launch.SetAction($"com.CompanyName.UniversityTodos.widget.launch.{AndroidWidgetUpdater.TargetMyDay}");
+            launch.PutExtra(AndroidWidgetUpdater.ExtraLaunchTarget, AndroidWidgetUpdater.TargetMyDay);
+            launch.AddFlags(ActivityFlags.NewTask | ActivityFlags.ClearTop | ActivityFlags.SingleTop);
+            try { appCtx.StartActivity(launch); } catch { }
+            return;
+        }
 
+        var itemId = intent.GetStringExtra(ExtraItemId);
+        var isComplete = action == ActionCompleteItem
+            || (action == ActionItemClick
+                && string.Equals(intent.GetStringExtra(ExtraItemAction), ItemActionComplete, StringComparison.Ordinal));
+
+        var pending = GoAsync();
         _ = Task.Run(async () =>
         {
             try
             {
                 AndroidPlatformHooks.Register();
-                if (action == ActionCompleteItem && !string.IsNullOrWhiteSpace(itemId))
+                if (isComplete && !string.IsNullOrWhiteSpace(itemId))
                 {
                     await AndroidWidgetDataBuilder
                         .MarkTodoDoneFromWidgetAsync(itemId)
@@ -129,7 +101,7 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
                 if (allIds.Length > 0 || miniIds.Length > 0)
                 {
                     var sharedSnapshot = await AndroidWidgetDataBuilder
-                        .LoadTodoSnapshotAsync(DateTimeOffset.Now)
+                        .LoadTodoSnapshotAsync(DateTimeOffset.Now, maxRows: AndroidWidgetDataBuilder.MaxScrollableTodoRows)
                         .ConfigureAwait(false);
                     if (allIds.Length > 0)
                         await RenderWidgetsAsync(appCtx, manager, allIds, sharedSnapshot).ConfigureAwait(false);
@@ -172,7 +144,7 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
 
         var snapshot = preloadedSnapshot
             ?? await AndroidWidgetDataBuilder
-                .LoadTodoSnapshotAsync(DateTimeOffset.Now)
+                .LoadTodoSnapshotAsync(DateTimeOffset.Now, maxRows: AndroidWidgetDataBuilder.MaxScrollableTodoRows)
                 .ConfigureAwait(false);
 
         foreach (var widgetId in widgetIds)
@@ -180,6 +152,11 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
             var views = BuildRemoteViews(context, widgetId, snapshot);
             manager.UpdateAppWidget(widgetId, views);
         }
+
+        // 通知原生 ListView 数据源刷新，使新增/完成/修改的待办即时反映在可滚动列表里。
+#pragma warning disable CA1422 // 兼容 API 23~35 原生 RemoteViewsService 列表小组件刷新
+        manager.NotifyAppWidgetViewDataChanged(widgetIds, Resource.Id.widget_todo_list);
+#pragma warning restore CA1422
     }
 
     private static RemoteViews BuildRemoteViews(Context context, int widgetId, TodoWidgetSnapshot snapshot)
@@ -188,7 +165,6 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
 
         views.SetTextViewText(Resource.Id.widget_title, snapshot.Title);
         views.SetTextViewText(Resource.Id.widget_summary_badge, snapshot.SummaryBadge);
-        views.SetTextViewText(Resource.Id.widget_footer, snapshot.FooterText);
 
         if (snapshot.OverdueCount > 0 && !string.IsNullOrWhiteSpace(snapshot.OverdueBadge))
         {
@@ -199,6 +175,21 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
         {
             views.SetViewVisibility(Resource.Id.widget_overdue_badge, ViewStates.Gone);
         }
+
+        views.SetTextViewText(Resource.Id.widget_empty_title, snapshot.EmptyTitle);
+        views.SetTextViewText(Resource.Id.widget_empty_subtitle, snapshot.EmptySubtitle);
+
+        var serviceIntent = new Intent(context, typeof(TodoWidgetRemoteViewsService));
+        serviceIntent.PutExtra(AppWidgetManager.ExtraAppwidgetId, widgetId);
+        serviceIntent.SetData(global::Android.Net.Uri.Parse(serviceIntent.ToUri(IntentUriType.Scheme)));
+#pragma warning disable CA1422 // 兼容 API 23~35 原生 ListView 小组件绑定
+        views.SetRemoteAdapter(Resource.Id.widget_todo_list, serviceIntent);
+#pragma warning restore CA1422
+        views.SetEmptyView(Resource.Id.widget_todo_list, Resource.Id.widget_empty_container);
+
+        var itemTemplatePi = BuildItemTemplateActivity(context, widgetId);
+        if (itemTemplatePi is not null)
+            views.SetPendingIntentTemplate(Resource.Id.widget_todo_list, itemTemplatePi);
 
         var openMyDayPi = AndroidWidgetUpdater.BuildLaunchPendingIntent(
             context, AndroidWidgetUpdater.TargetMyDay, 50000 + widgetId);
@@ -213,45 +204,6 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
         var refreshPi = BuildRefreshBroadcast(context, widgetId);
         if (refreshPi is not null)
             views.SetOnClickPendingIntent(Resource.Id.widget_refresh, refreshPi);
-
-        var secondaryColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_text_secondary));
-        var dangerColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_danger_text));
-        var defaultAccent = new Color(ContextCompat.GetColor(context, Resource.Color.widget_accent));
-
-        if (snapshot.Rows.Count == 0)
-        {
-            views.SetViewVisibility(Resource.Id.widget_rows_container, ViewStates.Gone);
-            views.SetViewVisibility(Resource.Id.widget_empty_container, ViewStates.Visible);
-            views.SetTextViewText(Resource.Id.widget_empty_title, snapshot.EmptyTitle);
-            views.SetTextViewText(Resource.Id.widget_empty_subtitle, snapshot.EmptySubtitle);
-        }
-        else
-        {
-            views.SetViewVisibility(Resource.Id.widget_rows_container, ViewStates.Visible);
-            views.SetViewVisibility(Resource.Id.widget_empty_container, ViewStates.Gone);
-
-            for (var i = 0; i < RowIds.Length; i++)
-            {
-                if (i >= snapshot.Rows.Count)
-                {
-                    views.SetViewVisibility(RowIds[i], ViewStates.Gone);
-                    continue;
-                }
-
-                var row = snapshot.Rows[i];
-                views.SetViewVisibility(RowIds[i], ViewStates.Visible);
-                views.SetTextViewText(TitleIds[i], row.DisplayTitle);
-                views.SetTextViewText(MetaIds[i], row.MetaText);
-                views.SetTextColor(MetaIds[i], row.IsOverdue ? dangerColor : secondaryColor);
-
-                var barColor = AndroidWidgetUpdater.ParseHexColor(row.AccentHex, defaultAccent);
-                views.SetInt(BarIds[i], "setColorFilter", barColor.ToArgb());
-
-                var checkPi = BuildCompleteBroadcast(context, widgetId, i, row.Id);
-                if (checkPi is not null)
-                    views.SetOnClickPendingIntent(CheckIds[i], checkPi);
-            }
-        }
 
         return views;
     }
@@ -268,17 +220,16 @@ public sealed class TodoWidgetProvider : AppWidgetProvider
             PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
     }
 
-    private static PendingIntent? BuildCompleteBroadcast(Context context, int widgetId, int rowIndex, string itemId)
+    private static PendingIntent? BuildItemTemplateActivity(Context context, int widgetId)
     {
-        var intent = new Intent(context, typeof(TodoWidgetProvider));
-        intent.SetAction(ActionCompleteItem);
-        var encodedId = Uri.EscapeDataString(itemId);
-        intent.SetData(global::Android.Net.Uri.Parse($"utodo://widget/todo/{widgetId}/{rowIndex}/{encodedId}"));
-        intent.PutExtra(ExtraItemId, itemId);
-        return PendingIntent.GetBroadcast(
-            context,
-            53000 + widgetId * 10 + rowIndex,
-            intent,
-            PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Immutable);
+        var intent = new Intent(context, typeof(TodoWidgetTrampolineActivity));
+        intent.SetAction(ActionItemClick);
+        intent.PutExtra(AppWidgetManager.ExtraAppwidgetId, widgetId);
+        // SetPendingIntentTemplate 在 Android 12+ 必须使用 Mutable 才能合并 FillInIntent 中的行 ID；
+        // 使用显式组件（TodoWidgetTrampolineActivity）同时满足 Android 14+ 禁止隐式 Mutable PendingIntent 和 BAL 合规。
+        var flags = OperatingSystem.IsAndroidVersionAtLeast(31)
+            ? PendingIntentFlags.UpdateCurrent | PendingIntentFlags.Mutable
+            : PendingIntentFlags.UpdateCurrent;
+        return PendingIntent.GetActivity(context, 53000 + widgetId, intent, flags);
     }
 }

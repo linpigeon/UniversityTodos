@@ -97,6 +97,13 @@ public interface IPlatformServices
         string title, string message, string confirmText = "确定", string cancelText = "取消") => null;
 
     /// <summary>
+    /// 平台原生单按钮提示框（用于关键完成/错误通知，例如备份恢复完成前等待用户确认）。
+    /// 返回 null 表示当前平台未提供原生提示框。
+    /// </summary>
+    System.Threading.Tasks.Task? AlertAsync(
+        string title, string message, string okText = "确定") => null;
+
+    /// <summary>
     /// 设置/取消开机自启。返回 null 表示成功，否则是给用户看的原因。
     /// <para>默认空实现：不支持该能力的平台不应被调用（调用方先看 <see cref="SupportsAutoLaunch"/>）。</para>
     /// </summary>

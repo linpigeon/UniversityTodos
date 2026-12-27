@@ -271,6 +271,57 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         return tcs.Task;
     }
 
+    public Task? AlertAsync(string title, string message, string okText = "确定")
+    {
+        var activity = MainActivity.CurrentActivity;
+        if (activity is null) return Task.CompletedTask;
+
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        activity.RunOnUiThread(() =>
+        {
+            try
+            {
+                if (activity.IsFinishing || activity.IsDestroyed)
+                {
+                    tcs.TrySetResult(true);
+                    return;
+                }
+
+                var builder = new AlertDialog.Builder(activity);
+                builder.SetTitle(title);
+                builder.SetMessage(message);
+                builder.SetCancelable(true);
+                builder.SetPositiveButton(okText, (_, _) => tcs.TrySetResult(true));
+                builder.SetOnCancelListener(new DialogCancelListener(() => tcs.TrySetResult(true)));
+                var dialog = builder.Create();
+                dialog?.SetOnDismissListener(new DialogDismissListener(() => tcs.TrySetResult(true)));
+                dialog?.Show();
+            }
+            catch (Exception)
+            {
+                tcs.TrySetResult(true);
+            }
+        });
+        return tcs.Task;
+    }
+
+    public void RequestExitForUpdate()
+    {
+        var activity = MainActivity.CurrentActivity;
+        if (activity is not null)
+        {
+            activity.RunOnUiThread(() =>
+            {
+                try { activity.FinishAffinity(); } catch { }
+                try { global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid()); } catch { }
+            });
+        }
+        else
+        {
+            try { global::Android.OS.Process.KillProcess(global::Android.OS.Process.MyPid()); } catch { }
+        }
+    }
+
     private sealed class DialogCancelListener(Action onCancel) : Java.Lang.Object, IDialogInterfaceOnCancelListener
     {
         public void OnCancel(IDialogInterface? dialog) => onCancel();

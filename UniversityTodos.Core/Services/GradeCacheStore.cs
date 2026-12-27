@@ -28,8 +28,9 @@ public sealed class GradeCacheStore
             var file = JsonSerializer.Deserialize(text, AppJsonContext.Default.GradeCacheFile)
                 ?? new GradeCacheFile();
             DataCompatibility.Observe(file.SchemaVersion, _path);
-            file.Grades = file.Grades.Where(item =>
-                item.AcademicYear is >= 2000 and <= 2100
+            file.Grades = (file.Grades ?? []).Where(item =>
+                item is not null
+                && item.AcademicYear is >= 2000 and <= 2100
                 && item.Semester is >= 1 and <= 3
                 && !string.IsNullOrWhiteSpace(item.CourseName)
                 && double.IsFinite(item.Credits)
@@ -46,10 +47,7 @@ public sealed class GradeCacheStore
     public async Task SaveAsync(GradeCacheFile file, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var json = JsonSerializer.Serialize(file, AppJsonContext.Default.GradeCacheFile);
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
     }
 }

@@ -6314,8 +6314,14 @@ public static class JsonSelfTest
                     .GetAwaiter().GetResult();
 
                 Assert(outcome.Succeeded && outcome.ServerRev == 12, $"同步应成功且推进到 rev 12，实际：{outcome.Message}");
-                Assert(capturedReq is not null && capturedReq.CursorRev == 0 && capturedReq.Changes.Count >= 4,
-                    "首次同步应自动种子推送既有自建待办与本地标记");
+                // Pull-First 策略：先拉取服务端已有记录与墓碑，再只补种服务端不存在的本机新增项（man-win-1 与 star:man-win-1），
+                // 绝不把已被远端删除的 man-to-delete 或已被远端取消勾选的 done:hw-cx-work-555 推回服务端复活。
+                Assert(capturedReq is not null
+                       && capturedReq.Changes.Any(c => c.Kind == CloudSyncProtocol.KindManualTodo && c.Id == "man-win-1")
+                       && capturedReq.Changes.Any(c => c.Kind == CloudSyncProtocol.KindLocalFlag && c.Id == "star:man-win-1")
+                       && !capturedReq.Changes.Any(c => c.Id == "man-to-delete")
+                       && !capturedReq.Changes.Any(c => c.Id == "done:hw-cx-work-555"),
+                    "Pull-First 首次同步应只补种服务端不存在的本机条目，不得覆盖远端墓碑或状态");
                 Assert(manualTodos.Any(t => t.Id == "man-harmony-1" && t.Title == "鸿蒙新建待办" && t.Priority == TodoPriority.High),
                     "应合并远端鸿蒙新建自建待办");
                 Assert(!manualTodos.Any(t => t.Id == "man-to-delete"),
@@ -7808,6 +7814,10 @@ public static class JsonSelfTest
                     }
                     """;
 
+                var packSha256 = Convert.ToHexString(
+                    System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(packJson)))
+                    .ToLowerInvariant();
+
                 using var stubHttp = new HttpClient(new StubHandler((req, _) =>
                 {
                     var p = req.RequestUri!.AbsolutePath;
@@ -7815,8 +7825,8 @@ public static class JsonSelfTest
                     {
                         return new HttpResponseMessage(HttpStatusCode.OK)
                         {
-                            Content = new StringContent("""
-                                {"ok":true,"schemaVersion":1,"rulesVersion":"2026.12.22.9","sha256":"abc","changelog":"新增热更新示范大学与生僻表头别名","extraSchoolsCount":1,"aliasRulesCount":4,"scriptsCount":1,"downloadUrl":"/v1/academic-rules/latest"}
+                            Content = new StringContent($$"""
+                                {"ok":true,"schemaVersion":1,"rulesVersion":"2026.12.22.9","sha256":"{{packSha256}}","changelog":"新增热更新示范大学与生僻表头别名","extraSchoolsCount":1,"aliasRulesCount":4,"scriptsCount":1,"downloadUrl":"/v1/academic-rules/latest"}
                                 """),
                         };
                     }
@@ -8105,9 +8115,21 @@ public static class JsonSelfTest
 
                 Assert(outcome.Succeeded && outcome.AppConfigChanged && outcome.OverviewCardsChanged,
                     $"统一配置云同步应同时应用卡片与软件配置，实际={outcome}");
+                // 服务端已存在 overview_cards|default：Pull-First 不应拿新机默认配置覆盖云端；
+                // 随后本机显式修改配置入队后，应通过 overview_cards|default 推送 appConfig。
+                Assert(capturedReq is not null && capturedReq.Changes.Count == 0,
+                    "Pull-First 加入已有云账号时不应拿新机默认配置覆盖服务端 overview_cards|default");
+                engine.RecordOverviewCardsUpsertAsync(bag.OverviewCards, bag.AppConfig, bag.WidgetMiniCards).GetAwaiter().GetResult();
+                engine.SyncOnceAsync(
+                    "https://sync.pigeon-lin.top",
+                    new string('t', 40),
+                    "win-test",
+                    bag,
+                    new CloudSyncScope(ManualTodos: true, PeriodSchedules: true, OverviewCards: true))
+                    .GetAwaiter().GetResult();
                 Assert(capturedReq is not null
                        && capturedReq.Changes.Any(c => c.Kind == CloudSyncProtocol.KindOverviewCards && c.Id == CloudSyncProtocol.OverviewCardsRecordId),
-                    "首次同步应通过既有 overview_cards|default 白名单记录推送 appConfig");
+                    "本机修改配置后应通过既有 overview_cards|default 白名单记录推送 appConfig");
                 Assert(bag.AppConfig?.CampusProfile == CampusProfiles.Zcst
                        && bag.AppConfig.ThemeModeIndex == 1
                        && bag.AppConfig.AutoRefreshMinutes == 15
@@ -8295,12 +8317,27 @@ public static class JsonSelfTest
 
                 Assert(outcome.Succeeded && outcome.ScheduleChanged && bag.RemoteIncludedScheduleCourses,
                     $"课表完整同步应应用课程条目与调休，实际={outcome}");
+                // Pull-First 保护：服务端已有 schedule|periods-bundle 时，首次加入绝不拿本机默认课表覆盖云端；
+                // 随后本机显式保存课表入队，推送载荷必须携带 items。
+                Assert(capturedReq is not null && capturedReq.Changes.Count == 0,
+                    "Pull-First 加入已有云账号时不应覆盖服务端已有课表");
+                engine.RecordScheduleUpsertAsync(
+                    bag.TermStartDate, bag.Periods, bag.PeriodSchedules,
+                    bag.ScheduleItems, bag.ScheduleOverrides, bag.TotalWeeks,
+                    bag.ActiveTimetableId, bag.NamedTimetables).GetAwaiter().GetResult();
+                engine.SyncOnceAsync(
+                    "https://sync.pigeon-lin.top",
+                    new string('t', 40),
+                    "win-test",
+                    bag,
+                    new CloudSyncScope(ManualTodos: true, PeriodSchedules: true, OverviewCards: true))
+                    .GetAwaiter().GetResult();
                 Assert(capturedReq is not null
                        && capturedReq.Changes.Any(c => c.Kind == CloudSyncProtocol.KindSchedule
                                                        && c.Payload is { ValueKind: JsonValueKind.Object } p
                                                        && p.TryGetProperty("items", out var itemsProp)
                                                        && itemsProp.GetArrayLength() == 1),
-                    "首次推送 schedule 时必须携带本机已有课程条目 items");
+                    "推送 schedule 时必须携带课程条目 items");
                 Assert(bag.ScheduleItems is { Count: 1 }
                        && bag.ScheduleItems[0].Name == "高等数学"
                        && bag.ScheduleItems[0].CustomColor == "#3B82F6"

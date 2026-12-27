@@ -28,10 +28,12 @@ public sealed class ElectricityCacheStore
             var file = JsonSerializer.Deserialize(text, AppJsonContext.Default.ElectricityCacheFile)
                 ?? new ElectricityCacheFile();
             DataCompatibility.Observe(file.SchemaVersion, _path);
-            file.Rooms = file.Rooms
-                .Where(r => !string.IsNullOrWhiteSpace(r.RoomVerify)
+            file.Rooms = (file.Rooms ?? [])
+                .Where(r => r is not null && !string.IsNullOrWhiteSpace(r.RoomVerify)
                     && double.IsFinite(r.Odd) && double.IsFinite(r.Use))
                 .ToList();
+            file.UsageSnapshots ??= [];
+            file.DailyRecords ??= [];
             return file;
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
@@ -43,10 +45,7 @@ public sealed class ElectricityCacheStore
     public async Task SaveAsync(ElectricityCacheFile file, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var json = JsonSerializer.Serialize(file, AppJsonContext.Default.ElectricityCacheFile);
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
     }
 }

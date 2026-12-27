@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_item_root"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/widget_row_bg"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingLeft="3dp"
+    android:paddingRight="8dp"
+    android:paddingTop="4dp"
+    android:paddingBottom="4dp">
+
+  <ImageView
+      android:id="@+id/widget_item_check"
+      android:layout_width="34dp"
+      android:layout_height="34dp"
+      android:padding="7dp"
+      android:src="@drawable/widget_check_ring"
+      android:contentDescription="完成待办" />
+
+  <ImageView
+      android:id="@+id/widget_item_bar"
+      android:layout_width="3.5dp"
+      android:layout_height="24dp"
+      android:layout_marginStart="2dp"
+      android:src="@drawable/widget_accent_bar"
+      android:contentDescription="" />
+
+  <LinearLayout
+      android:id="@+id/widget_item_body"
+      android:layout_width="0dp"
+      android:layout_height="wrap_content"
+      android:layout_weight="1"
+      android:layout_marginStart="7dp"
+      android:orientation="vertical">
+
+    <TextView
+        android:id="@+id/widget_item_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="高等数学第 4 章习题"
+        android:textColor="@color/widget_text_primary"
+        android:textSize="12.5sp"
+        android:textStyle="bold"
+        android:maxLines="1"
+        android:ellipsize="end" />
+
+    <TextView
+        android:id="@+id/widget_item_meta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="雨课堂 · 今天 23:59"
+        android:textColor="@color/widget_text_secondary"
+        android:textSize="10.5sp"
+        android:maxLines="1"
+        android:ellipsize="end" />
+  </LinearLayout>
+</LinearLayout>

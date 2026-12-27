@@ -76,6 +76,9 @@ public partial class MainViewModel
     private int _cloudPushBackgroundIntervalIndex;
 
     [ObservableProperty]
+    private int _cloudPushBackgroundIntervalMinutes = 15;
+
+    [ObservableProperty]
     private int _cloudPushChannelTypeIndex;
 
     [ObservableProperty]
@@ -89,6 +92,9 @@ public partial class MainViewModel
 
     [ObservableProperty]
     private int _androidLiveClassLeadMinutesIndex = 1;
+
+    [ObservableProperty]
+    private int _androidLiveClassLeadMinutes = LiveClassNotificationPlanner.DefaultLeadMinutes;
 
     [ObservableProperty]
     private bool _androidLiveClassKeepAliveSse = true;
@@ -180,7 +186,8 @@ public partial class MainViewModel
         try
         {
             CloudPushEnabled = s.CloudPushEnabled;
-            CloudPushBackgroundIntervalIndex = MapIntervalToIndex(s.CloudPushBackgroundIntervalMinutes);
+            CloudPushBackgroundIntervalMinutes = AppSettings.NormalizeCloudPushBackgroundIntervalMinutes(s.CloudPushBackgroundIntervalMinutes);
+            CloudPushBackgroundIntervalIndex = MapIntervalToIndex(CloudPushBackgroundIntervalMinutes);
 
             var normalizedType = AppSettings.NormalizeExternalPushChannelType(s.CloudPushExternalChannelType);
             var typeIdx = Array.IndexOf(CloudPushChannelTypes, normalizedType);
@@ -189,7 +196,8 @@ public partial class MainViewModel
             CloudPushChannelToken = s.CloudPushExternalChannelToken ?? string.Empty;
 
             AndroidLiveClassEnabled = s.AndroidLiveClassNotificationEnabled;
-            AndroidLiveClassLeadMinutesIndex = MapLeadMinutesToIndex(s.AndroidLiveClassLeadMinutes);
+            AndroidLiveClassLeadMinutes = LiveClassNotificationPlanner.NormalizeLeadMinutes(s.AndroidLiveClassLeadMinutes);
+            AndroidLiveClassLeadMinutesIndex = MapLeadMinutesToIndex(AndroidLiveClassLeadMinutes);
             AndroidLiveClassKeepAliveSse = s.AndroidLiveClassKeepAliveSse;
         }
         finally
@@ -230,22 +238,26 @@ public partial class MainViewModel
         if (!CloudPushEnabled || !CloudSyncEnabled || _cloudSyncToken.Length < 32) return;
         if (!ShouldRegisterCloudPushDevice()) return;
 
-        var prev = Interlocked.Exchange(ref _pushRegisterDebounceCts, new CancellationTokenSource());
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        var cts = new CancellationTokenSource();
+        var token = cts.Token;
+        var prev = Interlocked.Exchange(ref _pushRegisterDebounceCts, cts);
+        try { prev?.Cancel(); } catch { }
 
-        var cts = _pushRegisterDebounceCts;
-        if (cts is null) return;
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(2000, cts.Token).ConfigureAwait(false);
-                if (!cts.IsCancellationRequested)
+                await Task.Delay(2000, token).ConfigureAwait(false);
+                if (!token.IsCancellationRequested)
                     await SyncAndroidPushDeviceRegistrationAsync(enabled: true).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
             catch { }
-        }, cts.Token);
+            finally
+            {
+                cts.Dispose();
+            }
+        });
     }
 
     partial void OnCloudPushEnabledChanged(bool value)
@@ -275,10 +287,22 @@ public partial class MainViewModel
     {
         if (_suppressCloudPushHooks) return;
         var minutes = CloudPushIntervalOptions[Math.Clamp(value, 0, CloudPushIntervalOptions.Length - 1)];
-        var s = AppSettings.Current;
-        if (s.CloudPushBackgroundIntervalMinutes != minutes)
+        CloudPushBackgroundIntervalMinutes = minutes;
+    }
+
+    partial void OnCloudPushBackgroundIntervalMinutesChanged(int value)
+    {
+        var normalized = AppSettings.NormalizeCloudPushBackgroundIntervalMinutes(value);
+        if (normalized != value)
         {
-            s.CloudPushBackgroundIntervalMinutes = minutes;
+            CloudPushBackgroundIntervalMinutes = normalized;
+            return;
+        }
+        if (_suppressCloudPushHooks) return;
+        var s = AppSettings.Current;
+        if (s.CloudPushBackgroundIntervalMinutes != normalized)
+        {
+            s.CloudPushBackgroundIntervalMinutes = normalized;
             s.Save();
         }
         RefreshBackgroundReminders();
@@ -318,10 +342,22 @@ public partial class MainViewModel
     {
         if (_suppressCloudPushHooks) return;
         var minutes = LiveClassLeadOptions[Math.Clamp(value, 0, LiveClassLeadOptions.Length - 1)];
-        var s = AppSettings.Current;
-        if (s.AndroidLiveClassLeadMinutes != minutes)
+        AndroidLiveClassLeadMinutes = minutes;
+    }
+
+    partial void OnAndroidLiveClassLeadMinutesChanged(int value)
+    {
+        var normalized = LiveClassNotificationPlanner.NormalizeLeadMinutes(value);
+        if (normalized != value)
         {
-            s.AndroidLiveClassLeadMinutes = minutes;
+            AndroidLiveClassLeadMinutes = normalized;
+            return;
+        }
+        if (_suppressCloudPushHooks) return;
+        var s = AppSettings.Current;
+        if (s.AndroidLiveClassLeadMinutes != normalized)
+        {
+            s.AndroidLiveClassLeadMinutes = normalized;
             s.Save();
         }
         PlatformServices?.SyncLiveClassNotification();

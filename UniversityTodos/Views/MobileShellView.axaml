@@ -29,7 +29,7 @@
   <Grid RowDefinitions="*,Auto">
 
     <!-- 无壁纸时的不透明底（M3 浅冷灰 / 深炭底，横跨两行无缝延伸至状态栏与底部小白条）；有壁纸时让出底层，由 MainView 的壁纸与遮罩层按透明度透出。 -->
-    <Border Grid.Row="0" Grid.RowSpan="2" Classes="m3-page-bg" Background="{DynamicResource TodoDialogBackground}"
+    <Border Grid.Row="0" Grid.RowSpan="2" Classes="m3-page-bg"
             IsVisible="{Binding !HasWallpaper}" />
 
     <!-- 全屏待办列表（DrawerMode=true：头部按钮切抽屉） -->
@@ -107,23 +107,16 @@
       <ContentControl Name="ElectricityContentHost" />
     </Border>
 
-    <Border Grid.RowSpan="2" Classes="m3-page-bg"
+    <Border Grid.Row="0" Classes="m3-page-bg" ClipToBounds="True"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding ExamInfoOpen}">
       <ContentControl Name="ExamInfoContentHost" />
     </Border>
 
-    <Border Grid.RowSpan="2" Classes="m3-page-bg"
+    <Border Grid.Row="0" Classes="m3-page-bg" ClipToBounds="True"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding YktPptOpen}">
       <ContentControl Name="YktPptContentHost" />
-    </Border>
-
-    <!-- 教务导入页：覆盖课表与底部导航。控制面板用不透明底；
-         真正的教务网页由 JwImportView 在独立 NativeWebDialog 中打开。 -->
-    <Border Grid.RowSpan="2" Background="{DynamicResource TodoDialogBackground}"
-            IsVisible="{Binding JwImportOpen}">
-      <ContentControl Name="JwImportContentHost" />
     </Border>
 
     <!-- 详情二级页：选中事项或学习通课程后全屏覆盖，左上角返回。
@@ -150,6 +143,12 @@
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding SettingsOpen}">
       <ContentControl Name="SettingsContentHost" />
+    </Border>
+
+    <!-- 教务导入页：覆盖设置页、课表与底部导航（必须叠在 SettingsContentHost 之上，避免从设置页跳转被遮挡）。 -->
+    <Border Grid.RowSpan="2" Classes="m3-page-bg"
+            IsVisible="{Binding JwImportOpen}">
+      <ContentControl Name="JwImportContentHost" />
     </Border>
 
     <!-- 应用内答题页（移动版考试 H5，WebView 全局 cookie 自带登录态），左上角返回 -->
@@ -214,5 +213,16 @@
     <!-- Android 新建待办：与桌面窗口共享 TodoEditorForm，全屏显示并盖住底栏。 -->
     <Border Name="ManualEditorOverlay" Grid.RowSpan="2" IsVisible="False"
             Background="{DynamicResource TodoDialogBackground}" />
+
+    <!-- 移动端底部轻提示浮层（不拦截点击，与桌面 TodoShellView 共用 ToastVisible / ToastMessage）。 -->
+    <Border Name="MobileToastHost" Grid.RowSpan="2" Classes="fluent-toast"
+            HorizontalAlignment="Center" VerticalAlignment="Bottom"
+            Margin="16,0,16,84"
+            IsHitTestVisible="False"
+            IsVisible="{Binding ToastVisible}">
+      <TextBlock Text="{Binding ToastMessage}" FontSize="13" TextWrapping="Wrap"
+                 MaxWidth="320"
+                 Foreground="{DynamicResource TodoToastForeground}" />
+    </Border>
   </Grid>
 </UserControl>

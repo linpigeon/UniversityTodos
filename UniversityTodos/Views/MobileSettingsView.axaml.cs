@@ -79,10 +79,19 @@ public partial class MobileSettingsView : UserControl
         }
         else if (e.PropertyName == nameof(MainViewModel.CurrentMobileSettingsPage) && Vm is { } vm)
         {
-            var scroller = EnsureSubpageLoaded(vm.CurrentMobileSettingsPage);
-            if (scroller is not null) scroller.Offset = new Vector(0, 0);
-            if (vm.CurrentMobileSettingsPage == MobileSettingsPage.Timetable)
-                vm.PeriodsEditor.CompactMode = true;
+            if (vm.CurrentMobileSettingsPage == MobileSettingsPage.Hub)
+            {
+                // 返回设置主页时释放重型二级子页视觉树，避免访问多个子页后托管堆持续累加。
+                ReleaseSubpages();
+            }
+            else
+            {
+                ReleaseSubpages(keep: vm.CurrentMobileSettingsPage);
+                var scroller = EnsureSubpageLoaded(vm.CurrentMobileSettingsPage);
+                if (scroller is not null) scroller.Offset = new Vector(0, 0);
+                if (vm.CurrentMobileSettingsPage == MobileSettingsPage.Timetable)
+                    vm.PeriodsEditor.CompactMode = true;
+            }
         }
     }
 
@@ -131,6 +140,23 @@ public partial class MobileSettingsView : UserControl
         return scroller;
     }
 
+    /// <summary>释放不再展示的设置二级子页视觉树（默认全部释放，可指定保留当前页），压低常驻内存。</summary>
+    public void ReleaseSubpages(MobileSettingsPage? keep = null)
+    {
+        if (_builtSubpages.Count == 0) return;
+        List<MobileSettingsPage>? toRemove = null;
+        foreach (var kv in _builtSubpages)
+        {
+            if (keep is { } k && kv.Key == k) continue;
+            MobileSubpagesHost.Children.Remove(kv.Value);
+            toRemove ??= new List<MobileSettingsPage>();
+            toRemove.Add(kv.Key);
+        }
+        if (toRemove is null) return;
+        foreach (var key in toRemove)
+            _builtSubpages.Remove(key);
+    }
+
     private T? FindInSubpage<T>(MobileSettingsPage page, string name) where T : Control
     {
         if (!_builtSubpages.TryGetValue(page, out var scroller)) return null;
@@ -163,18 +189,6 @@ public partial class MobileSettingsView : UserControl
     {
         if (Vm is { } vm && sender is Button { Tag: string raw } && int.TryParse(raw, out var idx))
             vm.ThemeModeIndex = idx;
-    }
-
-    private void OnAutoSyncPresetClick(object? sender, RoutedEventArgs e)
-    {
-        if (Vm is { } vm && sender is Button { Tag: string raw } && int.TryParse(raw, out var minutes))
-            vm.AutoRefreshMinutes = minutes;
-    }
-
-    private void OnClassRemindPresetClick(object? sender, RoutedEventArgs e)
-    {
-        if (Vm is { } vm && sender is Button { Tag: string raw } && int.TryParse(raw, out var minutes))
-            vm.ClassReminderMinutes = minutes;
     }
 
     private async void OnPickWallpaperClick(object? sender, RoutedEventArgs e)

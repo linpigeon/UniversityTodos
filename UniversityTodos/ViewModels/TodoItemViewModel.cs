@@ -43,7 +43,16 @@ public partial class TodoItemViewModel : ViewModelBase
             srcPgBg: "#180E7C66",
             srcPgFg: "#0E7C66",
             srcManualBg: "#12000000",
-            srcManualFg: "#5C5C5C");
+            srcManualFg: "#5C5C5C",
+            mobileCardNormal: "#FFFFFF",
+            mobileCardCompleted: "#E9EDF6",
+            mobileCardSelected: "#DCE7FD",
+            desktopCardNormal: "#EEFFFFFF",
+            desktopCardSelected: "#FFFFFFFF",
+            checkRing: "#8A8886",
+            checkTickOnAccent: "#FFFFFF",
+            starActive: "#9D5D00",
+            starIdle: "#22000000");
 
         public static readonly RowBrushPalette Dark = new(
             textPrimary: "#F5F6F8",
@@ -66,7 +75,16 @@ public partial class TodoItemViewModel : ViewModelBase
             srcPgBg: "#245CE0C0",
             srcPgFg: "#5CE0C0",
             srcManualBg: "#18FFFFFF",
-            srcManualFg: "#C0C5CE");
+            srcManualFg: "#C0C5CE",
+            mobileCardNormal: "#1D1F27",
+            mobileCardCompleted: "#181A22",
+            mobileCardSelected: "#1E3758",
+            desktopCardNormal: "#EB2E323A",
+            desktopCardSelected: "#F5363B45",
+            checkRing: "#8A8886",
+            checkTickOnAccent: "#001B2E",
+            starActive: "#FCE100",
+            starIdle: "#28FFFFFF");
 
         public IBrush TextPrimary { get; }
         public IBrush TextSecondary { get; }
@@ -89,6 +107,17 @@ public partial class TodoItemViewModel : ViewModelBase
         public IBrush SrcPgFg { get; }
         public IBrush SrcManualBg { get; }
         public IBrush SrcManualFg { get; }
+        public IBrush MobileCardNormal { get; }
+        public IBrush MobileCardCompleted { get; }
+        public IBrush MobileCardSelected { get; }
+        public IBrush DesktopCardNormal { get; }
+        public IBrush DesktopCardSelected { get; }
+        public IBrush CheckRing { get; }
+        public IBrush CheckTickOnAccent { get; }
+        public IBrush CheckTickWhite { get; }
+        public IBrush StarActive { get; }
+        public IBrush StarIdle { get; }
+        public IBrush Transparent { get; } = Brushes.Transparent;
 
         private RowBrushPalette(
             string textPrimary,
@@ -111,7 +140,16 @@ public partial class TodoItemViewModel : ViewModelBase
             string srcPgBg,
             string srcPgFg,
             string srcManualBg,
-            string srcManualFg)
+            string srcManualFg,
+            string mobileCardNormal,
+            string mobileCardCompleted,
+            string mobileCardSelected,
+            string desktopCardNormal,
+            string desktopCardSelected,
+            string checkRing,
+            string checkTickOnAccent,
+            string starActive,
+            string starIdle)
         {
             TextPrimary = Frozen(textPrimary);
             TextSecondary = Frozen(textSecondary);
@@ -134,6 +172,16 @@ public partial class TodoItemViewModel : ViewModelBase
             SrcPgFg = Frozen(srcPgFg);
             SrcManualBg = Frozen(srcManualBg);
             SrcManualFg = Frozen(srcManualFg);
+            MobileCardNormal = Frozen(mobileCardNormal);
+            MobileCardCompleted = Frozen(mobileCardCompleted);
+            MobileCardSelected = Frozen(mobileCardSelected);
+            DesktopCardNormal = Frozen(desktopCardNormal);
+            DesktopCardSelected = Frozen(desktopCardSelected);
+            CheckRing = Frozen(checkRing);
+            CheckTickOnAccent = Frozen(checkTickOnAccent);
+            CheckTickWhite = Frozen("#FFFFFF");
+            StarActive = Frozen(starActive);
+            StarIdle = Frozen(starIdle);
         }
 
         private static ImmutableSolidColorBrush Frozen(string hex) =>
@@ -165,6 +213,11 @@ public partial class TodoItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(PriorityBadgeForeground));
         OnPropertyChanged(nameof(RightBadgeBackground));
         OnPropertyChanged(nameof(RightBadgeForeground));
+        OnPropertyChanged(nameof(CardRowBackground));
+        OnPropertyChanged(nameof(CheckCircleBackground));
+        OnPropertyChanged(nameof(CheckCircleBorderBrush));
+        OnPropertyChanged(nameof(CheckTickForeground));
+        OnPropertyChanged(nameof(StarForeground));
     }
     private string _displayTitle = string.Empty;
     private string _displaySubject = string.Empty;
@@ -303,6 +356,10 @@ public partial class TodoItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(RightBadgeBackground));
         OnPropertyChanged(nameof(RightBadgeForeground));
         OnPropertyChanged(nameof(RightBadgeFontWeight));
+        OnPropertyChanged(nameof(CardRowBackground));
+        OnPropertyChanged(nameof(CheckCircleBackground));
+        OnPropertyChanged(nameof(CheckCircleBorderBrush));
+        OnPropertyChanged(nameof(CheckTickForeground));
     }
 
     /// <summary>完成/已读状态的可读文本。</summary>
@@ -460,8 +517,37 @@ public partial class TodoItemViewModel : ViewModelBase
                 ? ProgressText
                 : string.Empty;
 
+    /// <summary>待办卡片背景色（预缓存冻结画刷，消除虚拟化回收时 Border.row.selected / serverdone 样式重算）。</summary>
+    public IBrush CardRowBackground => IsMobileTheme
+        ? (IsSelected
+            ? Palette.MobileCardSelected
+            : IsEffectivelyCompleted
+                ? Palette.MobileCardCompleted
+                : Palette.MobileCardNormal)
+        : (IsSelected ? Palette.DesktopCardSelected : Palette.DesktopCardNormal);
+
+    /// <summary>待办行左侧勾选圆圈填充色（预缓存冻结画刷，免去 CheckBox 模板与伪类重算）。</summary>
+    public IBrush CheckCircleBackground => !IsCheckedForDisplay
+        ? Palette.Transparent
+        : (!CanToggleDone ? Palette.Success : Palette.Accent);
+
+    /// <summary>待办行左侧勾选圆圈描边色（预缓存冻结画刷）。</summary>
+    public IBrush CheckCircleBorderBrush => !IsCheckedForDisplay
+        ? Palette.CheckRing
+        : (!CanToggleDone ? Palette.Success : Palette.Accent);
+
+    /// <summary>待办行左侧对勾前景色（平台完成绿圆固定纯白，其余跟随主题主色反白）。</summary>
+    public IBrush CheckTickForeground => !CanToggleDone
+        ? Palette.CheckTickWhite
+        : Palette.CheckTickOnAccent;
+
+    /// <summary>待办行右上星标图标前景色（预缓存冻结画刷，免去 Button 模板与 Classes.starred 样式重算）。</summary>
+    public IBrush StarForeground => IsStarred ? Palette.StarActive : Palette.StarIdle;
+
     [ObservableProperty]
     private bool _isSelected;
+
+    partial void OnIsSelectedChanged(bool value) => OnPropertyChanged(nameof(CardRowBackground));
 
     /// <summary>
     /// 这一条是否是当前分组的首行（分组标题画在它上面）。
@@ -490,6 +576,7 @@ public partial class TodoItemViewModel : ViewModelBase
         OnPropertyChanged(nameof(StarGlyph));
         OnPropertyChanged(nameof(StarTooltip));
         OnPropertyChanged(nameof(StarButtonText));
+        OnPropertyChanged(nameof(StarForeground));
     }
 
     /// <summary>列表行上的星标字形（只有星标时显示）。</summary>

@@ -18,6 +18,9 @@ public partial class TodoDetailView : UserControl
         set => SetValue(CompactModeProperty, value);
     }
 
+    /// <summary>移动端（非桌面 Window 宿主）点击「编辑」自建待办时触发，由 MobileShellView 弹出全屏编辑器。</summary>
+    public event EventHandler<Models.TodoItem>? EditManualRequested;
+
     public TodoDetailView()
     {
         InitializeComponent();
@@ -97,11 +100,16 @@ public partial class TodoDetailView : UserControl
         try
         {
             if (vm.SelectedItem is not { IsManual: true } item) return;
-            if (TopLevel.GetTopLevel(this) is not Window owner) return;
-
-            var draft = await TodoEditorWindow.ShowAsync(owner, item.Model);
-            if (draft is null) return;
-            await vm.UpdateManualTodoAsync(item.Model, draft);
+            if (TopLevel.GetTopLevel(this) is Window owner)
+            {
+                var draft = await TodoEditorWindow.ShowAsync(owner, item.Model);
+                if (draft is null) return;
+                await vm.UpdateManualTodoAsync(item.Model, draft);
+            }
+            else
+            {
+                EditManualRequested?.Invoke(this, item.Model);
+            }
         }
         catch (Exception ex)
         {
@@ -115,15 +123,15 @@ public partial class TodoDetailView : UserControl
         try
         {
             if (vm.SelectedItem is not { IsManual: true } item) return;
-            if (TopLevel.GetTopLevel(this) is not Window owner) return;
 
-            if (!await MessageBox.ConfirmAsync(owner, "删除待办",
-                    $"确定删除「{item.Title}」吗？此操作不可撤销。"))
+            if (!await SettingsViewActions.ConfirmAsync(this, "删除待办",
+                    $"确定删除「{item.Title}」吗？此操作不可撤销。", confirmLabel: "删除"))
                 return;
 
             var model = item.Model;
             vm.SelectedItem = null;
             await vm.DeleteManualTodoAsync(model);
+            vm.ShowToast("已删除待办");
         }
         catch (Exception ex)
         {

@@ -187,9 +187,10 @@ public sealed partial class MainViewModel : ViewModelBase
         }
 
         // 上课提醒：轮询课表，在「上课前 N 分钟」发通知。
-        // 读的是本地课表（不依赖登录态），所以只要设了学期基准、导入过课表就能工作。
+        // 读的是不可变课表快照，避免后台轮询与 UI 线程修改 List<T> 撞出 CollectionModified。
+        UpdateScheduleSnapshot();
         ClassReminder = new ClassReminderService(
-            () => _scheduleFile,
+            () => _scheduleSnapshot,
             () => CurrentTermStartDate,
             () => AppSettings.Current.ClassReminderMinutes,
             Notifier,
@@ -197,6 +198,8 @@ public sealed partial class MainViewModel : ViewModelBase
             // 不过滤就会拿旧课在新学期继续提醒。
             term: () => AppSettings.ResolveDisplayTerm(AppSettings.Current.Term));
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
+
+        AndroidWidgetDataBuilder.WidgetTodoMarkedDone += OnWidgetTodoMarkedDoneInProcess;
 
         // 截止提醒：临近截止 + 自建事项的显式提醒 + 每日逾期汇总。
         // 与上课提醒分开成两个服务：两者数据源、去重身份、开关都不同。
@@ -583,7 +586,9 @@ public sealed partial class MainViewModel : ViewModelBase
         AppSettings.Current.Save();
         EnqueueCloudScheduleUpsert();
         RebuildTimetable();
+        RefreshTodayClasses();
         RaiseClassReminderHint();
+        RefreshBackgroundReminders();
         NotifyHomeWidgetsDirty();
         if (ClassReminderEnabled) _ = ClassReminder.StartAsync();
         else _ = ClassReminder.StopAsync();
@@ -890,8 +895,8 @@ public sealed partial class MainViewModel : ViewModelBase
         using var fs = File.OpenRead(path);
         if (OperatingSystem.IsAndroid())
         {
-            // 按 1080px 宽度封顶解码（贴合主流 1080p 手机屏 1:1 绘制），较 1440px 像素量直降 44%。
-            return Bitmap.DecodeToWidth(fs, 1080);
+            // 按 720px 宽度封顶解码（叠遮罩并衬于不透明卡片后肉眼无差别，较 1080px 位图与 GPU 纹理内存直降 56%）。
+            return Bitmap.DecodeToWidth(fs, 720);
         }
 
         // 桌面端对大图（> 1MB）按 2560px 宽度封顶解码，既不放大普通小图，也避免 4K/8K 原图占用数十 MB 显存与首帧卡顿。
@@ -1419,8 +1424,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 只删会话文件的话，重新打开登录页会被自动捕获立刻接管回来。
         try
         {
-            if (PigaiWebViewAccessor?.Invoke() is { } webView)
-                await PigaiLoginService.ClearCookiesAsync(webView).ConfigureAwait(true);
+            await PigaiLoginService.ClearCookiesAsync(PigaiWebViewAccessor?.Invoke()).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -1493,8 +1497,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 等于退出登录没生效——正是雨课堂路径在 LogoutAsync 里专门注释警告过的坑。
         try
         {
-            if (ChaoxingWebViewAccessor?.Invoke() is { } webView)
-                await ChaoxingLoginService.ClearCookiesAsync(webView).ConfigureAwait(true);
+            await ChaoxingLoginService.ClearCookiesAsync(ChaoxingWebViewAccessor?.Invoke()).ConfigureAwait(true);
         }
         catch (Exception ex)
         {
@@ -1673,10 +1676,13 @@ public sealed partial class MainViewModel : ViewModelBase
 
     private async Task<IReadOnlyList<ElectricityRoom>?> RefreshElectricityCoreAsync(CancellationToken ct)
     {
-        var success = await Dispatcher.UIThread
-            .InvokeAsync(() => Electricity.RefreshAsync(ct))
+        return await Dispatcher.UIThread
+            .InvokeAsync(async () =>
+            {
+                var success = await Electricity.RefreshAsync(ct).ConfigureAwait(true);
+                return success ? (IReadOnlyList<ElectricityRoom>)Electricity.Rooms.ToList() : null;
+            })
             .ConfigureAwait(false);
-        return success ? Electricity.Rooms.ToList() : null;
     }
 
     private async Task RestartElectricityReminderAsync(bool accountChanged)
@@ -1692,10 +1698,11 @@ public sealed partial class MainViewModel : ViewModelBase
         }
     }
 
-    /// <summary>收集当前学期课表里的去重课程名，供学习通智能筛选活跃课程使用。</summary>
+    /// <summary>收集当前学期课表里的去重课程名，供学习通智能筛选活跃课程使用（读不可变快照，线程安全）。</summary>
     private IReadOnlyList<string> GetCurrentTermTimetableCourseNames()
     {
-        var items = Services.Timetable.ForTerm(_scheduleFile.Items, CurrentTerm);
+        var snapshot = _scheduleSnapshot;
+        var items = Services.Timetable.ForTerm(snapshot.Items, CurrentTerm);
         return items
             .Select(i => i.Name)
             .Where(n => !string.IsNullOrWhiteSpace(n))
@@ -1869,8 +1876,11 @@ public sealed partial class MainViewModel : ViewModelBase
             item.EndTime = time.EndTime;
         }
 
+        UpdateScheduleSnapshot();
         RebuildTimetable();
         RefreshTodayClasses();
+        RefreshBackgroundReminders();
+        NotifyHomeWidgetsDirty();
 
         try
         {
@@ -1968,30 +1978,24 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public void OpenExamInfoImport()
     {
-        if (!HasJwProfile)
-        {
-            ExamInfo.StatusMessage = "请先在 设置 → 账号 填写学校教务系统登录页网址。";
-            return;
-        }
-
         JwImportForExam = true;
         JwImportForGrades = false;
-        ActivateDirectJwWebSession(JwEffectiveLoginUrl);
+        if (HasJwProfile)
+            ActivateDirectJwWebSession(JwEffectiveLoginUrl);
+        else
+            PrepareSchoolIndexForImport();
         JwImportOpen = true;
         TimetableStatus = string.Empty;
     }
 
     public void OpenGradeInfoImport()
     {
-        if (!HasJwProfile)
-        {
-            GradeInfo.StatusMessage = "请先在 设置 → 账号 填写学校教务系统登录页网址。";
-            return;
-        }
-
         JwImportForExam = false;
         JwImportForGrades = true;
-        ActivateDirectJwWebSession(JwEffectiveLoginUrl);
+        if (HasJwProfile)
+            ActivateDirectJwWebSession(JwEffectiveLoginUrl);
+        else
+            PrepareSchoolIndexForImport();
         JwImportOpen = true;
         TimetableStatus = string.Empty;
     }
@@ -2058,7 +2062,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </para>
     /// 抓取与悬浮球注入都通过它，ViewModel 不直接依赖视图。
     /// </summary>
-    public static Func<Avalonia.Controls.NativeWebDialog?>? JwDialogAccessor { get; set; }
+    public static Func<JwWebViewHandle?>? JwDialogAccessor { get; set; }
 
     /// <summary>
     /// 教务弹窗的页面就绪闸门（由 <see cref="Views.JwImportView"/> 在弹窗创建后注入）。
@@ -2101,14 +2105,45 @@ public sealed partial class MainViewModel : ViewModelBase
     /// 于是上课提醒一直显示「还没有课表」。
     /// </para>
     /// </summary>
+    private volatile ScheduleFile _scheduleSnapshot = new();
+
+    private void UpdateScheduleSnapshot()
+    {
+        _scheduleSnapshot = new ScheduleFile
+        {
+            SchemaVersion = _scheduleFile.SchemaVersion,
+            Items = CloneScheduleItems(_scheduleFile.Items),
+            Overrides = CloneScheduleOverrides(_scheduleFile.Overrides),
+            TotalWeeks = _scheduleFile.TotalWeeks,
+            Periods = Services.Timetable.ClonePeriods(_scheduleFile.Periods),
+            PeriodSchedules = Services.Timetable.NormalizePeriodSchedules(_scheduleFile.PeriodSchedules, _scheduleFile.Periods),
+            ActiveTimetableId = _scheduleFile.ActiveTimetableId,
+            Timetables = CloneNamedTimetables(_scheduleFile.Timetables),
+        };
+    }
+
+    internal async Task StopBackgroundServicesForRestoreAsync()
+    {
+        StopCloudSyncForRestore();
+        try { await AutoSync.StopAsync().ConfigureAwait(true); } catch { }
+        try { await ClassReminder.StopAsync().ConfigureAwait(true); } catch { }
+        try { await Reminder.StopAsync().ConfigureAwait(true); } catch { }
+        try { await ElectricityReminder.StopAsync().ConfigureAwait(true); } catch { }
+    }
+
     private void SetScheduleFile(ScheduleFile file)
     {
         _scheduleFile = file;
+        // 先把顶层最新 Items/Overrides/TotalWeeks 同步回当前激活的 NamedTimetable，
+        // 避免 RefreshTimetableCollections -> NormalizeTimetables 在原课表非空时用旧快照覆盖刚导入/编辑的数据。
+        ScheduleStore.SyncActiveTimetable(_scheduleFile);
+        UpdateScheduleSnapshot();
         RefreshTimetableCollections();
         OnPropertyChanged(nameof(ScheduleItemCount));
         RebuildTimetable();
         RefreshTodayClasses();
         RaiseClassReminderHint();
+        RefreshBackgroundReminders();
         NotifyHomeWidgetsDirty();
     }
 
@@ -2189,11 +2224,7 @@ public sealed partial class MainViewModel : ViewModelBase
             .ConfigureAwait(true);
         if (result is null) return;
 
-        _scheduleFile = result;
-        OnPropertyChanged(nameof(ScheduleItemCount));
-        RebuildTimetable();
-        RefreshTodayClasses();
-        RaiseClassReminderHint();
+        SetScheduleFile(result);
 
         try
         {
@@ -2661,6 +2692,13 @@ public sealed partial class MainViewModel : ViewModelBase
             // SyncStatus 马上会被后台同步的进度文本覆盖，缓存提示单独放一条，
             // 在新数据到达前一直可见。
             CacheNote = $"列表是 {cachedFile.SyncedAt:MM-dd HH:mm} 的本地缓存，正在后台同步…";
+        }
+        else if (_manualTodoCoordinator.Items.Count > 0)
+        {
+            // 纯自建待办用户（未登录任何学习平台且无平台缓存）冷启动也需立即可见并纳入提醒快照。
+            BuildCache(new SyncResult());
+            ApplyFilter();
+            RefreshNavState();
         }
 
         // 等待其余子模块本地缓存并应用到 UI。
@@ -3646,6 +3684,11 @@ public sealed partial class MainViewModel : ViewModelBase
 
         AppSettings.Current.Term = term;
         AppSettings.Current.Save();
+        RebuildTimetable();
+        RefreshTodayClasses();
+        RaiseClassReminderHint();
+        RefreshBackgroundReminders();
+        NotifyHomeWidgetsDirty();
 
         if (_session is null)
         {
@@ -4302,6 +4345,16 @@ public sealed partial class MainViewModel : ViewModelBase
                     _downloaded = await UpdateService.DownloadAsync(
                         package, UpdateApplier.DownloadDirectory, progress).ConfigureAwait(true);
 
+                    // 强制 SHA256 清单校验：防止清单超时或镜像被篡改时静默执行未校验的 exe/APK。
+                    if (!_downloaded.HashVerified)
+                    {
+                        UpdateApplier.CleanDownloadDirectory();
+                        throw new InvalidDataException(
+                            package.ManifestFetchFailed
+                                ? "更新清单拉取失败，无法校验 SHA256 完整性，已拒绝自动安装"
+                                : "该更新源未提供 SHA256 校验清单，为保障安全已拒绝自动安装");
+                    }
+
                     if (OperatingSystem.IsAndroid())
                         return OpenDownloadedApk(_downloaded.FilePath);
 
@@ -4526,30 +4579,76 @@ public sealed partial class MainViewModel : ViewModelBase
         _session = null;
         _sessionFile = null;
         NotifyAccountChanged();
-        _cache.Clear();
-        List.Replace([]);
-        _cacheFile = null;
 
-        // 本地勾选/已读也要清——但只清**雨课堂**的 id：学习通/批改网可能还登录着，不能动它们。
-        // 不清理的话，同一台机器换同班另一个账号时 hw-{classroomId}-{leafId} 会重合，
-        // 新账号会直接继承旧账号的勾选与公告已读（而缓存与基线都清过了，唯独漏了这份状态）。
-        _localState.Done.RemoveWhere(id =>
-            id.StartsWith("hw-", StringComparison.Ordinal)
-            && !id.StartsWith("hw-cx-", StringComparison.Ordinal)
-            && !id.StartsWith("hw-pg-", StringComparison.Ordinal));
-        _localState.ReadAnnouncements.Clear();
+        static bool IsYktId(string id) =>
+            (id.StartsWith("hw-", StringComparison.Ordinal)
+             && !id.StartsWith("hw-cx-", StringComparison.Ordinal)
+             && !id.StartsWith("hw-pg-", StringComparison.Ordinal))
+            || (id.StartsWith("ann-", StringComparison.Ordinal)
+                && !id.StartsWith("ann-cx-", StringComparison.Ordinal));
+
+        // 只清理雨课堂来源的缓存与本地标记，保留学习通、批改网与自建事项。
+        _cache.RemoveAll(i => IsYktId(i.Model.Id));
+        if (SelectedItem is { } sel && IsYktId(sel.Id))
+            SelectedItem = null;
+
+        if (_cacheFile is { } cacheFile)
+        {
+            cacheFile.Homework.Clear();
+            cacheFile.Announcements.RemoveAll(a => IsYktId(a.Id));
+            cacheFile.CourseCount = 0;
+            cacheFile.ActivityCount = 0;
+            cacheFile.UnreadNotificationCount = 0;
+            cacheFile.CourseSignatures.Clear();
+            cacheFile.CourseFullSyncedAt.Clear();
+            var hasOtherSources = cacheFile.Chaoxing.Count > 0
+                                  || cacheFile.Pigai.Count > 0
+                                  || cacheFile.ChaoxingAnnouncements.Count > 0
+                                  || cacheFile.ChaoxingCourses.Count > 0;
+            if (hasOtherSources)
+                await _todoCacheStore.SaveAsync(cacheFile).ConfigureAwait(true);
+            else
+            {
+                _cacheFile = null;
+                await _todoCacheStore.ClearAsync().ConfigureAwait(true);
+            }
+        }
+
+        if (_lastResult is { } lastRes)
+        {
+            _lastResult = new SyncResult
+            {
+                Homework = lastRes.Homework.Where(h => !IsYktId(h.Id)).ToList(),
+                HomeworkForCache = [],
+                ChaoxingForCache = lastRes.ChaoxingForCache,
+                ChaoxingAnnouncementsForCache = lastRes.ChaoxingAnnouncementsForCache,
+                PigaiForCache = lastRes.PigaiForCache,
+                ChaoxingCourses = lastRes.ChaoxingCourses,
+                Announcements = lastRes.Announcements.Where(a => !IsYktId(a.Id)).ToList(),
+                CourseCount = 0,
+                ActivityCount = 0,
+                UnreadNotificationCount = 0,
+                SyncedAt = lastRes.SyncedAt,
+                Warnings = [],
+            };
+        }
+
+        _localState.Done.RemoveWhere(IsYktId);
+        _localState.ReadAnnouncements.RemoveWhere(IsYktId);
+        _localState.Starred.RemoveWhere(IsYktId);
+        _localState.InMyDay.RemoveWhere(IsYktId);
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
-
-        await _todoCacheStore.ClearAsync().ConfigureAwait(true);
-        // 通知小组件刷新：数据已清空，继续展示旧账号待办会误导用户勾选写入。
-        Synced?.Invoke(this, EventArgs.Empty);
         await _sessionStore.ClearAsync().ConfigureAwait(true);
 
+        RebuildAfterManualChange(SelectedItem?.Id);
+        RefreshBackgroundReminders();
+        ScheduleCloudPushRegistrationSync();
+
         // 关键：WebView 有自己的持久化 Cookie 存储，与应用会话文件是两套。
-        // 不清它的话，WebView 仍处于登录状态，界面会继续显示课程列表，
-        // 而且下次启动的自动检测会把同一个会话又接管回来，等于退出登录没生效。
-        if (WebViewAccessor?.Invoke() is { } webView)
+        // Android 端通过 CookieClearOverride 直接操作全局 CookieManager，即使登录页尚未创建或已销毁也必须执行清理。
+        var webView = WebViewAccessor?.Invoke();
+        if (webView is not null || YktLoginService.CookieClearOverride is not null)
         {
             var cleared = await YktLoginService.ClearCookiesAsync(webView).ConfigureAwait(true);
             // 记录结果而不是吞掉：清不掉时登录页会继续停在雨课堂内，必须能看出原因。
@@ -4917,8 +5016,14 @@ public sealed partial class MainViewModel : ViewModelBase
             };
         }
 
+        if (SelectedItem is { } sel && Matches(sel.Model.Id))
+            SelectedItem = null;
+
+        RefreshReminderSnapshot();
+        RefreshBackgroundReminders();
         ApplyFilter();
         RefreshNavState();
+        NotifyHomeWidgetsDirty();
         if (removed > 0) Synced?.Invoke(this, EventArgs.Empty);
     }
 
@@ -5526,11 +5631,20 @@ public sealed partial class MainViewModel : ViewModelBase
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
         EnqueueCloudLocalFlag(item.Kind == TodoKind.Announcement ? "read" : "done", item.Id, item.IsDone);
+        if (item.Kind == TodoKind.Announcement)
+        {
+            var unreadCount = _cache.Count(i => i.Kind == TodoKind.Announcement && !i.IsDone);
+            ShowUnreadBadge = unreadCount > 0;
+            UnreadBadge = unreadCount > 99 ? "99+" : unreadCount.ToString();
+        }
         RefreshReminderSnapshot();
+        RefreshBackgroundReminders();
         ApplyFilter();
         RefreshNavState();
+        RefreshOverviewCards();
         OnPropertyChanged(nameof(ListSubtitle));
         NotifyHomeWidgetsDirty();
+        Synced?.Invoke(this, EventArgs.Empty);
     }
 
     // ---------------- 自建待办与本地标记 ----------------
@@ -5587,9 +5701,9 @@ public sealed partial class MainViewModel : ViewModelBase
         BuildCache(_lastResult ?? new SyncResult());
         ApplyFilter();
         RefreshNavState();
-        // 仅在桌面端且当前处于待办列表页时自动选中新建项以展示右侧详情栏；
-        // 移动端新建后应留在列表页，绝不强行弹出全屏详情二级页（更不能在用户已切去设置页时盖住底栏）。
-        if (selectId is not null && App.MobileThemeHook is null && ShowTodoPane)
+        // 桌面端自动选中新建/修改项；移动端若原本就在查看该项详情（编辑场景），也同步刷新 SelectedItem 为最新对象，
+        // 而新建待办时 SelectedItem 原为空，仍留在列表页不强行弹详情页。
+        if (selectId is not null && ((App.MobileThemeHook is null && ShowTodoPane) || SelectedItem?.Id == selectId))
             SelectedItem = _cache.FirstOrDefault(i => i.Id == selectId);
         NotifyHomeWidgetsDirty();
         Synced?.Invoke(this, EventArgs.Empty);
@@ -5622,6 +5736,8 @@ public sealed partial class MainViewModel : ViewModelBase
         ApplyFilter();
         RefreshNavState();
         OnPropertyChanged(nameof(ListSubtitle));
+        NotifyHomeWidgetsDirty();
+        Synced?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>「打开」按钮的提示文案。</summary>
@@ -5703,7 +5819,8 @@ public sealed partial class MainViewModel : ViewModelBase
             }
             else if (platform == InAppWebPlatform.Pigai)
             {
-                var fresh = await PigaiLoginService.CaptureAsync(webView).ConfigureAwait(true);
+                // 必须经过服务端/页面核验，防止未登录访问批改网时种下的匿名 PHPSESSID 被误存为已登录会话。
+                var (fresh, _) = await PigaiLoginService.TryVerifyNowAsync(webView).ConfigureAwait(true);
                 if (fresh is { HasValue: true }
                     && !string.Equals(fresh.CookieHeader, _pigaiCookie, StringComparison.Ordinal))
                 {
@@ -5964,29 +6081,41 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public async Task<MarkAllReadResult> MarkAllReadAsync(CancellationToken ct = default)
     {
-        if (_api is null)
+        var announcementVms = _cache.Where(i => i.Kind == TodoKind.Announcement).ToList();
+        if (_api is null && announcementVms.Count == 0)
             return new MarkAllReadResult(false, false, "未登录", false);
 
-        // ① 本地先落地。
-        var markedIds = new List<string>();
+        // ① 本地先落地（覆盖雨课堂与学习通全部公告，纯学习通用户也能正常全部标为已读）。
+        var markedIds = new HashSet<string>(StringComparer.Ordinal);
         foreach (var a in _lastResult?.Announcements ?? [])
         {
             _localState.ReadAnnouncements.Add(a.Id);
             markedIds.Add(a.Id);
+        }
+        foreach (var i in announcementVms)
+        {
+            _localState.ReadAnnouncements.Add(i.Id);
+            markedIds.Add(i.Id);
+            i.IsDone = true;
         }
 
         _localStateVersion++;
         await _localStateStore.SaveAsync(_localState).ConfigureAwait(true);
         EnqueueCloudLocalFlagsBatch("read", markedIds, true);
 
-        foreach (var i in _cache.Where(i => i.Kind == TodoKind.Announcement))
-            i.IsDone = true;
-
         List.Rebuild();
         ShowUnreadBadge = false;
+        UnreadBadge = "0";
+        RefreshNavState();
+        RefreshOverviewCards();
         OnPropertyChanged(nameof(ListSubtitle));
+        NotifyHomeWidgetsDirty();
+        Synced?.Invoke(this, EventArgs.Empty);
 
-        // ② 再尽力同步到雨课堂；失败只影响「雨课堂那边是否也变已读」。
+        // ② 若已登录雨课堂，再尽力同步到雨课堂；未登录雨课堂（纯学习通）则本地落地即视为成功。
+        if (_api is null)
+            return new MarkAllReadResult(true, true, null, false);
+
         try
         {
             var ok = await _api.MarkAllReadAsync(ct).ConfigureAwait(true);

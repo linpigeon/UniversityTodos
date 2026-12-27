@@ -256,7 +256,7 @@ public static class ShiguangBridgeRuntime
     /// 轮询等待用户完成页内弹窗交互与脚本回传课程数据，然后合并落盘。
     /// </summary>
     public static async Task<ShiguangRunResult> RunShiguangAdapterAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         string adapterJs,
         string adapterLabel,

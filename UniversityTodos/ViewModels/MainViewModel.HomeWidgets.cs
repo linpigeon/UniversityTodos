@@ -92,15 +92,16 @@ public partial class MainViewModel
         if (PlatformServices?.SupportsHomeScreenWidgets != true) return;
 
         var cts = new CancellationTokenSource();
+        var token = cts.Token;
         var prev = Interlocked.Exchange(ref _homeWidgetRefreshDebounceCts, cts);
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        try { prev?.Cancel(); } catch { }
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(400, cts.Token).ConfigureAwait(false);
-                if (cts.IsCancellationRequested) return;
+                await Task.Delay(400, token).ConfigureAwait(false);
+                if (token.IsCancellationRequested) return;
                 PlatformServices?.RefreshHomeWidgets();
             }
             catch (OperationCanceledException) { }
@@ -108,6 +109,35 @@ public partial class MainViewModel
             {
                 // 小组件刷新失败不阻塞主界面
             }
+            finally
+            {
+                cts.Dispose();
+            }
+        });
+    }
+
+    /// <summary>同进程内收到小组件勾选完成事件时，立即更新内存与界面状态，无需等到 OnResume。</summary>
+    internal void OnWidgetTodoMarkedDoneInProcess(string itemId)
+    {
+        if (string.IsNullOrWhiteSpace(itemId)) return;
+        if (App.DeferInitialLoad || Avalonia.Application.Current is null) return;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (!_localState.Done.Add(itemId)) return;
+            _localStateVersion++;
+            foreach (var vm in _cache)
+            {
+                if (vm.Kind != Models.TodoKind.Announcement && vm.Id == itemId)
+                    vm.IsDone = true;
+            }
+            EnqueueCloudLocalFlag("done", itemId, true);
+            RefreshReminderSnapshot();
+            RefreshBackgroundReminders();
+            ApplyFilter();
+            RefreshNavState();
+            RefreshOverviewCards();
+            OnPropertyChanged(nameof(ListSubtitle));
+            Synced?.Invoke(this, EventArgs.Empty);
         });
     }
 

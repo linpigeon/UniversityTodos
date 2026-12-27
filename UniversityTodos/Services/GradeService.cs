@@ -37,7 +37,7 @@ public static class GradeService
     public static bool IsPlanPage(Uri? uri) => uri?.AbsolutePath.EndsWith(PlanPagePath, StringComparison.OrdinalIgnoreCase) == true;
 
     public static async Task<GradeFetchResult> FetchAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         string loginUrl,
         int academicYear,
@@ -143,7 +143,7 @@ public static class GradeService
     }
 
     private static async Task<IReadOnlyList<GradeInfo>> FetchGradesAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         string loginUrl,
         string prefix,
@@ -179,7 +179,7 @@ public static class GradeService
     }
 
     private static async Task<(double MinimumCredits, int CourseCount)> FetchPlanAsync(
-        NativeWebDialog dialog, PageReadyGate pageGate, string loginUrl, string prefix, GradeInfo? studentPlan,
+        JwWebViewHandle dialog, PageReadyGate pageGate, string loginUrl, string prefix, GradeInfo? studentPlan,
         TimeSpan timeout, CancellationToken ct)
     {
         if (!await NavigateToAsync(dialog, pageGate, BuildPlanPageUrl(loginUrl), PlanPagePath, timeout, ct)
@@ -244,7 +244,7 @@ public static class GradeService
     }
 
     private static async Task<bool> NavigateToAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         string url,
         string expectedPath,
@@ -272,7 +272,7 @@ public static class GradeService
     }
 
     private static async Task<string> FetchTextAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle dialog,
         PageReadyGate pageGate,
         string queryPath,
         IReadOnlyDictionary<string, string> parameters,

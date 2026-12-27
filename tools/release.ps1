@@ -37,7 +37,9 @@ param(
     # 只作为 release 里的「首次安装」入口；按 `UniversityTodos-<tag>-Setup.exe` 归档并上传。
     [string]$Installer = '',
     # 一键并行构建全平台产物：先预编共享库，再并行打包桌面端（trim+R2R）与 Android APK，随后生成 NSIS 安装包。
-    [switch]$BuildAll
+    [switch]$BuildAll,
+    # 允许在工作区存在未提交改动时执行 -Upload（默认拦住脏工作区避免把未跟踪/半成品打进公开发版）。
+    [switch]$AllowDirty
 )
 
 $ErrorActionPreference = 'Stop'
@@ -62,15 +64,13 @@ if (-not $m) {
 }
 $propsVersion = $m.Matches[0].Groups[1].Value.Trim()
 
-# 比较前归一化：都去掉 v 前缀、构建元数据（+sha）与预发布后缀（-pre）。
-# 这样 `<Version>1.3.2-pre</Version>` 与 tag `v1.3.2-pre` 能判定为一致，
-# 而 `1.3.2` 与 `v1.3.3` 仍会被正确判为不一致。
+# 比较前归一化：去掉 v 前缀与构建元数据（+sha），保留预发布后缀（-pre），
+# 防止 <Version>1.9.1</Version> 与 -Tag v1.9.1-pre 被误判为一致。
 function Get-NormalizedVersion {
     param([string]$Raw)
     $v = $Raw.Trim()
     if ($v.StartsWith('v') -or $v.StartsWith('V')) { $v = $v.Substring(1) }
     $plus = $v.IndexOf('+'); if ($plus -ge 0) { $v = $v.Substring(0, $plus) }
-    $dash = $v.IndexOf('-'); if ($dash -ge 0) { $v = $v.Substring(0, $dash) }
     return $v.Trim()
 }
 $normProps = Get-NormalizedVersion $propsVersion
@@ -87,6 +87,15 @@ if ($normProps -ne $normTag) {
     exit 1
 }
 Write-Host '   一致 ✓' -ForegroundColor Green
+
+if ($Upload -and -not $AllowDirty) {
+    $dirty = & git status --porcelain --untracked-files=no
+    if ($dirty) {
+        Write-Host '== 检测到已跟踪文件有未提交改动，已中止上传（如确认要带脏工作区发布请追加 -AllowDirty）==' -ForegroundColor Red
+        $dirty | Select-Object -First 15 | Write-Host
+        exit 1
+    }
+}
 
 # ---- ② 打包 ----
 $pkgDir = Join-Path $root "publish\UniversityTodos-$Tag-$Runtime"
@@ -186,6 +195,18 @@ if (-not $SkipBuild) {
     if ($webview) {
         Write-Host "   已排除 WebView2 缓存目录（$($webview.Count) 个）" -ForegroundColor Yellow
     }
+} else {
+    # -SkipBuild 重试上传时自动探测既有安装包与 Android APK，防止重写 update-manifest.json 时丢掉 android/installer 字段。
+    if (-not $Installer) {
+        $cand1 = Join-Path $root "publish\UniversityTodos-$Tag-Setup.exe"
+        $cand2 = Join-Path $root "publish\UniversityTodos-Setup-$cleanTag.exe"
+        if (Test-Path $cand1) { $Installer = $cand1 }
+        elseif (Test-Path $cand2) { $Installer = $cand2 }
+    }
+    if (-not $AndroidApk) {
+        $candApk = Join-Path $root "publish\UniversityTodos-$Tag-android.apk"
+        if (Test-Path $candApk) { $AndroidApk = $candApk }
+    }
 }
 
 # ---- 打包 zip（只含 exe）----
@@ -246,7 +267,9 @@ if ($AndroidApk) {
     }
     $apkName = "UniversityTodos-$Tag-android.apk"
     $apkPath = Join-Path $root "publish\$apkName"
-    Copy-Item $AndroidApk $apkPath -Force
+    if ([System.IO.Path]::GetFullPath($AndroidApk) -ne [System.IO.Path]::GetFullPath($apkPath)) {
+        Copy-Item $AndroidApk $apkPath -Force
+    }
     $manifest['android'] = [ordered]@{
         file   = $apkName
         sha256 = (Get-FileHash $apkPath -Algorithm SHA256).Hash
@@ -267,7 +290,9 @@ if ($Installer) {
     }
     $installerName = "UniversityTodos-$Tag-Setup.exe"
     $installerPath = Join-Path $root "publish\$installerName"
-    Copy-Item $Installer $installerPath -Force
+    if ([System.IO.Path]::GetFullPath($Installer) -ne [System.IO.Path]::GetFullPath($installerPath)) {
+        Copy-Item $Installer $installerPath -Force
+    }
 
     # 写进更新清单：应用内「下载安装版」据此拿到确切文件名与 SHA256。
     $manifest['installer'] = [ordered]@{
@@ -430,14 +455,16 @@ if ($env:GITHUB_TOKEN) {
                 -ContentType $jsonUtf8 -Body $body -TimeoutSec 60
         }
 
-        foreach ($asset in (@($zipPath, $manifestPath, $installerPath, $apkPath) | Where-Object { $_ })) {
+        # 始终最后上传 update-manifest.json，确保所有二进制资产传完再发布清单
+        foreach ($asset in (@($zipPath, $installerPath, $apkPath, $manifestPath) | Where-Object { $_ })) {
             $name = Split-Path $asset -Leaf
+            $encodedName = [Uri]::EscapeDataString($name)
             $existing = $ghRelease.assets | Where-Object { $_.name -eq $name }
             if ($existing) {
                 Write-Host "   GitHub: 删除同名旧资产 $name"
                 Invoke-RestMethod -Uri "$ghApi/releases/assets/$($existing.id)" -Method Delete -Headers $ghHeaders -TimeoutSec 60 | Out-Null
             }
-            $uploadUrl = ($ghRelease.upload_url -replace '\{\?.*\}', '') + "?name=$name"
+            $uploadUrl = ($ghRelease.upload_url -replace '\{\?.*\}', '') + "?name=$encodedName"
             Write-Host "   GitHub: 上传 $name"
             Invoke-RestMethod -Uri $uploadUrl -Method Post -Headers $ghHeaders `
                 -ContentType 'application/octet-stream' -InFile $asset -TimeoutSec 900 | Out-Null
@@ -517,8 +544,10 @@ if ($env:GITEA_TOKEN) {
                 -ContentType $jsonUtf8 -Body $body -TimeoutSec 60
         }
 
-        foreach ($asset in (@($zipPath, $manifestPath, $installerPath, $apkPath) | Where-Object { $_ })) {
+        # 始终最后上传 update-manifest.json
+        foreach ($asset in (@($zipPath, $installerPath, $apkPath, $manifestPath) | Where-Object { $_ })) {
             $name = Split-Path $asset -Leaf
+            $encodedName = [Uri]::EscapeDataString($name)
             $existing = $gtRelease.assets | Where-Object { $_.name -eq $name }
             if ($existing) {
                 Write-Host "   Gitea: 删除同名旧资产 $name"
@@ -529,7 +558,7 @@ if ($env:GITEA_TOKEN) {
             # Gitea 用 multipart/form-data 上传附件。
             # 刻意不用 Invoke-RestMethod 的 -Form：那个参数要 PowerShell 6+，
             # 而发布机可能只有 PowerShell 5.1（本仓库的开发机就是 5.1）。
-            Send-GiteaAsset -Uri "$giteaApi/releases/$($gtRelease.id)/assets?name=$name" `
+            Send-GiteaAsset -Uri "$giteaApi/releases/$($gtRelease.id)/assets?name=$encodedName" `
                 -Headers $gtHeaders -FieldName 'attachment' -FilePath $asset
         }
 

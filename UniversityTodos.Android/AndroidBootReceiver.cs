@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 
@@ -13,17 +14,31 @@ internal sealed class AndroidBootReceiver : BroadcastReceiver
 {
     public override void OnReceive(Context? context, Intent? intent)
     {
-        if (context is null) return;
-        try
+        if (context is null || intent is null) return;
+        if (intent.Action is not (Intent.ActionBootCompleted or Intent.ActionMyPackageReplaced))
+            return;
+
+        var appCtx = context.ApplicationContext ?? context;
+        var pending = GoAsync();
+        _ = Task.Run(async () =>
         {
-            AndroidPlatformHooks.Register();
-            AndroidBackgroundPushManager.RestoreAfterBoot(context);
-            AndroidLiveClassService.Sync(context);
-            Widgets.AndroidWidgetUpdater.RefreshAll(context);
-        }
-        catch (Exception)
-        {
-            // 开机恢复失败不影响系统启动。
-        }
+            try
+            {
+                AndroidPlatformHooks.Register();
+                await AndroidBackgroundPushManager.RestoreAfterBootAsync(appCtx).ConfigureAwait(false);
+                // Android 15+ (API 35+) 禁止在 BOOT_COMPLETED 广播中直接启动 dataSync 前台服务，避免 ForegroundServiceStartNotAllowedException
+                if (!OperatingSystem.IsAndroidVersionAtLeast(35))
+                    AndroidLiveClassService.Sync(appCtx);
+                await Widgets.AndroidWidgetUpdater.RefreshAllAsync(appCtx).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                // 开机恢复失败不影响系统启动。
+            }
+            finally
+            {
+                try { pending?.Finish(); } catch { }
+            }
+        });
     }
 }

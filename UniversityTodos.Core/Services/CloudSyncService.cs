@@ -92,14 +92,12 @@ public sealed class CloudSyncStateStore
     public async Task SaveAsync(CloudSyncLocalState state, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
-        var json = JsonSerializer.Serialize(state, AppJsonContext.Default.CloudSyncLocalState);
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var tmp = _path + ".tmp";
-            await File.WriteAllTextAsync(tmp, json, ct).ConfigureAwait(false);
-            File.Move(tmp, _path, overwrite: true);
+            if (DataCompatibility.IsReadOnly) return;
+            var json = JsonSerializer.Serialize(state, AppJsonContext.Default.CloudSyncLocalState);
+            await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -573,9 +571,98 @@ public sealed class CloudSyncEngine
         await _syncLock.WaitAsync(ct).ConfigureAwait(false);
         try
         {
+            var manualChanged = false;
+            var flagChanged = false;
+            var scheduleChanged = false;
+            var overviewCardsChanged = false;
+            var appConfigChanged = false;
+            var pushedAccepted = 0;
+            var pulledCount = 0;
+            var appliedManualDeltas = new List<CloudSyncRemoteChange>();
+            var appliedFlagDeltas = new List<CloudSyncRemoteChange>();
+
+            void ApplyRemoteBatch(IEnumerable<CloudSyncRemoteChange>? remotes, HashSet<string>? seenKeys)
+            {
+                foreach (var remote in remotes ?? [])
+                {
+                    var key = CloudSyncProtocol.RecordKey(remote.Kind, remote.Id);
+                    seenKeys?.Add(key);
+                    if (remote.Rev > 0) _state.RecordRevs[key] = remote.Rev;
+
+                    if (!IsAllowedByScope(remote.Kind, scope)) continue;
+                    // 若本地存在尚未送达服务端的新待推修改，保留本地挂起态不被旧远端覆盖
+                    if (_state.Pending.ContainsKey(key)) continue;
+                    pulledCount++;
+
+                    if (string.Equals(remote.Kind, CloudSyncProtocol.KindManualTodo, StringComparison.Ordinal))
+                    {
+                        if (ApplyRemoteManualTodoDelta(bag.ManualTodos, remote))
+                        {
+                            manualChanged = true;
+                            appliedManualDeltas.Add(remote);
+                        }
+                    }
+                    else if (string.Equals(remote.Kind, CloudSyncProtocol.KindLocalFlag, StringComparison.Ordinal))
+                    {
+                        if (ApplyRemoteLocalFlagDelta(bag.LocalState, remote))
+                        {
+                            flagChanged = true;
+                            appliedFlagDeltas.Add(remote);
+                        }
+                    }
+                    else if (string.Equals(remote.Kind, CloudSyncProtocol.KindSchedule, StringComparison.Ordinal)
+                             && string.Equals(remote.Id, CloudSyncProtocol.ScheduleRecordId, StringComparison.Ordinal))
+                    {
+                        if (ApplyRemoteSchedule(bag, remote))
+                            scheduleChanged = true;
+                    }
+                    else if (string.Equals(remote.Kind, CloudSyncProtocol.KindOverviewCards, StringComparison.Ordinal)
+                             && string.Equals(remote.Id, CloudSyncProtocol.OverviewCardsRecordId, StringComparison.Ordinal))
+                    {
+                        var (cardsUpdated, configUpdated) = ApplyRemoteOverviewCards(bag, remote);
+                        if (cardsUpdated) overviewCardsChanged = true;
+                        if (configUpdated) appConfigChanged = true;
+                    }
+                }
+            }
+
+            // 首次接入或重置游标（CursorRev == 0 && !InitialSeeded）采用 Pull-First：
+            // 先拉取远端已有全量记录（含已删除墓碑），再仅对远端完全不存在的 key 补种本地初始数据。
+            // 这样新设备登录或重置游标绝不会用本地默认空课表/默认卡片覆盖老设备的云端数据，也不会复活已删自建待办。
             if (!_state.InitialSeeded && _state.CursorRev == 0)
             {
-                SeedInitialPending(bag, scope, _nowMs());
+                var pullResp = await _client.SyncAsync(
+                    serverUrl,
+                    token,
+                    deviceId,
+                    new CloudSyncRequest
+                    {
+                        Protocol = CloudSyncProtocol.Version,
+                        CursorRev = 0,
+                        Changes = [],
+                    },
+                    ct).ConfigureAwait(false);
+
+                var remoteKeys = new HashSet<string>(StringComparer.Ordinal);
+                ApplyRemoteBatch(pullResp.Changes, remoteKeys);
+                if (pullResp.ServerRev > _state.CursorRev)
+                    _state.CursorRev = pullResp.ServerRev;
+
+                SeedInitialPending(bag, scope, _nowMs(), remoteKeys);
+                _state.InitialSeeded = true;
+
+                // 若本机没有任何需要上推的条目，一轮 Pull-First 即已完成，省去一次空 POST。
+                var hasOutgoingAfterSeed = _state.Pending.Values.Any(e => IsAllowedByScope(e.Kind, scope));
+                if (!hasOutgoingAfterSeed)
+                {
+                    _state.LastSyncedAtMs = _nowMs();
+                    await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
+                    var pullOnlyMsg = $"同步完成（版本 #{_state.CursorRev}，推送 0 条，拉取 {pulledCount} 条）";
+                    return new CloudSyncOutcome(
+                        true, manualChanged, flagChanged, scheduleChanged, overviewCardsChanged,
+                        0, pulledCount, _state.CursorRev, pullOnlyMsg, appConfigChanged,
+                        appliedManualDeltas, appliedFlagDeltas);
+                }
             }
 
             var outgoingSnapshots = _state.Pending.Values
@@ -599,7 +686,6 @@ public sealed class CloudSyncEngine
                 e => e.UpdatedAtMs,
                 StringComparer.Ordinal);
 
-            var pushedAccepted = 0;
             foreach (var ack in resp.Acks ?? [])
             {
                 var key = CloudSyncProtocol.RecordKey(ack.Kind, ack.Id);
@@ -615,45 +701,7 @@ public sealed class CloudSyncEngine
             }
 
             // 2) 合并远端增量（包含冲突胜出条目）
-            var manualChanged = false;
-            var flagChanged = false;
-            var scheduleChanged = false;
-            var overviewCardsChanged = false;
-            var appConfigChanged = false;
-            var pulledCount = 0;
-
-            foreach (var remote in resp.Changes ?? [])
-            {
-                var key = CloudSyncProtocol.RecordKey(remote.Kind, remote.Id);
-                if (remote.Rev > 0) _state.RecordRevs[key] = remote.Rev;
-
-                if (!IsAllowedByScope(remote.Kind, scope)) continue;
-                pulledCount++;
-
-                if (string.Equals(remote.Kind, CloudSyncProtocol.KindManualTodo, StringComparison.Ordinal))
-                {
-                    if (ApplyRemoteManualTodo(bag.ManualTodos, remote))
-                        manualChanged = true;
-                }
-                else if (string.Equals(remote.Kind, CloudSyncProtocol.KindLocalFlag, StringComparison.Ordinal))
-                {
-                    if (ApplyRemoteLocalFlag(bag.LocalState, remote))
-                        flagChanged = true;
-                }
-                else if (string.Equals(remote.Kind, CloudSyncProtocol.KindSchedule, StringComparison.Ordinal)
-                         && string.Equals(remote.Id, CloudSyncProtocol.ScheduleRecordId, StringComparison.Ordinal))
-                {
-                    if (ApplyRemoteSchedule(bag, remote))
-                        scheduleChanged = true;
-                }
-                else if (string.Equals(remote.Kind, CloudSyncProtocol.KindOverviewCards, StringComparison.Ordinal)
-                         && string.Equals(remote.Id, CloudSyncProtocol.OverviewCardsRecordId, StringComparison.Ordinal))
-                {
-                    var (cardsUpdated, configUpdated) = ApplyRemoteOverviewCards(bag, remote);
-                    if (cardsUpdated) overviewCardsChanged = true;
-                    if (configUpdated) appConfigChanged = true;
-                }
-            }
+            ApplyRemoteBatch(resp.Changes, seenKeys: null);
 
             if (resp.ServerRev > _state.CursorRev)
                 _state.CursorRev = resp.ServerRev;
@@ -664,7 +712,8 @@ public sealed class CloudSyncEngine
             var msg = $"同步完成（版本 #{_state.CursorRev}，推送 {pushedAccepted} 条，拉取 {pulledCount} 条）";
             return new CloudSyncOutcome(
                 true, manualChanged, flagChanged, scheduleChanged, overviewCardsChanged,
-                pushedAccepted, pulledCount, _state.CursorRev, msg, appConfigChanged);
+                pushedAccepted, pulledCount, _state.CursorRev, msg, appConfigChanged,
+                appliedManualDeltas, appliedFlagDeltas);
         }
         finally
         {
@@ -680,15 +729,20 @@ public sealed class CloudSyncEngine
         _ => false,
     };
 
-    private void SeedInitialPending(CloudSyncDataBag bag, CloudSyncScope scope, long nowMs)
+    private void SeedInitialPending(
+        CloudSyncDataBag bag, CloudSyncScope scope, long nowMs, HashSet<string>? existingRemoteKeys = null)
     {
+        bool Skip(string key) =>
+            _state.Pending.ContainsKey(key)
+            || (existingRemoteKeys is not null && existingRemoteKeys.Contains(key));
+
         if (scope.ManualTodos)
         {
             foreach (var item in bag.ManualTodos)
             {
                 if (!item.IsManual || string.IsNullOrWhiteSpace(item.Id)) continue;
                 var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindManualTodo, item.Id);
-                if (_state.Pending.ContainsKey(key)) continue;
+                if (Skip(key)) continue;
                 _state.Pending[key] = new CloudSyncPendingEntry
                 {
                     Kind = CloudSyncProtocol.KindManualTodo,
@@ -700,10 +754,10 @@ public sealed class CloudSyncEngine
                 };
             }
 
-            SeedBucket("done", bag.LocalState.Done, nowMs);
-            SeedBucket("read", bag.LocalState.ReadAnnouncements, nowMs);
-            SeedBucket("star", bag.LocalState.Starred, nowMs);
-            SeedBucket("myday", bag.LocalState.InMyDay, nowMs);
+            SeedBucket("done", bag.LocalState.Done, nowMs, existingRemoteKeys);
+            SeedBucket("read", bag.LocalState.ReadAnnouncements, nowMs, existingRemoteKeys);
+            SeedBucket("star", bag.LocalState.Starred, nowMs, existingRemoteKeys);
+            SeedBucket("myday", bag.LocalState.InMyDay, nowMs, existingRemoteKeys);
         }
 
         if (scope.PeriodSchedules
@@ -715,7 +769,7 @@ public sealed class CloudSyncEngine
                 || bag.NamedTimetables is { Count: > 0 }))
         {
             var skey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindSchedule, CloudSyncProtocol.ScheduleRecordId);
-            if (!_state.Pending.ContainsKey(skey))
+            if (!Skip(skey))
             {
                 _state.Pending[skey] = new CloudSyncPendingEntry
                 {
@@ -735,7 +789,7 @@ public sealed class CloudSyncEngine
         if (scope.OverviewCards && (bag.OverviewCards.Count > 0 || bag.AppConfig is not null))
         {
             var okey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindOverviewCards, CloudSyncProtocol.OverviewCardsRecordId);
-            if (!_state.Pending.ContainsKey(okey))
+            if (!Skip(okey))
             {
                 _state.Pending[okey] = new CloudSyncPendingEntry
                 {
@@ -750,7 +804,7 @@ public sealed class CloudSyncEngine
         }
     }
 
-    private void SeedBucket(string bucket, IEnumerable<string> ids, long nowMs)
+    private void SeedBucket(string bucket, IEnumerable<string> ids, long nowMs, HashSet<string>? existingRemoteKeys)
     {
         foreach (var targetId in ids)
         {
@@ -758,6 +812,7 @@ public sealed class CloudSyncEngine
             var id = CloudSyncProtocol.FlagRecordId(bucket, targetId);
             var key = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindLocalFlag, id);
             if (_state.Pending.ContainsKey(key)) continue;
+            if (existingRemoteKeys is not null && existingRemoteKeys.Contains(key)) continue;
             _state.Pending[key] = new CloudSyncPendingEntry
             {
                 Kind = CloudSyncProtocol.KindLocalFlag,
@@ -821,7 +876,7 @@ public sealed class CloudSyncEngine
         Note = (item.Note ?? string.Empty).Trim(),
     };
 
-    private static bool ApplyRemoteManualTodo(List<TodoItem> manualTodos, CloudSyncRemoteChange remote)
+    public static bool ApplyRemoteManualTodoDelta(List<TodoItem> manualTodos, CloudSyncRemoteChange remote)
     {
         var idx = manualTodos.FindIndex(i => string.Equals(i.Id, remote.Id, StringComparison.Ordinal));
         if (remote.Deleted)
@@ -888,7 +943,7 @@ public sealed class CloudSyncEngine
         return true;
     }
 
-    private static bool ApplyRemoteLocalFlag(LocalState localState, CloudSyncRemoteChange remote)
+    public static bool ApplyRemoteLocalFlagDelta(LocalState localState, CloudSyncRemoteChange remote)
     {
         if (!CloudSyncProtocol.TryParseFlagRecordId(remote.Id, out var bucket, out var targetId))
             return false;

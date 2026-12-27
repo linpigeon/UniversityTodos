@@ -343,6 +343,9 @@ public partial class TimetableView : UserControl
     private void OnSurfacePressed(object? sender, PointerPressedEventArgs e)
     {
         if (Vm is not { } vm || !vm.Timetable.HasSelection) return;
+        if (QuickAddCourseOverlay.IsVisible || DeleteCourseOverlay.IsVisible
+            || NewTimetableOverlay.IsVisible || SwapOverrideOverlay.IsVisible)
+            return;
 
         // 详情面板内部的点击不收起（必须遍历全部视觉祖先，不能只查最近一个 Border：
         // 按钮模板自带内层 Border，仅查最近一层会把颜色圆点/编辑/删除按钮误判成“点在弹窗外”而在隧道阶段提前清空 SelectedBlock）。
@@ -796,6 +799,11 @@ public partial class TimetableView : UserControl
     private async void OnExportWakeUpClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        if (!top.StorageProvider.CanSave)
+        {
+            vm.SetTimetableStatus("当前平台不支持导出保存文件。");
+            return;
+        }
         try
         {
             var content = vm.ExportWakeUpScheduleText();
@@ -860,6 +868,11 @@ public partial class TimetableView : UserControl
     private async void OnExportIcsClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        if (!top.StorageProvider.CanSave)
+        {
+            vm.SetTimetableStatus("当前平台不支持导出保存文件。");
+            return;
+        }
         try
         {
             var content = vm.ExportIcsScheduleText();
@@ -925,6 +938,11 @@ public partial class TimetableView : UserControl
     private async void OnExportCsvClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm || TopLevel.GetTopLevel(this) is not { } top) return;
+        if (!top.StorageProvider.CanSave)
+        {
+            vm.SetTimetableStatus("当前平台不支持导出保存文件。");
+            return;
+        }
         try
         {
             var content = vm.ExportCsvScheduleText();
@@ -1002,14 +1020,6 @@ public partial class TimetableView : UserControl
         var jw = new MenuItem { Header = "按高校索引 / 教务网址导入（300+ 高校）" };
         jw.Click += OnImportClick;
         flyout.Items.Add(jw);
-
-        var impWake = new MenuItem { Header = "导入 WakeUp 课表 (.wakeup_schedule)…" };
-        impWake.Click += OnImportWakeUpClick;
-        flyout.Items.Add(impWake);
-
-        var impIcs = new MenuItem { Header = "导入标准日历 (.ics)…" };
-        impIcs.Click += OnImportIcsClick;
-        flyout.Items.Add(impIcs);
 
         var impCsv = new MenuItem { Header = "导入 CSV 课表 (.csv)…" };
         impCsv.Click += OnImportCsvClick;

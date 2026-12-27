@@ -4,6 +4,7 @@ using Android.App;
 using Android.Appwidget;
 using Android.Content;
 using Android.Graphics;
+using Android.OS;
 using Android.Widget;
 using AndroidX.Core.Content;
 using UniversityTodos.Services;
@@ -20,7 +21,6 @@ namespace UniversityTodos.Android.Widgets;
     Exported = true)]
 [IntentFilter([
     AppWidgetManager.ActionAppwidgetUpdate,
-    ActionRefresh,
 ])]
 [MetaData("android.appwidget.provider", Resource = "@xml/widget_next_class_info")]
 public sealed class NextClassWidgetProvider : AppWidgetProvider
@@ -76,6 +76,33 @@ public sealed class NextClassWidgetProvider : AppWidgetProvider
         });
     }
 
+    public override void OnAppWidgetOptionsChanged(
+        Context? context,
+        AppWidgetManager? appWidgetManager,
+        int appWidgetId,
+        Bundle? newOptions)
+    {
+        base.OnAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        if (context is null || appWidgetManager is null) return;
+
+        var appCtx = context.ApplicationContext ?? context;
+        var pending = GoAsync();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                AndroidPlatformHooks.Register();
+                await RenderWidgetsAsync(appCtx, appWidgetManager, [appWidgetId], optionsOverride: newOptions)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception) { }
+            finally
+            {
+                try { pending?.Finish(); } catch { }
+            }
+        });
+    }
+
     public override void OnDeleted(Context? context, int[]? appWidgetIds)
     {
         base.OnDeleted(context, appWidgetIds);
@@ -94,7 +121,8 @@ public sealed class NextClassWidgetProvider : AppWidgetProvider
         int[] widgetIds,
         ScheduleFile? preloadedSchedule = null,
         AppSettings? preloadedSettings = null,
-        DateTimeOffset? nowOverride = null)
+        DateTimeOffset? nowOverride = null,
+        Bundle? optionsOverride = null)
     {
         if (widgetIds.Length == 0) return;
 
@@ -105,14 +133,20 @@ public sealed class NextClassWidgetProvider : AppWidgetProvider
 
         foreach (var widgetId in widgetIds)
         {
-            var views = BuildRemoteViews(context, widgetId, snapshot);
+            var views = BuildRemoteViews(context, manager, widgetId, snapshot, optionsOverride);
             manager.UpdateAppWidget(widgetId, views);
         }
     }
 
-    private static RemoteViews BuildRemoteViews(Context context, int widgetId, NextClassWidgetSnapshot snapshot)
+    private static RemoteViews BuildRemoteViews(
+        Context context,
+        AppWidgetManager manager,
+        int widgetId,
+        NextClassWidgetSnapshot snapshot,
+        Bundle? optionsOverride = null)
     {
         var views = new RemoteViews(context.PackageName, Resource.Layout.widget_next_class);
+        AndroidWidgetUpdater.ApplyCompactSquarePadding(context, manager, widgetId, views, optionsOverride);
 
         views.SetTextViewText(Resource.Id.widget_nc_badge, snapshot.StatusBadge);
         views.SetTextViewText(Resource.Id.widget_nc_name, snapshot.CourseName);
@@ -129,7 +163,7 @@ public sealed class NextClassWidgetProvider : AppWidgetProvider
                 : (Resource.Drawable.widget_badge_next_bg, Resource.Color.widget_badge_next_text),
         };
         views.SetInt(Resource.Id.widget_nc_badge, "setBackgroundResource", bgRes);
-        views.SetTextColor(Resource.Id.widget_nc_badge, new Color(ContextCompat.GetColor(context, fgRes)));
+        AndroidWidgetUpdater.SetDynamicTextColor(views, context, Resource.Id.widget_nc_badge, fgRes);
 
         var defaultAccent = new Color(ContextCompat.GetColor(context, Resource.Color.widget_accent));
         var barColor = snapshot.HasClass

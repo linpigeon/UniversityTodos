@@ -124,14 +124,8 @@ public sealed class TodoCacheStore : ITodoCacheStore
         if (DataCompatibility.IsReadOnly) return;
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            // 先写临时文件再替换：写到一半被杀/断电不会留下半截 JSON。
-            var tmp = _path + ".tmp";
-            await File.WriteAllTextAsync(
-                tmp,
-                JsonSerializer.Serialize(cache, AppJsonContext.Default.TodoCacheFile),
-                ct).ConfigureAwait(false);
-            File.Move(tmp, _path, overwrite: true);
+            var json = JsonSerializer.Serialize(cache, AppJsonContext.Default.TodoCacheFile);
+            await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -153,12 +147,14 @@ public sealed class TodoCacheStore : ITodoCacheStore
     }
 
     private static List<TodoItem> Validate(
-        List<TodoItem> items, TodoKind kind, DateTimeOffset? anchorFallback = null)
+        List<TodoItem>? items, TodoKind kind, DateTimeOffset? anchorFallback = null)
     {
+        if (items is null || items.Count == 0) return [];
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var valid = new List<TodoItem>(items.Count);
         foreach (var item in items)
         {
+            if (item is null) continue;
             if (string.IsNullOrWhiteSpace(item.Id) || string.IsNullOrWhiteSpace(item.Title)) continue;
             if (item.Kind != kind) continue;
             var prefix = kind == TodoKind.Homework ? "hw-" : "ann-";
@@ -266,19 +262,21 @@ public sealed class TodoCacheStore : ITodoCacheStore
     /// 旧缓存没有 <see cref="ChaoxingCourse.PersonId"/>（为 0）也保留课程：
     /// 课程仍可展示，只是直达课程页的按钮不可用，等下次同步补上。
     /// </summary>
-    private static List<ChaoxingCourse> ValidateCourses(List<ChaoxingCourse> courses)
+    private static List<ChaoxingCourse> ValidateCourses(List<ChaoxingCourse>? courses)
     {
+        if (courses is null || courses.Count == 0) return [];
         var seen = new HashSet<(long CourseId, long ClazzId)>();
         var valid = new List<ChaoxingCourse>(courses.Count);
         foreach (var c in courses)
         {
+            if (c is null) continue;
             if (string.IsNullOrWhiteSpace(c.CourseName)) continue;
             if (c.CourseId <= 0 || c.ClazzId <= 0) continue;
             if (!seen.Add((c.CourseId, c.ClazzId))) continue;
             if (c.PendingTaskPoints < 0) c.PendingTaskPoints = 0;
             // 明细里丢掉明显无效的行（没有名字、计数非正）。
-            c.Leaves = c.Leaves
-                .Where(l => !string.IsNullOrWhiteSpace(l.Name) && l.PendingCount > 0)
+            c.Leaves = (c.Leaves ?? [])
+                .Where(l => l is not null && !string.IsNullOrWhiteSpace(l.Name) && l.PendingCount > 0)
                 .ToList();
             valid.Add(c);
         }

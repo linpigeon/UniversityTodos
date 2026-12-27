@@ -26,12 +26,12 @@ public sealed class WaterCacheStore
             var file = JsonSerializer.Deserialize(text, AppJsonContext.Default.WaterCacheFile)
                 ?? new WaterCacheFile();
             DataCompatibility.Observe(file.SchemaVersion, _path);
-            file.LatestBills = file.LatestBills
-                .Where(b => !string.IsNullOrWhiteSpace(b.WaterType)
+            file.LatestBills = (file.LatestBills ?? [])
+                .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.WaterType)
                     && double.IsFinite(b.Usage) && double.IsFinite(b.Fee))
                 .ToList();
-            file.HistoryBills = file.HistoryBills
-                .Where(b => !string.IsNullOrWhiteSpace(b.WaterType)
+            file.HistoryBills = (file.HistoryBills ?? [])
+                .Where(b => b is not null && !string.IsNullOrWhiteSpace(b.WaterType)
                     && double.IsFinite(b.Usage) && double.IsFinite(b.Fee))
                 .ToList();
             return file;
@@ -45,10 +45,7 @@ public sealed class WaterCacheStore
     public async Task SaveAsync(WaterCacheFile file, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var json = JsonSerializer.Serialize(file, AppJsonContext.Default.WaterCacheFile);
-        var temp = _path + ".tmp";
-        await File.WriteAllTextAsync(temp, json, ct).ConfigureAwait(false);
-        File.Move(temp, _path, overwrite: true);
+        await AtomicFileStore.WriteTextAsync(_path, () => json, ct).ConfigureAwait(false);
     }
 }

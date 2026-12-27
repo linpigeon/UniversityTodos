@@ -235,6 +235,16 @@ public static class PigaiLoginService
         return (null, $"批改网仍返回未登录（已读到 {DescribeCookies(cookieHeader)}）");
     }
 
+    private static readonly HttpClient VerifyHttp = new(new SocketsHttpHandler
+    {
+        UseCookies = false,
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(6),
+    };
+
     /// <summary>
     /// 直接携捕获到的 Cookie 请求批改网受限作文页，确认服务端认可该会话。
     /// 与 <see cref="PigaiApiClient.GetIncompleteEssaysAsync"/> 保持同一判定口径（不含「请先登录」且不含未登录跳转块）。
@@ -243,12 +253,6 @@ public static class PigaiLoginService
     {
         try
         {
-            using var handler = new HttpClientHandler
-            {
-                UseCookies = false,
-                AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
-            };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(6) };
             using var req = new HttpRequestMessage(HttpMethod.Get, WaitCompleteUrl);
             req.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
             req.Headers.UserAgent.ParseAdd(
@@ -256,7 +260,7 @@ public static class PigaiLoginService
                 "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
             req.Headers.Referrer = new Uri(LoginUrl);
 
-            using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+            using var resp = await VerifyHttp.SendAsync(req, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode) return false;
             var html = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             var ok = !string.IsNullOrWhiteSpace(html)
@@ -396,14 +400,16 @@ public static class PigaiLoginService
             .Select(c => $"{c.Name}={c.Value}"));
     }
 
-    /// <summary>清掉 WebView 里 pigai.org 域的 Cookie（退出登录）。</summary>
-    public static async Task ClearCookiesAsync(NativeWebView webView)
+    /// <summary>清掉 WebView 里 pigai.org 域的 Cookie（退出登录；Android 走全局 CookieManager 不依赖存活的 WebView）。</summary>
+    public static async Task ClearCookiesAsync(NativeWebView? webView)
     {
         if (CookieClearOverride is not null)
         {
             await CookieClearOverride().ConfigureAwait(true);
             return;
         }
+
+        if (webView is null) return;
 
         try
         {

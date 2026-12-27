@@ -65,23 +65,16 @@ public sealed class ManualTodoStore : IManualTodoStore
     {
         if (DataCompatibility.IsReadOnly) return;
         var file = new ManualTodoFile { Items = items.ToList() };
-        var json = JsonSerializer.Serialize(file, AppJsonContext.Default.ManualTodoFile);
-
-        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var tmp = _path + ".tmp";
-            await File.WriteAllTextAsync(tmp, json, ct).ConfigureAwait(false);
-            File.Move(tmp, _path, overwrite: true);
+            await AtomicFileStore.WriteTextAsync(
+                _path,
+                () => JsonSerializer.Serialize(file, AppJsonContext.Default.ManualTodoFile),
+                ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 写不进去不影响本次会话；界面已经先改了内存。
-        }
-        finally
-        {
-            _writeGate.Release();
         }
     }
 

@@ -94,7 +94,13 @@ Write-Host "   版本    : $Version"
 Write-Host "   输出    : $outAbs"
 
 $nsi = Join-Path $root 'installer\UniversityTodos.nsi'
-$extraDefines = @()
+# VIProductVersion 严格要求 4 段整数，剥离 SemVer 预发布/元数据后缀（如 1.9.2-pre -> 1.9.2.0）
+$numericVer = (($Version -replace '[-+].*$', '').Trim())
+$verParts = @($numericVer -split '\.' | Where-Object { $_ -match '^\d+$' })
+while ($verParts.Count -lt 4) { $verParts += '0' }
+$viVersion = ($verParts[0..3] -join '.')
+
+$extraDefines = @("/DAPP_VI_VERSION=$viVersion")
 if ($OldDataDir) { $extraDefines += "/DOLD_DATA_DIR=$([System.IO.Path]::GetFullPath($OldDataDir))" }
 & $makensis.FullName /V2 "/DPAYLOAD_DIR=$payloadAbs" "/DAPP_VERSION=$Version" "/DOUTPUT_FILE=$outAbs" @extraDefines $nsi
 if ($LASTEXITCODE -ne 0) { throw "makensis 失败（exit $LASTEXITCODE）" }

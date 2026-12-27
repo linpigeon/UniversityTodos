@@ -120,11 +120,14 @@ public class MainActivity : AvaloniaMainActivity
     {
         base.OnConfigurationChanged(newConfig);
         SyncSystemBarAppearance();
+        Widgets.AndroidWidgetUpdater.RefreshAll(this);
     }
 
     protected override void OnDestroy()
     {
         UnhookAppThemeChanges();
+        if (Window?.DecorView is { } decor)
+            ViewCompat.SetOnApplyWindowInsetsListener(decor, null);
         if (_currentActivity is { } weak && weak.TryGetTarget(out var act) && ReferenceEquals(act, this))
             _currentActivity = null;
         base.OnDestroy();
@@ -199,13 +202,16 @@ public class MainActivity : AvaloniaMainActivity
         global::UniversityTodos.Views.MobileShellView.UpdatePlatformSystemInsets(safeDip, imeExtraDip);
     }
 
-    private sealed class EdgeToEdgeInsetsListener(MainActivity owner)
-        : Java.Lang.Object, IOnApplyWindowInsetsListener
+    private sealed class EdgeToEdgeInsetsListener : Java.Lang.Object, IOnApplyWindowInsetsListener
     {
+        private readonly WeakReference<MainActivity> _owner;
+
+        public EdgeToEdgeInsetsListener(MainActivity owner) => _owner = new WeakReference<MainActivity>(owner);
+
         public WindowInsetsCompat? OnApplyWindowInsets(View? v, WindowInsetsCompat? insets)
         {
-            if (insets is not null)
-                owner.PublishWindowInsets(insets);
+            if (insets is not null && _owner.TryGetTarget(out var act))
+                act.PublishWindowInsets(insets);
             return v is not null && insets is not null
                 ? ViewCompat.OnApplyWindowInsets(v, insets)
                 : insets;

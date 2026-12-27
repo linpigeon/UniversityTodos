@@ -8,13 +8,20 @@
     <ApplicationId>com.CompanyName.UniversityTodos</ApplicationId>
     <!--
       versionCode / versionName 都从根目录 Directory.Build.props 的 <Version> 推导，
-      不再手写常量：
-        - 原先 ApplicationVersion 恒为 1，所有版本在安装器/商店眼里都是同一个版本；
-        - ApplicationDisplayVersion 手写 1.4.2，发版时容易与 <Version> 漂移。
-      1.5.0 → versionCode 10500。
+      剥离 -pre/+meta 后缀并兜底 2 段版本号，避免预发布版编译失败：1.5.0-pre → versionCode 10500。
     -->
-    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Major), 10000)), $([MSBuild]::Multiply($([System.Version]::Parse('$(Version)').Minor), 100)))), $([System.Version]::Parse('$(Version)').Build)))</ApplicationVersion>
+    <_CleanAndroidVersion>$([System.Text.RegularExpressions.Regex]::Replace('$(Version)', '[-+].*$', ''))</_CleanAndroidVersion>
+    <_ParsedAndroidVersion>$([System.Version]::Parse('$(_CleanAndroidVersion)'))</_ParsedAndroidVersion>
+    <_AndroidBuildPart Condition="$([System.Version]::Parse('$(_CleanAndroidVersion)').Build) &lt; 0">0</_AndroidBuildPart>
+    <_AndroidBuildPart Condition="'$(_AndroidBuildPart)' == ''">$([System.Version]::Parse('$(_CleanAndroidVersion)').Build)</_AndroidBuildPart>
+    <ApplicationVersion>$([MSBuild]::Add($([MSBuild]::Add($([MSBuild]::Multiply($([System.Version]::Parse('$(_CleanAndroidVersion)').Major), 10000)), $([MSBuild]::Multiply($([System.Version]::Parse('$(_CleanAndroidVersion)').Minor), 100)))), $(_AndroidBuildPart)))</ApplicationVersion>
     <ApplicationDisplayVersion>$(Version)</ApplicationDisplayVersion>
+    <!-- 可选正式发布签名：当构建环境提供 ANDROID_KEYSTORE_PATH 时自动启用，避免不同构建机调试签名不兼容。 -->
+    <AndroidKeyStore Condition="'$(Configuration)' == 'Release' and '$(ANDROID_KEYSTORE_PATH)' != ''">true</AndroidKeyStore>
+    <AndroidSigningKeyStore Condition="'$(AndroidKeyStore)' == 'true'">$(ANDROID_KEYSTORE_PATH)</AndroidSigningKeyStore>
+    <AndroidSigningStorePass Condition="'$(AndroidKeyStore)' == 'true'">$(ANDROID_KEYSTORE_PASS)</AndroidSigningStorePass>
+    <AndroidSigningKeyAlias Condition="'$(AndroidKeyStore)' == 'true'">$(ANDROID_KEY_ALIAS)</AndroidSigningKeyAlias>
+    <AndroidSigningKeyPass Condition="'$(AndroidKeyStore)' == 'true'">$(ANDROID_KEY_PASS)</AndroidSigningKeyPass>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- Release 仅构建真机主流 arm64-v8a，避免打入 41MB 的 x86_64 模拟器库并使构建时间减半；
          Debug 未手动指定 RuntimeIdentifier 时也默认锁定 android-arm64（连 x86 模拟器时可传 -p:RuntimeIdentifier=android-x64）；

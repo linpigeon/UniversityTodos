@@ -71,7 +71,7 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
     public bool HasItems => Items.Count > 0;
     public bool ShowEmpty => !IsLoading && !HasItems;
     public string TermText => $"{AcademicYear}-{AcademicYear + 1} 学年第 {Semester} 学期";
-    public string CountText => $"{Items.Count} 场考试";
+    public string CountText => $"{Items.Count} 场";
     public string LastUpdatedText => LastUpdated is { } time
         ? $"最近获取于 {time:MM-dd HH:mm}"
         : "尚未获取";

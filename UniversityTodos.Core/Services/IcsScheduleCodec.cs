@@ -94,7 +94,7 @@ public static class IcsScheduleCodec
             if (src is not null) descParts.Add($"第 {src.StartPeriod}-{src.EndPeriod} 节");
             if (!string.IsNullOrWhiteSpace(src?.Note)) descParts.Add(src.Note);
             if (descParts.Count > 0)
-                sb.Append($"DESCRIPTION:{EscapeText(string.Join("\\n", descParts))}\r\n");
+                sb.Append($"DESCRIPTION:{EscapeText(string.Join("\n", descParts))}\r\n");
             sb.Append("END:VEVENT\r\n");
         }
 
@@ -372,10 +372,29 @@ public static class IcsScheduleCodec
             .Replace("\r\n", "\\n", StringComparison.Ordinal)
             .Replace("\n", "\\n", StringComparison.Ordinal);
 
-    private static string UnescapeText(string text) =>
-        text.Replace("\\n", "\n", StringComparison.Ordinal)
-            .Replace("\\N", "\n", StringComparison.Ordinal)
-            .Replace("\\,", ",", StringComparison.Ordinal)
-            .Replace("\\;", ";", StringComparison.Ordinal)
-            .Replace("\\\\", "\\", StringComparison.Ordinal);
+    private static string UnescapeText(string text)
+    {
+        if (string.IsNullOrEmpty(text) || !text.Contains('\\')) return text;
+        var sb = new StringBuilder(text.Length);
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (text[i] == '\\' && i + 1 < text.Length)
+            {
+                var next = text[++i];
+                sb.Append(next switch
+                {
+                    'n' or 'N' => '\n',
+                    ',' => ',',
+                    ';' => ';',
+                    '\\' => '\\',
+                    _ => next,
+                });
+            }
+            else
+            {
+                sb.Append(text[i]);
+            }
+        }
+        return sb.ToString();
+    }
 }

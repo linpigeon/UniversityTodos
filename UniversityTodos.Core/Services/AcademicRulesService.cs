@@ -224,6 +224,21 @@ public static class AcademicRulesService
                     "适配资源清单格式异常，请稍后重试。");
             }
 
+            if (manifest.SchemaVersion != 1)
+            {
+                return new AcademicRulesUpdateResult(
+                    false, false, prevVer, prevVer, string.Empty,
+                    $"适配资源包架构版本不受支持（schemaVersion={manifest.SchemaVersion}），请先更新应用。");
+            }
+
+            var expectedSha256 = (manifest.Sha256 ?? string.Empty).Trim();
+            if (expectedSha256.Length != 64 || !expectedSha256.All(Uri.IsHexDigit))
+            {
+                return new AcademicRulesUpdateResult(
+                    false, false, prevVer, prevVer, string.Empty,
+                    "适配资源清单缺少有效的 SHA256 校验值，已拒绝加载以防篡改。");
+            }
+
             if (!forceDownload
                 && CurrentPack.IsHotLoaded
                 && string.Equals(CurrentPack.RulesVersion, manifest.RulesVersion, StringComparison.OrdinalIgnoreCase))
@@ -236,12 +251,39 @@ public static class AcademicRulesService
             var downloadPath = string.IsNullOrWhiteSpace(manifest.DownloadUrl)
                 ? "/v1/academic-rules/latest"
                 : manifest.DownloadUrl.Trim();
-            var downloadUri = downloadPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
-                              || downloadPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase)
-                ? downloadPath
-                : $"{root}/{downloadPath.TrimStart('/')}";
+            if (!Uri.TryCreate(root, UriKind.Absolute, out var rootUri))
+            {
+                return new AcademicRulesUpdateResult(
+                    false, false, prevVer, prevVer, string.Empty,
+                    "适配资源服务地址无效。");
+            }
 
-            using var packReq = new HttpRequestMessage(HttpMethod.Get, downloadUri);
+            Uri? resolvedDownloadUri;
+            if (downloadPath.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || downloadPath.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!Uri.TryCreate(downloadPath, UriKind.Absolute, out resolvedDownloadUri))
+                    return new AcademicRulesUpdateResult(false, false, prevVer, prevVer, string.Empty, "适配资源下载地址格式无效。");
+
+                var sameOrigin = string.Equals(resolvedDownloadUri.Scheme, rootUri.Scheme, StringComparison.OrdinalIgnoreCase)
+                                 && string.Equals(resolvedDownloadUri.Host, rootUri.Host, StringComparison.OrdinalIgnoreCase)
+                                 && resolvedDownloadUri.Port == rootUri.Port;
+                var isLocalHttp = string.Equals(resolvedDownloadUri.Scheme, "http", StringComparison.OrdinalIgnoreCase)
+                                  && (string.Equals(resolvedDownloadUri.Host, "127.0.0.1", StringComparison.OrdinalIgnoreCase)
+                                      || string.Equals(resolvedDownloadUri.Host, "localhost", StringComparison.OrdinalIgnoreCase));
+                if (!sameOrigin || (!string.Equals(resolvedDownloadUri.Scheme, "https", StringComparison.OrdinalIgnoreCase) && !isLocalHttp))
+                {
+                    return new AcademicRulesUpdateResult(
+                        false, false, prevVer, prevVer, string.Empty,
+                        "已拦截不安全或跨域的适配资源下载地址。");
+                }
+            }
+            else
+            {
+                resolvedDownloadUri = new Uri($"{root}/{downloadPath.TrimStart('/')}");
+            }
+
+            using var packReq = new HttpRequestMessage(HttpMethod.Get, resolvedDownloadUri);
             packReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var packResp = await client.SendAsync(packReq, HttpCompletionOption.ResponseContentRead, ct)
                 .ConfigureAwait(false);
@@ -252,7 +294,16 @@ public static class AcademicRulesService
                     $"下载适配资源包失败（HTTP {(int)packResp.StatusCode}）");
             }
 
-            var packJson = await packResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            var packBytes = await packResp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+            var actualSha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(packBytes)).ToLowerInvariant();
+            if (!string.Equals(actualSha256, expectedSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return new AcademicRulesUpdateResult(
+                    false, false, prevVer, prevVer, string.Empty,
+                    "适配资源包 SHA256 完整性校验未通过，已拒绝加载并保留当前本地规则。");
+            }
+
+            var packJson = System.Text.Encoding.UTF8.GetString(packBytes);
             var downloaded = JsonSerializer.Deserialize(packJson, AppJsonContext.Default.AcademicRulesPack);
             if (downloaded is null || string.IsNullOrWhiteSpace(downloaded.RulesVersion))
             {
@@ -340,9 +391,9 @@ public static class AcademicRulesService
         {
             var pat = (rule.HostPattern ?? string.Empty).Trim().ToLowerInvariant();
             if (pat.Length == 0) continue;
+            // 仅允许精确域名或合法子域名后缀匹配，杜绝 host.Contains 造成的邪恶子串碰撞（如 jw.edu.cn.evil.com）。
             if (host.Equals(pat, StringComparison.OrdinalIgnoreCase)
-                || host.EndsWith("." + pat, StringComparison.OrdinalIgnoreCase)
-                || host.Contains(pat, StringComparison.OrdinalIgnoreCase))
+                || host.EndsWith("." + pat, StringComparison.OrdinalIgnoreCase))
             {
                 return rule;
             }

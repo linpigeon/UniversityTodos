@@ -80,7 +80,7 @@ function readRawBody(req, maxBytes = AVATAR_MAX_RAW_BYTES) {
         const err = new Error('request body too large');
         err.statusCode = 413;
         fail(err);
-        req.resume();
+        try { req.destroy(); } catch (_) {}
         return;
       }
       chunks.push(chunk);
@@ -98,6 +98,12 @@ function readRawBody(req, maxBytes = AVATAR_MAX_RAW_BYTES) {
 }
 
 function readJsonBody(req, maxBytes = SYNC_MAX_BODY_BYTES) {
+  const declaredLen = Number.parseInt(String((req && req.headers && req.headers['content-length']) || ''), 10);
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    const err = new Error('request body too large');
+    err.statusCode = 413;
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -890,6 +896,11 @@ function createCloudApp({
             return;
           }
           const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
+          const userBucketKey = `user:${String(body.username || '').trim().toLowerCase()}`;
+          if (userBucketKey.length > 5 && loginLimiter.isLimited(userBucketKey, now())) {
+            sendJson(res, 429, { error: '该账号登录失败次数过多，请 15 分钟后再试' });
+            return;
+          }
           const device = resolveDeviceContext(req, body);
           try {
             const session = userStore.login({
@@ -898,11 +909,13 @@ function createCloudApp({
               device,
               ip,
             }, now());
-            loginLimiter.reset(ip);
+            // 仅重置该用户名桶，不清空整段 IP 桶，防止共享出口下用有效账号绕过暴力破解限流
+            if (userBucketKey.length > 5) loginLimiter.reset(userBucketKey);
             sendJson(res, 200, { ok: true, ...session });
           } catch (err) {
             if (err && err.statusCode === 401) {
               loginLimiter.hit(ip, now());
+              if (userBucketKey.length > 5) loginLimiter.hit(userBucketKey, now());
             }
             throw err;
           }
@@ -1683,11 +1696,15 @@ function createCloudApp({
           const activeChannelCount = fullDev && Array.isArray(fullDev.channels)
             ? fullDev.channels.filter((c) => c && c.enabled !== false).length
             : 0;
+          const sourceErrors = Object.entries(status.sources || {})
+            .filter(([, s]) => s && typeof s.lastError === 'string' && s.lastError.trim())
+            .map(([k, s]) => `${k}: ${s.lastError.trim()}`);
           sendJson(res, 200, {
             ...status,
             ...(allocation || {}),
             activeChannelCount,
             lastPushError: status.pushError || '',
+            lastPollError: sourceErrors.join('；'),
           });
           return;
         }
@@ -1754,114 +1771,6 @@ function createCloudApp({
           });
           return;
         }
-        sendJson(res, 405, { error: '请求方法不允许' });
-        return;
-      }
-
-      // 1.6 教务适配资源包热更新（公开只读拉取 + 管理员在线发布/历史管理）
-      if (req.method === 'GET' && (pathname === '/v1/academic-rules/manifest' || pathname === '/api/v1/academic-rules/manifest')) {
-        if (!modules.academicRules) {
-          sendJson(res, 503, { error: 'academic rules module is disabled' });
-          return;
-        }
-        const latest = academicRulesStore.getLatest();
-        sendJson(res, 200, {
-          ok: true,
-          schemaVersion: latest.schemaVersion,
-          rulesVersion: latest.rulesVersion,
-          sha256: latest.sha256,
-          changelog: latest.changelog,
-          extraSchoolsCount: latest.extraSchoolsCount,
-          aliasRulesCount: latest.aliasRulesCount,
-          scriptsCount: latest.scriptsCount,
-          updatedAt: latest.pack.updatedAt,
-          downloadUrl: '/v1/academic-rules/latest',
-        });
-        return;
-      }
-
-      if (req.method === 'GET' && (pathname === '/v1/academic-rules/latest' || pathname === '/api/v1/academic-rules/latest')) {
-        if (!modules.academicRules) {
-          sendJson(res, 503, { error: 'academic rules module is disabled' });
-          return;
-        }
-        const latest = academicRulesStore.getLatest();
-        const etag = `"${latest.sha256}"`;
-        const inm = String(req.headers['if-none-match'] || '').trim();
-        if (inm && inm === etag) {
-          res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' });
-          res.end();
-          return;
-        }
-        const buf = Buffer.from(latest.packJson, 'utf8');
-        res.writeHead(200, {
-          'Content-Type': 'application/json; charset=utf-8',
-          ETag: etag,
-          'Cache-Control': 'no-cache',
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Length': buf.length,
-        });
-        res.end(buf);
-        return;
-      }
-
-      if (pathname === '/v1/admin/academic-rules' || pathname.startsWith('/v1/admin/academic-rules/')) {
-        if (!modules.academicRules) {
-          sendJson(res, 503, { error: 'academic rules module is disabled' });
-          return;
-        }
-        const auth = resolveAuth(req);
-        if (!auth) {
-          sendJson(res, 401, { error: 'unauthorized' });
-          return;
-        }
-        if (auth.role !== 'admin') {
-          sendJson(res, 403, { error: '仅管理员可执行此操作' });
-          return;
-        }
-
-        if (req.method === 'GET' && pathname === '/v1/admin/academic-rules') {
-          const latest = academicRulesStore.getLatest();
-          const history = academicRulesStore.listHistory(30);
-          sendJson(res, 200, {
-            ok: true,
-            latest: {
-              id: latest.id,
-              rulesVersion: latest.rulesVersion,
-              schemaVersion: latest.schemaVersion,
-              changelog: latest.changelog,
-              sha256: latest.sha256,
-              extraSchoolsCount: latest.extraSchoolsCount,
-              aliasRulesCount: latest.aliasRulesCount,
-              scriptsCount: latest.scriptsCount,
-              publishedBy: latest.publishedBy,
-              createdAt: latest.createdAt,
-              pack: latest.pack,
-            },
-            history,
-          });
-          return;
-        }
-
-        if ((req.method === 'PUT' || req.method === 'POST') && pathname === '/v1/admin/academic-rules') {
-          const body = await readJsonBody(req, PUSH_MAX_BODY_BYTES);
-          const published = academicRulesStore.publish(body, { publishedBy: auth.userId, nowMs: now() });
-          sendJson(res, 201, { ok: true, published });
-          return;
-        }
-
-        const delRuleMatch = pathname.match(/^\/v1\/admin\/academic-rules\/(\d+)$/);
-        if (req.method === 'DELETE' && delRuleMatch) {
-          const rid = Number.parseInt(delRuleMatch[1], 10);
-          const removed = academicRulesStore.remove(rid);
-          if (!removed) {
-            sendJson(res, 404, { error: '资源版本不存在' });
-            return;
-          }
-          sendJson(res, 200, { ok: true, id: rid });
-          return;
-        }
-
         sendJson(res, 405, { error: '请求方法不允许' });
         return;
       }

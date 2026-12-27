@@ -32,10 +32,17 @@ public partial class JwImportView : UserControl
     private const int WindowHeight = 820;
 
     private NativeWebDialog? _dialog;
+    private NativeWebView? _androidWebView;
+    private int _androidDetachGeneration;
     private bool _running;
     private bool _adapterCreated;
     private bool _dialogShown;
     private CancellationTokenSource? _ballCts;
+
+    private JwWebViewHandle? ActiveWebView =>
+        _androidWebView is not null ? new JwWebViewHandle(_androidWebView)
+        : _dialog is not null ? new JwWebViewHandle(_dialog)
+        : null;
 
     /// <summary>
     /// 页面就绪闸门。**这是修掉「Unable to invoke script before any page was loaded」的关键**：
@@ -70,10 +77,10 @@ public partial class JwImportView : UserControl
     private void TryNavigateInitial(MainViewModel vm)
     {
         if (!_adapterCreated || !_dialogShown || _sessionPrepared) return;
-        var dialog = _dialog;
-        if (dialog is null) return;
+        var active = ActiveWebView;
+        if (active is null) return;
         _sessionPrepared = true;
-        _ = RestoreAndNavigateAsync(vm, dialog);
+        _ = RestoreAndNavigateAsync(vm, active);
     }
 
     private string ResolveTargetUrl(MainViewModel vm) =>
@@ -81,12 +88,23 @@ public partial class JwImportView : UserControl
             ? vm.JwActiveTargetUrl.Trim()
             : vm.JwEffectiveLoginUrl;
 
-    private async Task RestoreAndNavigateAsync(MainViewModel vm, NativeWebDialog dialog)
+    private static string ResolveDialogTitle(MainViewModel vm) =>
+        vm.JwImportForGrades
+            ? "教务系统 · 成绩与执行计划"
+            : vm.JwImportForExam
+                ? "教务系统 · 考试信息查询"
+                : vm.HasActiveSchoolAdapter
+                    ? $"课表导入 · {vm.ActiveSchoolAdapterHeader}"
+                    : "教务系统 · 登录并进入课表查询页";
+
+    private async Task RestoreAndNavigateAsync(MainViewModel vm, JwWebViewHandle webView)
     {
         var targetUrl = ResolveTargetUrl(vm);
         if (!string.IsNullOrWhiteSpace(targetUrl))
-            await JwSessionService.RestoreAsync(dialog, targetUrl).ConfigureAwait(true);
-        if (ReferenceEquals(_dialog, dialog)) NavigateToLoginPage(vm);
+            await JwSessionService.RestoreAsync(webView, targetUrl).ConfigureAwait(true);
+        var current = ActiveWebView;
+        if (current is not null && (current.Wraps(webView.View) || current.Wraps(webView.Dialog)))
+            NavigateToLoginPage(vm);
     }
 
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
@@ -123,6 +141,12 @@ public partial class JwImportView : UserControl
         var vm = Vm;
         if (vm is null) return;
 
+        if (OperatingSystem.IsAndroid())
+        {
+            OpenAndroidEmbeddedWebView(vm);
+            return;
+        }
+
         if (_dialog is not null)
         {
             // 已经开着：只聚焦，不重建（重建会丢掉用户已登录的会话状态）。
@@ -135,13 +159,7 @@ public partial class JwImportView : UserControl
         {
             dialog = new NativeWebDialog
             {
-                Title = vm.JwImportForGrades
-                    ? "教务系统 · 成绩与执行计划"
-                    : vm.JwImportForExam
-                        ? "教务系统 · 考试信息查询"
-                        : vm.HasActiveSchoolAdapter
-                            ? $"课表导入 · {vm.ActiveSchoolAdapterHeader}"
-                            : "教务系统 · 登录并进入课表查询页",
+                Title = ResolveDialogTitle(vm),
                 CanUserResize = true,
                 ShowFocused = true,
             };
@@ -164,7 +182,7 @@ public partial class JwImportView : UserControl
         _pageGate.Reset();
 
         _dialog = dialog;
-        MainViewModel.JwDialogAccessor = () => _dialog;
+        MainViewModel.JwDialogAccessor = () => _dialog is not null ? new JwWebViewHandle(_dialog) : null;
         MainViewModel.JwPageGate = _pageGate;
 
         dialog.AdapterCreated += (_, _) =>
@@ -274,6 +292,137 @@ public partial class JwImportView : UserControl
     }
 
     /// <summary>
+    /// Android 专用内嵌教务 WebView：挂载在当前前台 MainActivity 的可视树中，
+    /// 使 Android WebView 使用前台 Activity Context，原生 HTML &lt;select&gt; 下拉框、日期选择器与弹窗可正常弹出。
+    /// </summary>
+    private void OpenAndroidEmbeddedWebView(MainViewModel vm)
+    {
+        if (_androidWebView is not null)
+        {
+            AndroidWebTitleText.Text = ResolveDialogTitle(vm);
+            AndroidWebOverlay.IsVisible = true;
+            return;
+        }
+
+        _androidDetachGeneration++;
+        _initialNavigationStarted = false;
+        _sessionPrepared = false;
+        _adapterCreated = false;
+        _dialogShown = false;
+        _pageGate.Reset();
+
+        var webView = new NativeWebView();
+        _androidWebView = webView;
+        MainViewModel.JwDialogAccessor = () => _androidWebView is not null ? new JwWebViewHandle(_androidWebView) : null;
+        MainViewModel.JwPageGate = _pageGate;
+        AndroidWebTitleText.Text = ResolveDialogTitle(vm);
+
+        webView.AdapterCreated += (_, _) =>
+        {
+            if (!ReferenceEquals(_androidWebView, webView)) return;
+            _adapterCreated = true;
+            JwCaptureService.Log("Android NativeWebView AdapterCreated");
+            vm.SetTimetableStatus(string.Empty);
+            _pageGate.MarkAdapterCreated();
+            TryNavigateInitial(vm);
+        };
+        webView.AdapterDestroyed += (_, _) => JwCaptureService.Log("Android NativeWebView AdapterDestroyed");
+        webView.NavigationStarted += (_, _) =>
+        {
+            if (!ReferenceEquals(_androidWebView, webView)) return;
+            _pageGate.MarkNavigating();
+        };
+        webView.NavigationCompleted += (_, e) =>
+        {
+            if (!ReferenceEquals(_androidWebView, webView)) return;
+            JwCaptureService.Log($"Android NavigationCompleted success={e.IsSuccess} url={e.Request}");
+            vm.JwWindowStateText = e.IsSuccess
+                ? $"当前页面：{e.Request}"
+                : $"页面加载失败（{e.Request}）：请确认网址与网络后重试。";
+            _pageGate.MarkReady();
+            if (e.IsSuccess)
+            {
+                _ = SaveJwSessionAndKeepAliveAsync(webView, vm, e.Request);
+                var verifiedUrl = !string.IsNullOrWhiteSpace(vm.JwActiveTargetUrl)
+                    ? vm.JwActiveTargetUrl
+                    : e.Request?.AbsoluteUri;
+                _ = vm.RememberVerifiedJwUrlAsync(verifiedUrl);
+            }
+            StartBallLoop();
+            if (vm.JwImportForExam && e.IsSuccess && ExamService.IsExamPage(e.Request))
+                _ = FetchExamInfoAsync(vm);
+            if (vm.JwImportForGrades && e.IsSuccess && GradeService.IsGradePage(e.Request))
+                _ = FetchGradeInfoAsync(vm);
+        };
+        webView.NewWindowRequested += (_, e) =>
+        {
+            e.Handled = true;
+            JwCaptureService.Log($"Android NewWindowRequested → 同视图导航: {e.Request}");
+            try
+            {
+                if (e.Request is not null && ReferenceEquals(_androidWebView, webView))
+                    webView.Navigate(e.Request);
+            }
+            catch (Exception ex)
+            {
+                JwCaptureService.Log($"Android 同视图导航失败: {ex.Message}");
+            }
+        };
+
+        AndroidWebHost.Children.Clear();
+        AndroidWebHost.Children.Add(webView);
+        AndroidWebOverlay.IsVisible = true;
+        _dialogShown = true;
+
+        vm.JwWindowStateText = "页面已打开，正在加载登录页…";
+        TryNavigateInitial(vm);
+        StartBallLoop();
+    }
+
+    /// <summary>供 MobileShellView 在系统返回键按下时优先处理内嵌教务网页的返回。</summary>
+    public bool TryHandleAndroidBack()
+    {
+        if (!OperatingSystem.IsAndroid() || _androidWebView is null || !AndroidWebOverlay.IsVisible)
+            return false;
+
+        if (_androidWebView.CanGoBack)
+        {
+            try { _androidWebView.GoBack(); } catch { }
+            return true;
+        }
+
+        ExitAndroidWebSession();
+        return true;
+    }
+
+    private void ExitAndroidWebSession()
+    {
+        CloseDialog();
+        if (Vm is { IsJwImportForTimetable: true } cur)
+            cur.BackToSchoolIndex();
+        else
+            Vm?.CloseJwImport();
+    }
+
+    private void OnAndroidWebBackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (_androidWebView?.CanGoBack == true)
+        {
+            try { _androidWebView.GoBack(); } catch { }
+            return;
+        }
+        ExitAndroidWebSession();
+    }
+
+    private void OnAndroidWebRefreshClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try { _androidWebView?.Refresh(); } catch { }
+    }
+
+    private void OnAndroidWebCloseClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e) =>
+        ExitAndroidWebSession();
+
+    /// <summary>
     /// 打开教务登录页。<b>只能在 AdapterCreated 且 Show() 完成后调用</b>——抢跑会丢掉这次导航，
     /// 页面停在空白，脚本能力也就无从谈起。由 <see cref="TryNavigateInitial"/> 统一把关。
     /// </summary>
@@ -306,13 +455,13 @@ public partial class JwImportView : UserControl
 
         try
         {
-            var target2 = _dialog;
+            var target2 = ActiveWebView;
             if (target2 is null)
             {
-                // 正常路径不会走到这里（_dialog 在注册事件之前就赋值了）。
+                // 正常路径不会走到这里（ActiveWebView 在注册事件之前就赋值了）。
                 // 真走到了就说明顺序被改坏了——宁可报出来，也不要留一个永远空白的窗口。
                 vm.SetTimetableStatus("教务窗口尚未就绪，无法打开登录页。");
-                JwCaptureService.Log("Navigate 跳过：_dialog 为空");
+                JwCaptureService.Log("Navigate 跳过：ActiveWebView 为空");
                 return;
             }
 
@@ -333,16 +482,40 @@ public partial class JwImportView : UserControl
     {
         StopBallLoop();
         var dialog = _dialog;
+        var androidView = _androidWebView;
+        var active = ActiveWebView;
+        var adapterWasCreated = _adapterCreated;
         var loginUrl = Vm is { } vmForSave ? ResolveTargetUrl(vmForSave) : null;
-        if (dialog is not null && _adapterCreated && !string.IsNullOrWhiteSpace(loginUrl) && Vm is { } vm)
-            _ = SaveJwSessionAndKeepAliveAsync(dialog, vm, null);
+        if (active is not null && adapterWasCreated && !string.IsNullOrWhiteSpace(loginUrl) && Vm is { } vm)
+            _ = SaveJwSessionAndKeepAliveAsync(active, vm, null);
         _dialogShown = false;
         _adapterCreated = false;
         _initialNavigationStarted = false;
         _sessionPrepared = false;
         _dialog = null;
+        _androidWebView = null;
         MainViewModel.JwDialogAccessor = null;
         MainViewModel.JwPageGate = null;
+
+        if (androidView is not null)
+        {
+            AndroidWebOverlay.IsVisible = false;
+            if (adapterWasCreated)
+            {
+                AndroidWebHost.Children.Remove(androidView);
+            }
+            else
+            {
+                // Android 上若用户在 WebView Adapter 初始化半途立刻返回，延迟 260ms 再卸载避免 UI 死锁。
+                var gen = ++_androidDetachGeneration;
+                _ = Task.Delay(260).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+                {
+                    if (_androidDetachGeneration != gen) return;
+                    AndroidWebHost.Children.Remove(androidView);
+                }), TaskScheduler.Default);
+            }
+        }
+
         if (dialog is null) return;
 
         try { dialog.Close(); } catch (Exception ex) { JwCaptureService.Log($"Close 失败: {ex.Message}"); }
@@ -353,7 +526,7 @@ public partial class JwImportView : UserControl
 
     private void StartBallLoop()
     {
-        if (_running || _dialog is null) return;
+        if (_running || ActiveWebView is null) return;
         if (Vm is not { JwImportOpen: true, JwWebSessionActive: true } vm) return;
         if (string.IsNullOrWhiteSpace(ResolveTargetUrl(vm)))
         {
@@ -362,11 +535,11 @@ public partial class JwImportView : UserControl
         }
 
         _running = true;
-        _ballCts = new CancellationTokenSource();
-        var ct = _ballCts.Token;
+        var cts = new CancellationTokenSource();
+        _ballCts = cts;
 
-        // fire-and-forget：内部自己兜异常（从 async void 逃逸异常会终止进程）。
-        _ = RunAsync(vm, ct);
+        // fire-and-forget：内部自己兜异常（从 async void 逃逸异常会终止进程），并由本轮任务独享释放 cts。
+        _ = RunAsync(vm, cts);
     }
 
     private void StopBallLoop()
@@ -376,16 +549,24 @@ public partial class JwImportView : UserControl
         _ballCts = null;
         if (cts is null) return;
         try { cts.Cancel(); } catch (ObjectDisposedException) { /* 已停过 */ }
-        // 刻意不在这里 Dispose：循环可能正卡在 Task.Delay(..., ct) 上，
-        // 此刻 Dispose 会让它抛 ObjectDisposedException 而不是取消异常。
-        // 释放交给循环自己的 finally（见 RunAsync）——那时才真的没人再用这个 token 了。
+        // 刻意不在这里 Dispose：释放交给 RunAsync(vm, cts) 自己的 finally。
     }
 
-    private async Task RunAsync(MainViewModel vm, CancellationToken ct)
+    private async Task RunAsync(MainViewModel vm, CancellationTokenSource ownedCts)
     {
+        var ct = ownedCts.Token;
         // 首次导航不在这里发——必须等 AdapterCreated 与 Show 都完成（见 NavigateToLoginPage 的注释）。
-        var dialog = _dialog;
-        if (dialog is null) { _running = false; return; }
+        var active = ActiveWebView;
+        if (active is null)
+        {
+            if (ReferenceEquals(_ballCts, ownedCts))
+            {
+                _running = false;
+                _ballCts = null;
+            }
+            try { ownedCts.Dispose(); } catch (ObjectDisposedException) { }
+            return;
+        }
 
         try
         {
@@ -396,11 +577,11 @@ public partial class JwImportView : UserControl
                     : JwCaptureService.DefaultLabel;
 
             await JwCaptureService.RunBallLoopAsync(
-                dialog,
+                active,
                 _pageGate,
                 async () =>
                 {
-                    var d = _dialog;
+                    var d = ActiveWebView;
                     if (d is null) return "教务窗口已关闭";
 
                     if (vm.JwImportForGrades)
@@ -439,7 +620,7 @@ public partial class JwImportView : UserControl
                 initialLabel: ballLabel,
                 onFeedbackClicked: async () =>
                 {
-                    var d = _dialog;
+                    var d = ActiveWebView;
                     if (d is null) return "教务窗口已关闭";
 
                     var (url, html) = await JwCaptureService.CaptureDeepPageAsync(d, _pageGate, ct).ConfigureAwait(true);
@@ -484,10 +665,13 @@ public partial class JwImportView : UserControl
         }
         finally
         {
-            _running = false;
-            // 走到这里循环已经结束，不会再有 Task.Delay(..., ct) 用到这个 token。
-            try { _ballCts?.Dispose(); } catch (ObjectDisposedException) { /* 已经释放过 */ }
-            _ballCts = null;
+            // 仅当本轮 ownedCts 仍是当前激活循环时才复位 _running/_ballCts，防止同步重开后旧任务误关新循环。
+            if (ReferenceEquals(_ballCts, ownedCts))
+            {
+                _running = false;
+                _ballCts = null;
+            }
+            try { ownedCts.Dispose(); } catch (ObjectDisposedException) { /* 已经释放过 */ }
         }
     }
 
@@ -539,11 +723,11 @@ public partial class JwImportView : UserControl
         }
     }
 
-    private static async Task SaveJwSessionAndKeepAliveAsync(NativeWebDialog dialog, MainViewModel vm, Uri? currentUri)
+    private static async Task SaveJwSessionAndKeepAliveAsync(JwWebViewHandle webView, MainViewModel vm, Uri? currentUri)
     {
         var url = !string.IsNullOrWhiteSpace(vm.JwActiveTargetUrl) ? vm.JwActiveTargetUrl : vm.JwEffectiveLoginUrl;
         if (!string.IsNullOrWhiteSpace(url)
-            && await JwSessionService.SaveAsync(dialog, url, currentUri).ConfigureAwait(true))
+            && await JwSessionService.SaveAsync(webView, url, currentUri).ConfigureAwait(true))
             vm.OnJwSessionSaved();
     }
 
@@ -716,7 +900,7 @@ public partial class JwImportView : UserControl
 
         vm.AdaptFeedback.Open(defaultSchool, categoryIndex, fallbackUrl, vm.TimetableStatus);
 
-        if (_dialog is not null && _pageGate.HasCompletedNavigation)
+        if (ActiveWebView is not null && _pageGate.HasCompletedNavigation)
         {
             await CaptureDialogIntoFeedbackAsync(vm).ConfigureAwait(true);
         }
@@ -738,7 +922,7 @@ public partial class JwImportView : UserControl
     private async void OnCaptureForFeedbackClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
-        if (_dialog is null || !_pageGate.HasCompletedNavigation)
+        if (ActiveWebView is null || !_pageGate.HasCompletedNavigation)
         {
             if (!vm.AdaptFeedback.TryLoadLastCaptureSnapshot())
                 vm.AdaptFeedback.StatusMessage = "教务窗口尚未打开或页面未加载完成：请先在教务窗口打开课表/考试/成绩页，或点「从本地导入 .html」。";
@@ -749,13 +933,13 @@ public partial class JwImportView : UserControl
 
     private async Task CaptureDialogIntoFeedbackAsync(MainViewModel vm)
     {
-        if (_dialog is null) return;
+        if (ActiveWebView is not { } webView) return;
         try
         {
             vm.AdaptFeedback.StatusMessage = "正在抓取当前教务页面与同源框架 HTML…";
-            var (url, html) = await JwCaptureService.CaptureDeepPageAsync(_dialog, _pageGate).ConfigureAwait(true);
+            var (url, html) = await JwCaptureService.CaptureDeepPageAsync(webView, _pageGate).ConfigureAwait(true);
             if (string.IsNullOrWhiteSpace(html))
-                html = await JwCaptureService.CapturePageAsync(_dialog, _pageGate).ConfigureAwait(true) ?? string.Empty;
+                html = await JwCaptureService.CapturePageAsync(webView, _pageGate).ConfigureAwait(true) ?? string.Empty;
             vm.AdaptFeedback.ApplyCapturedPage(html, url);
         }
         catch (Exception ex)

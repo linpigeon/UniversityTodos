@@ -46,16 +46,17 @@
       </Setter>
     </ControlTheme>
 
-    <!-- 移动端极简圆形待办勾选框：仅 1 个 Border + 1 个字形 TextBlock，替代 2 个 Ellipse + 1 个 Path 矢量 Shape，大幅降低长列表虚拟化复用开销 -->
+    <!-- 移动端极简圆形待办勾选框：仅 1 个 Border + 1 个字形 TextBlock（不用 Classes="icon" 避免前景色被 TodoTextSecondary 覆盖成深灰）；
+         平台已完成态（:disabled:checked）与桌面一致走绿色圆 + 纯白对勾，清晰高对比。 -->
     <ControlTheme x:Key="MobileTodoCircleCheckBox" TargetType="CheckBox">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Padding" Value="2" />
       <Setter Property="Template">
         <ControlTemplate>
           <Border Name="Root" Background="Transparent" Padding="{TemplateBinding Padding}">
-            <Border Name="Circle" Width="20" Height="20" CornerRadius="10"
+            <Border Name="Circle" Width="21" Height="21" CornerRadius="10.5"
                     BorderBrush="#8A8886" BorderThickness="1.5" Background="Transparent">
-              <TextBlock Name="Tick" Classes="icon" Text="&#xF00C;" FontSize="10.5"
+              <TextBlock Name="Tick" FontFamily="{StaticResource TodoIconFont}" Text="&#xF00C;" FontSize="11"
                          HorizontalAlignment="Center" VerticalAlignment="Center"
                          Foreground="{DynamicResource TodoAccentOnFill}"
                          IsVisible="False" />
@@ -70,8 +71,12 @@
       <Style Selector="^:checked /template/ TextBlock#Tick">
         <Setter Property="IsVisible" Value="True" />
       </Style>
-      <Style Selector="^:disabled /template/ Border#Circle">
-        <Setter Property="Opacity" Value="0.65" />
+      <Style Selector="^:disabled:checked /template/ Border#Circle">
+        <Setter Property="Background" Value="{DynamicResource TodoSuccess}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TodoSuccess}" />
+      </Style>
+      <Style Selector="^:disabled:checked /template/ TextBlock#Tick">
+        <Setter Property="Foreground" Value="#FFFFFF" />
       </Style>
     </ControlTheme>
 
@@ -356,6 +361,7 @@
                          AllowSpin="{TemplateBinding AllowSpin}"
                          ShowButtonSpinner="{TemplateBinding ShowButtonSpinner}">
             <TextBox Name="PART_TextBox"
+                     Classes="inline-input"
                      Theme="{StaticResource M3InlineTextBoxTheme}"
                      Text="{TemplateBinding Text}"
                      PlaceholderText="{TemplateBinding Watermark}"
@@ -389,6 +395,7 @@
                   ClipToBounds="True">
             <Grid ColumnDefinitions="*,Auto">
               <TextBox Name="PART_TextBox"
+                       Classes="inline-input"
                        Grid.Column="0"
                        Theme="{StaticResource M3InlineTextBoxTheme}"
                        PlaceholderText="{TemplateBinding PlaceholderText}"
@@ -474,16 +481,18 @@
     <Setter Property="Theme" Value="{StaticResource MobileTodoCircleCheckBox}" />
   </Style>
 
-  <!-- 列表行内星标按钮改用轻量无水波纹模板，零 Opacity 离屏合成与过渡开销 -->
+  <!-- 列表行内星标按钮改用轻量无水波纹模板（24dp 紧凑高度与标题严格同中线对齐） -->
   <Style Selector="views|MobileShellView Button.star-btn">
     <Setter Property="Theme" Value="{StaticResource MobileButtonTheme}" />
     <Setter Property="assists:ShadowAssist.ShadowDepth" Value="Depth0" />
     <Setter Property="Background" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="MinWidth" Value="30" />
-    <Setter Property="MinHeight" Value="30" />
-    <Setter Property="Padding" Value="5,4" />
-    <Setter Property="CornerRadius" Value="15" />
+    <Setter Property="Width" Value="26" />
+    <Setter Property="Height" Value="24" />
+    <Setter Property="MinWidth" Value="26" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="Padding" Value="0" />
+    <Setter Property="CornerRadius" Value="12" />
     <Setter Property="Opacity" Value="1" />
     <Setter Property="Foreground" Value="{DynamicResource TodoBorder}" />
     <Setter Property="Transitions" Value="{x:Null}" />
@@ -1146,7 +1155,8 @@
   <Style Selector="views|MobileShellView Border.settings-card">
     <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
     <Setter Property="BorderThickness" Value="0" />
-    <Setter Property="CornerRadius" Value="20" />
+    <Setter Property="CornerRadius" Value="18" />
+    <Setter Property="Padding" Value="14,12" />
   </Style>
   <Style Selector="views|MobileShellView Expander.settings-expander">
     <Setter Property="Background" Value="{DynamicResource M3CardSurface}" />
@@ -1218,25 +1228,30 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
-  <!-- M3 圆角轻填充 TextBox / ComboBox / NumericUpDown（覆盖全移动端所有表单页与新建待办弹窗，排除时间步进器内嵌 dt-time-input） -->
-  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input), views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input), views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input), views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input), views|MobileShellView views|YktPptView TextBox:not(.dt-time-input), views|MobileShellView views|TimetableView TextBox:not(.dt-time-input), views|MobileShellView views|JwImportView TextBox:not(.dt-time-input), views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input), views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input)">
+  <!-- M3 圆角轻填充 TextBox（全移动端表单/弹窗统一，排除步进器与复合控件内嵌输入框） -->
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input)">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="14" />
+    <Setter Property="MinHeight" Value="42" />
   </Style>
-  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|YktPptView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|TimetableView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|JwImportView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField, views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input) /template/ Border#PART_BackgroundTextField">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input) /template/ Border#PART_BackgroundTextField">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|YktPptView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|TimetableView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|JwImportView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline, views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input) /template/ material|MaterialUnderline#PART_Underline">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input) /template/ material|MaterialUnderline#PART_Underline">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="views|MobileShellView views|MobileSettingsView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ElectricityView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|ExamInfoView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|GradeInfoView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|YktPptView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|TimetableView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|JwImportView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView views|OnboardingOverlayView TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField, views|MobileShellView Border#ManualEditorOverlay TextBox:not(.dt-time-input):focus /template/ Border#PART_BackgroundTextField">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):focus /template/ Border#PART_BackgroundTextField">
     <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
     <Setter Property="BorderThickness" Value="1.5" />
   </Style>
-  <!-- 新建待办移动端表单 TextBox 内边距补偿（避免 Material 模板贴左边缘） -->
+  <!-- 移动端通用 TextBox 内容区内边距补偿（彻底消除 Material 模板文字贴圆角左边缘问题） -->
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input) /template/ Panel#PART_TextContainer">
+    <Setter Property="Margin" Value="12,8" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
   <Style Selector="TextBox.m3-form-input /template/ Panel#PART_TextContainer">
     <Setter Property="Margin" Value="14,10" />
     <Setter Property="VerticalAlignment" Value="Center" />
@@ -1348,7 +1363,7 @@
     <Setter Property="Padding" Value="20,0" />
     <Setter Property="FontSize" Value="13.5" />
   </Style>
-  <Style Selector="views|MobileShellView ComboBox">
+  <Style Selector="ComboBox">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="14" />
@@ -1357,10 +1372,10 @@
     <Setter Property="Padding" Value="12,0,4,0" />
     <Setter Property="VerticalContentAlignment" Value="Center" />
   </Style>
-  <Style Selector="views|MobileShellView ComboBox /template/ material|MaterialUnderline#PART_Underline">
+  <Style Selector="ComboBox /template/ material|MaterialUnderline#PART_Underline">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="views|MobileShellView NumericUpDown">
+  <Style Selector="NumericUpDown">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="14" />
@@ -1541,7 +1556,7 @@
   </Style>
 
   <!-- 移动端列表底部为右下角 FAB 留出安全滚动余量（写在 Padding 内，不浪费底部视口区域） -->
-  <Style Selector="views|TodoListView[DrawerMode=True] ListBox#TodoItemsControl">
+  <Style Selector="views|TodoListView[DrawerMode=True] ItemsControl#TodoItemsControl">
     <Setter Property="Margin" Value="0" />
     <Setter Property="Padding" Value="0,2,0,84" />
   </Style>
@@ -1641,27 +1656,27 @@
     <Setter Property="Opacity" Value="0" />
   </Style>
 
-  <!-- Material 3 原生表单控件主题接管（仅限定在移动端 MobileShellView / SettingsView[CompactMode=True] 内，桌面零回归） -->
-  <Style Selector="views|MobileShellView ToggleSwitch">
+  <!-- Material 3 原生表单控件主题接管（MobileTheme 仅在移动端加载，全局直绑避免动态重建子页/Flyout 时后代选择器竞态退回 M2） -->
+  <Style Selector="ToggleSwitch">
     <Setter Property="Theme" Value="{StaticResource M3ToggleSwitchTheme}" />
   </Style>
-  <Style Selector="views|MobileShellView Slider">
+  <Style Selector="Slider">
     <Setter Property="Theme" Value="{StaticResource M3SliderTheme}" />
   </Style>
-  <Style Selector="views|MobileShellView NumericUpDown">
+  <Style Selector="NumericUpDown">
     <Setter Property="Theme" Value="{StaticResource M3NumericUpDownTheme}" />
   </Style>
-  <Style Selector="views|MobileShellView CalendarDatePicker">
+  <Style Selector="CalendarDatePicker">
     <Setter Property="Theme" Value="{StaticResource M3CalendarDatePickerTheme}" />
   </Style>
-  <Style Selector="views|MobileShellView TimePicker">
+  <Style Selector="TimePicker">
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="MinHeight" Value="42" />
     <Setter Property="Height" Value="42" />
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="views|MobileShellView DatePicker">
+  <Style Selector="DatePicker">
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="MinHeight" Value="42" />
     <Setter Property="Height" Value="42" />

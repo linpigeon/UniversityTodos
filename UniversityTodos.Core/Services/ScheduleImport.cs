@@ -393,32 +393,43 @@ public static partial class ScheduleImport
         var raw = Cell(cells, map.WeekExpr);
         if (raw.Length == 0) return result;
 
-        // 支持顿号、逗号、分号、空格分隔的多段周次，如「1-8、10-16单」「1-16周(双)」「1,3,5,7」
-        var segments = raw.Split(['、', ',', '，', ';', '；', ' '], StringSplitOptions.RemoveEmptyEntries);
+        // 支持顿号、逗号、分号分隔的多段周次，如「1-8、10-16单」「1-16 单」「1-16周(双)」「1,3,5,7」
+        // 不按空格直接切分，避免把「1-16 单」「1 - 16周」拆散；末尾共享单双周自动向前面未指定单双周的段落传播。
+        var normalizedRaw = Regex.Replace(raw.Trim(), @"\s*([-~—–至])\s*", "$1");
+        var segments = normalizedRaw.Split(['、', ',', '，', ';', '；'], StringSplitOptions.RemoveEmptyEntries);
+        var parsedEntries = new List<(int Start, int End, WeekParity? Parity)>();
         foreach (var seg in segments)
         {
             var token = seg.Trim();
             if (token.Length == 0) continue;
 
-            var parity = token.Contains('单') || token.Contains("odd", StringComparison.OrdinalIgnoreCase)
+            WeekParity? segParity = token.Contains('单') || token.Contains("odd", StringComparison.OrdinalIgnoreCase)
                 ? WeekParity.Odd
                 : token.Contains('双') || token.Contains("even", StringComparison.OrdinalIgnoreCase)
                     ? WeekParity.Even
-                    : (explicitParity ?? WeekParity.Every);
+                    : null;
 
             var rangeMatch = WeekRangeRegex().Match(token);
             if (rangeMatch.Success
                 && int.TryParse(rangeMatch.Groups[1].Value, out var sw)
                 && int.TryParse(rangeMatch.Groups[2].Value, out var ew))
             {
-                result.Add((sw, ew, parity));
+                parsedEntries.Add((sw, ew, segParity));
                 continue;
             }
 
             if (ExtractFirstInt(token) is { } single)
             {
-                result.Add((single, single, parity == WeekParity.Every ? WeekParity.Every : parity));
+                parsedEntries.Add((single, single, segParity));
             }
+        }
+
+        // 若仅有单段写有空格（如「1-16 单」「1 - 16周」），归一化连字符两侧空格但不按空格拆段；
+        // 按 WakeUp CSV 规范，多段以顿号/逗号/分号分隔时每段独立判定单双周（如「1-8、10-16单」→ 1-8每周 + 10-16单周）。
+        foreach (var (sw, ew, segParity) in parsedEntries)
+        {
+            var finalParity = segParity ?? explicitParity ?? WeekParity.Every;
+            result.Add((sw, ew, finalParity));
         }
 
         return result;
@@ -510,10 +521,27 @@ public static partial class ScheduleImport
         return (start.Value.StartTime, end.Value.EndTime);
     }
 
-    /// <summary>拆分一行：支持制表符与逗号，字段可用双引号包裹（内部双引号写成两个）。</summary>
+    /// <summary>拆分一行：支持制表符与逗号，字段可用双引号包裹（内部双引号写成两个；仅按引号外的制表符识别 TSV）。</summary>
     internal static List<string> SplitRow(string line)
     {
-        var delimiter = line.Contains('\t') ? '\t' : ',';
+        var hasUnquotedTab = false;
+        var scanInQuotes = false;
+        for (var i = 0; i < line.Length; i++)
+        {
+            var ch = line[i];
+            if (ch == '"')
+            {
+                if (scanInQuotes && i + 1 < line.Length && line[i + 1] == '"') { i++; continue; }
+                scanInQuotes = !scanInQuotes;
+            }
+            else if (!scanInQuotes && ch == '\t')
+            {
+                hasUnquotedTab = true;
+                break;
+            }
+        }
+
+        var delimiter = hasUnquotedTab ? '\t' : ',';
         var cells = new List<string>();
         var current = new StringBuilder();
         var inQuotes = false;

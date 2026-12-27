@@ -723,6 +723,12 @@ public sealed partial class ChaoxingApiClient : IDisposable
             var year = refTime.Year;
             var start = TryParseChinaDateTime($"{year}-{examShort.Groups[1].Value}");
             var end = TryParseChinaDateTime($"{year}-{examShort.Groups[2].Value}");
+            // 跨年补偿（如 12 月收到次年 1 月考试通知）：若按当年解析落在发信时间半年之前，则整体 +1 年。
+            if (start is not null && start < refTime.AddDays(-180))
+            {
+                start = start.Value.AddYears(1);
+                if (end is not null) end = end.Value.AddYears(1);
+            }
             if (start is not null && end is not null && end < start)
                 end = end.Value.AddYears(1);
             return (start, end);
@@ -793,7 +799,8 @@ public sealed partial class ChaoxingApiClient : IDisposable
                 var number = numMatch.Success ? DecodeHtml(numMatch.Groups[1].Value).Trim() : string.Empty;
                 var name = nameMatch.Success ? DecodeHtml(nameMatch.Groups[1].Value).Trim() : string.Empty;
 
-                marks.Add((pos, depth, number, name, int.Parse(countMatch.Groups[1].Value)));
+                if (int.TryParse(countMatch.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedCount))
+                    marks.Add((pos, depth, number, name, parsedCount));
             }
 
             for (var i = 0; i < marks.Count; i++)
@@ -1198,13 +1205,13 @@ public sealed partial class ChaoxingApiClient : IDisposable
     private static int MatchInt(string text, string pattern)
     {
         var m = Regex.Match(text, pattern);
-        return m.Success ? int.Parse(m.Groups[1].Value) : 0;
+        return m.Success && int.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
 
     private static long GetQueryLong(string url, string key)
     {
         var m = Regex.Match(url, $@"[?&]{key}=(\d+)");
-        return m.Success ? long.Parse(m.Groups[1].Value) : 0;
+        return m.Success && long.TryParse(m.Groups[1].Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
 
     private async Task<string> GetAsync(string url, CancellationToken ct,
@@ -1215,20 +1222,36 @@ public sealed partial class ChaoxingApiClient : IDisposable
         req.Headers.TryAddWithoutValidation("User-Agent", DesktopUserAgent);
         req.Headers.TryAddWithoutValidation("Referer", referer);
 
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-        var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ChaoxingApiException("学习通接口请求超时");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ChaoxingApiException($"学习通网络请求失败：{ex.Message}");
+        }
 
-        // 会话失效时超星把列表页重定向回登录页（HTTP 200），同时检查最终 URL 与正文。
-        var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
-        if ((!string.IsNullOrEmpty(finalUrl) && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
-            || text.Contains("<title>登录</title>", StringComparison.Ordinal)
-            || text.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
-            throw new ChaoxingAuthExpiredException("学习通登录态已失效");
+        using (resp)
+        {
+            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
-        if (!resp.IsSuccessStatusCode)
-            throw new ChaoxingApiException($"接口返回 {(int)resp.StatusCode}");
+            // 会话失效时超星把列表页重定向回登录页（HTTP 200），同时检查最终 URL 与正文。
+            var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
+            if ((!string.IsNullOrEmpty(finalUrl) && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+                || text.Contains("<title>登录</title>", StringComparison.Ordinal)
+                || text.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+                throw new ChaoxingAuthExpiredException("学习通登录态已失效");
 
-        return text;
+            if (!resp.IsSuccessStatusCode)
+                throw new ChaoxingApiException($"接口返回 {(int)resp.StatusCode}");
+
+            return text;
+        }
     }
 
     private async Task<string> PostFormAsync(
@@ -1246,19 +1269,35 @@ public sealed partial class ChaoxingApiClient : IDisposable
         req.Headers.TryAddWithoutValidation("Referer", referer);
         req.Headers.TryAddWithoutValidation("X-Requested-With", "XMLHttpRequest");
 
-        using var resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
-        var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await _http.SendAsync(req, ct).ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ChaoxingApiException("学习通接口请求超时");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ChaoxingApiException($"学习通网络请求失败：{ex.Message}");
+        }
 
-        var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
-        if ((!string.IsNullOrEmpty(finalUrl) && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
-            || text.Contains("<title>登录</title>", StringComparison.Ordinal)
-            || text.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
-            throw new ChaoxingAuthExpiredException("学习通登录态已失效");
+        using (resp)
+        {
+            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
 
-        if (!resp.IsSuccessStatusCode)
-            throw new ChaoxingApiException($"接口返回 {(int)resp.StatusCode}");
+            var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
+            if ((!string.IsNullOrEmpty(finalUrl) && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+                || text.Contains("<title>登录</title>", StringComparison.Ordinal)
+                || text.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+                throw new ChaoxingAuthExpiredException("学习通登录态已失效");
 
-        return text;
+            if (!resp.IsSuccessStatusCode)
+                throw new ChaoxingApiException($"接口返回 {(int)resp.StatusCode}");
+
+            return text;
+        }
     }
 
     public void Dispose() => _http.Dispose();

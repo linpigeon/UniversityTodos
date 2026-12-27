@@ -469,17 +469,16 @@ public sealed class AppSettings
     /// <summary>写回磁盘。主题/透明度由界面防抖后调用，壁纸与小组件开关直接调用。</summary>
     public void Save()
     {
-        // 只读保护：见到过更新版本的数据文件时，绝不用当前结构覆盖它。
+        // 只读保护：见到过更新版本的数据文件或正在恢复备份时，绝不用当前结构覆盖它。
         if (DataCompatibility.IsReadOnly) return;
 
-        var json = JsonSerializer.Serialize(this, AppJsonContext.Default.AppSettings);
+        // 序列化放到锁内执行，避免两线程并发保存时旧快照后拿到锁反写覆盖新配置。
         lock (SaveLock)
         {
-            Directory.CreateDirectory(AppPaths.DataDirectory);
-            // 先写临时文件再原子替换：进程中断也不会留下半截 JSON。
-            var temp = Location + ".tmp";
-            File.WriteAllText(temp, json);
-            File.Move(temp, Location, overwrite: true);
+            if (DataCompatibility.IsReadOnly) return;
+            AtomicFileStore.WriteTextSync(
+                Location,
+                () => JsonSerializer.Serialize(this, AppJsonContext.Default.AppSettings));
         }
         Saved?.Invoke();
     }

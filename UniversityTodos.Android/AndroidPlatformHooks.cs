@@ -188,31 +188,64 @@ internal static class AndroidPlatformHooks
     /// 现在轮询到真正读不到为止，并如实报告数量。
     /// </para>
     /// </summary>
+    private static readonly string[] KnownYktCookieNames =
+    [
+        "sessionid",
+        "csrftoken",
+        "login_type",
+        "university_id",
+        "uv_id",
+        "django_language",
+        "xtbz",
+    ];
+
+    /// <summary>
+    /// 精准过期雨课堂相关域的 Cookie（不再调用 <c>RemoveAllCookies</c>），
+    /// 避免把教务系统、校园水电及学习通 6 个子域的持久化 WebView 会话全部误清。
+    /// </summary>
     private static async Task<YktLoginService.CookieClearResult> ClearCookies()
     {
         var cm = global::Android.Webkit.CookieManager.Instance;
         if (cm is null)
             return new YktLoginService.CookieClearResult(0, 0, 0, "CookieManager 不可用");
 
-        var found = CookieNames(cm.GetCookie(YktUrl)).Count;
+        var baseUrl = YktUrl;
+        var origins = new List<string> { baseUrl };
+        if (baseUrl.Equals(YktUrls.ChangjiangBase, StringComparison.OrdinalIgnoreCase))
+            origins.Add("https://changjiang-exam.yuketang.cn");
 
-        // 备份另两路的 WebView 会话，清空后原样写回。
-        var chaoxing = cm.GetCookie(ChaoxingUrl);
-        var pigai = cm.GetCookie(PigaiUrl);
+        var names = new HashSet<string>(KnownYktCookieNames, StringComparer.OrdinalIgnoreCase);
+        foreach (var origin in origins)
+        {
+            foreach (var n in CookieNames(cm.GetCookie(origin)))
+                names.Add(n);
+        }
 
-        cm.RemoveAllCookies(null);
+        var found = CookieNames(cm.GetCookie(baseUrl)).Count;
+        string? hostDomain = null;
+        if (Uri.TryCreate(baseUrl, UriKind.Absolute, out var uri)
+            && uri.Host.EndsWith(".yuketang.cn", StringComparison.OrdinalIgnoreCase))
+        {
+            hostDomain = ".yuketang.cn";
+        }
+
+        foreach (var origin in origins)
+        {
+            foreach (var name in names)
+            {
+                cm.SetCookie(origin, $"{name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/");
+                if (hostDomain is not null)
+                    cm.SetCookie(origin, $"{name}=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0; Path=/; Domain={hostDomain}");
+            }
+        }
         cm.Flush();
 
-        // 等异步删除落地（最多约 1 秒），再复核。
-        for (var i = 0; i < 20 && CookieNames(cm.GetCookie(YktUrl)).Count > 0; i++)
-            await Task.Delay(50);
+        for (var i = 0; i < 10 && CookieNames(cm.GetCookie(baseUrl)).Count > 0; i++)
+            await Task.Delay(40);
 
-        RestoreCookies(cm, ChaoxingUrl, chaoxing);
-        RestoreCookies(cm, PigaiUrl, pigai);
-
-        var remaining = CookieNames(cm.GetCookie(YktUrl)).Count;
+        var remaining = CookieNames(cm.GetCookie(baseUrl)).Count;
         var error = remaining > 0 ? $"仍有 {remaining} 条雨课堂 Cookie 未清除" : null;
-        return new YktLoginService.CookieClearResult(found, remaining, found - remaining, error);
+        return new YktLoginService.CookieClearResult(found, remaining, Math.Max(0, found - remaining), error);
     }
 
     private static List<string> CookieNames(string? raw) =>
@@ -222,17 +255,4 @@ internal static class AndroidPlatformHooks
             .Where(n => n.Length > 0)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
-
-    /// <summary>把整条 Cookie 头按「一条一个 Set-Cookie」写回（CookieManager 不接受整串）。</summary>
-    private static void RestoreCookies(global::Android.Webkit.CookieManager cm, string url, string? raw)
-    {
-        if (string.IsNullOrEmpty(raw)) return;
-        foreach (var part in raw.Split(';', StringSplitOptions.RemoveEmptyEntries))
-        {
-            var pair = part.Trim();
-            if (pair.Length == 0 || !pair.Contains('=')) continue;
-            cm.SetCookie(url, pair);
-        }
-        cm.Flush();
-    }
 }

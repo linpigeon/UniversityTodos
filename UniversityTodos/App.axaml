@@ -1,11 +1,6 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="using:UniversityTodos"
              x:Class="UniversityTodos.App">
-
-    <Application.DataTemplates>
-        <local:ViewLocator/>
-    </Application.DataTemplates>
 
     <!--
       Microsoft To Do 的视觉语言：工作区底色、卡片、单一强调色、细边框、小圆角。
@@ -43,6 +38,7 @@
                     <SolidColorBrush x:Key="TodoInspectorBackground" Color="#F7FBFDFF" />
 
                     <SolidColorBrush x:Key="TodoHover" Color="#0C000000" />
+                    <SolidColorBrush x:Key="TodoSurfaceHover" Color="#F2F5FA" />
                     <SolidColorBrush x:Key="TodoToolHover" Color="#0F000000" />
                     <SolidColorBrush x:Key="TodoRowHover" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="TodoSelected" Color="#E8F1FC" />
@@ -52,7 +48,9 @@
                     <SolidColorBrush x:Key="TodoTextTertiary" Color="#7A7A7A" />
 
                     <SolidColorBrush x:Key="TodoBorder" Color="#18000000" />
+                    <SolidColorBrush x:Key="TodoBorderSubtle" Color="#10000000" />
                     <SolidColorBrush x:Key="TodoOverdue" Color="#C42B1C" />
+                    <SolidColorBrush x:Key="TodoDanger" Color="#C42B1C" />
                     <SolidColorBrush x:Key="TodoSuccess" Color="#0F7B0F" />
                     <SolidColorBrush x:Key="TodoSuccessBackground" Color="#E7F6E7" />
                     <SolidColorBrush x:Key="TodoSourceYktForeground" Color="#005FB8" />
@@ -112,6 +110,7 @@
                     <SolidColorBrush x:Key="TodoInspectorBackground" Color="#F5262A31" />
 
                     <SolidColorBrush x:Key="TodoHover" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="TodoSurfaceHover" Color="#2C303B" />
                     <SolidColorBrush x:Key="TodoToolHover" Color="#16FFFFFF" />
                     <SolidColorBrush x:Key="TodoRowHover" Color="#F2353A44" />
                     <SolidColorBrush x:Key="TodoSelected" Color="#203854" />
@@ -121,7 +120,9 @@
                     <SolidColorBrush x:Key="TodoTextTertiary" Color="#8A909C" />
 
                     <SolidColorBrush x:Key="TodoBorder" Color="#1CFFFFFF" />
+                    <SolidColorBrush x:Key="TodoBorderSubtle" Color="#12FFFFFF" />
                     <SolidColorBrush x:Key="TodoOverdue" Color="#FF99A4" />
+                    <SolidColorBrush x:Key="TodoDanger" Color="#FF99A4" />
                     <SolidColorBrush x:Key="TodoSuccess" Color="#6CCB5F" />
                     <SolidColorBrush x:Key="TodoSuccessBackground" Color="#1D3824" />
                     <SolidColorBrush x:Key="TodoSourceYktForeground" Color="#60CDFF" />

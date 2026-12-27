@@ -132,8 +132,8 @@
                 <Button Grid.Column="2" Classes="star-btn" Classes.starred="{Binding IsStarred}"
                         Click="OnToggleStarClick" VerticalAlignment="Top"
                         ToolTip.Tip="{Binding StarTooltip}">
-                  <TextBlock Classes="icon" Text="&#xF005;" FontSize="13"
-                             Foreground="{DynamicResource TodoWarningBorder}" />
+                  <TextBlock FontFamily="{DynamicResource TodoIconFont}" Text="&#xF005;" FontSize="13"
+                             VerticalAlignment="Center" />
                 </Button>
               </Grid>
 

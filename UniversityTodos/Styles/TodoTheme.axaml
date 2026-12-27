@@ -771,7 +771,27 @@
     <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
+  <Style Selector="Path.sync-spin">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+  </Style>
+  <Style Selector="Path.sync-spin.spinning">
+    <Setter Property="RenderTransformOrigin" Value="50%,50%" />
+    <Style.Animations>
+      <Animation Duration="0:0:0.9" IterationCount="Infinite">
+        <KeyFrame Cue="0%">
+          <Setter Property="RotateTransform.Angle" Value="0" />
+        </KeyFrame>
+        <KeyFrame Cue="100%">
+          <Setter Property="RotateTransform.Angle" Value="360" />
+        </KeyFrame>
+      </Animation>
+    </Style.Animations>
+  </Style>
+
   <Style Selector="TextBlock.icon.spinning">
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+    <Setter Property="TextAlignment" Value="Center" />
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
     <Style.Animations>
       <Animation Duration="0:0:0.9" IterationCount="Infinite">
@@ -872,6 +892,14 @@
     <Setter Property="FontSize" Value="16" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
     <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+
+  <!-- 主按钮与激活态筛选胶囊内的图标自动跟随高对比前景色，避免被 TextBlock.icon 的次要灰覆盖 -->
+  <Style Selector="Button.primary TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccentOnFill}" />
+  </Style>
+  <Style Selector="Button.m3-chip.active TextBlock.icon, Button.filter-chip.active TextBlock.icon, Button.platform-tab.active TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
   </Style>
 
   <Style Selector="TextBlock.icon.large">

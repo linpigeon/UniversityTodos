@@ -60,11 +60,23 @@ public partial class ExamInfoView : UserControl
 
     private void OnCloseClick(object? sender, RoutedEventArgs e) => Vm?.CloseExamInfo();
 
-    private void OnRequestAdaptClick(object? sender, RoutedEventArgs e)
+    /// <summary>移动端系统返回键优先关闭「手动添加考试」弹窗，避免直接退出整页。</summary>
+    public bool CloseOverlaysIfOpen()
+    {
+        if (!ManualExamOverlay.IsVisible) return false;
+        ManualExamOverlay.IsVisible = false;
+        return true;
+    }
+
+    private void OnHeaderImportClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
-        if (vm.GradeActive) vm.OpenGradeInfoImport();
-        else vm.OpenExamInfoImport();
+        if (vm.GradeActive)
+        {
+            vm.OpenGradeInfoImport();
+            return;
+        }
+        OnImportClick(sender, e);
     }
 
     private void OnExamTabClick(object? sender, RoutedEventArgs e)
@@ -162,7 +174,7 @@ public partial class ExamInfoView : UserControl
                 vm.CloseJwImport();
                 _backgroundDialog = null;
             }
-            if (MainViewModel.JwDialogAccessor?.Invoke() == dialog) MainViewModel.JwDialogAccessor = null;
+            if (MainViewModel.JwDialogAccessor?.Invoke()?.Wraps(dialog) == true) MainViewModel.JwDialogAccessor = null;
             if (ReferenceEquals(MainViewModel.JwPageGate, _backgroundGate)) MainViewModel.JwPageGate = null;
         };
 
@@ -234,7 +246,7 @@ public partial class ExamInfoView : UserControl
         var dialog = _backgroundDialog;
         _backgroundDialog = null;
         if (dialog is null) return;
-        if (MainViewModel.JwDialogAccessor?.Invoke() == dialog) MainViewModel.JwDialogAccessor = null;
+        if (MainViewModel.JwDialogAccessor?.Invoke()?.Wraps(dialog) == true) MainViewModel.JwDialogAccessor = null;
         if (ReferenceEquals(MainViewModel.JwPageGate, _backgroundGate)) MainViewModel.JwPageGate = null;
         try { dialog.Close(); } catch (Exception) { }
         try { dialog.Dispose(); } catch (Exception) { }

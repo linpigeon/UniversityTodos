@@ -1,6 +1,7 @@
 'use strict';
 
 const net = require('node:net');
+const dns = require('node:dns');
 const { HuaweiPushClient, notificationContent } = require('./huawei-push.cjs');
 const { isDeviceScopedNotification } = require('./notification-store.cjs');
 
@@ -20,22 +21,69 @@ const PUSH_CATEGORY_LABELS = {
 function isPrivateOrLoopbackIp(ip) {
   const clean = String(ip || '').trim().replace(/^\[|\]$/g, '').toLowerCase();
   if (!clean) return true;
-  if (clean === '::1' || clean === '::' || clean.startsWith('fe80:') || clean.startsWith('fc') || clean.startsWith('fd')) {
+  if (
+    clean === '::1'
+    || clean === '::'
+    || clean.startsWith('fe80:')
+    || clean.startsWith('fe9')
+    || clean.startsWith('fea')
+    || clean.startsWith('feb')
+    || clean.startsWith('fc')
+    || clean.startsWith('fd')
+    || clean.startsWith('ff')
+    || clean.startsWith('64:ff9b:')
+  ) {
     return true;
   }
   if (clean.startsWith('::ffff:')) {
-    return isPrivateOrLoopbackIp(clean.slice(7));
+    const mapped = clean.slice(7);
+    // Node URL 会把 [::ffff:127.0.0.1] 规范化为十六进制形式 ::ffff:7f00:1，需还原为 4 段十进制后再校验。
+    const hexPair = mapped.match(/^([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+    if (hexPair) {
+      const hi = Number.parseInt(hexPair[1], 16);
+      const lo = Number.parseInt(hexPair[2], 16);
+      const dotted = `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+      return isPrivateOrLoopbackIp(dotted);
+    }
+    return isPrivateOrLoopbackIp(mapped);
   }
   const v4 = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (!v4) return false;
   const a = Number(v4[1]);
   const b = Number(v4[2]);
-  if (a === 0 || a === 10 || a === 127) return true;
+  if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
   if (a === 169 && b === 254) return true;
   if (a === 172 && b >= 16 && b <= 31) return true;
   if (a === 192 && b === 168) return true;
   if (a === 100 && b >= 64 && b <= 127) return true;
   return false;
+}
+
+async function assertWebhookDnsAllowed(parsedUrl, options = {}) {
+  const allowPrivate = Boolean(options.allowPrivateWebhooks);
+  const allowedHosts = options.allowedWebhookHosts instanceof Set ? options.allowedWebhookHosts : new Set();
+  const host = String(parsedUrl.hostname || '').trim().toLowerCase().replace(/^\[|\]$/g, '');
+  if (allowPrivate || allowedHosts.has(host)) return;
+  if (net.isIP(host)) {
+    if (isPrivateOrLoopbackIp(host)) {
+      throw Object.assign(new Error(`出于 SSRF 防护，已拒绝内网/本机 Webhook 主机：${host}`), { statusCode: 400 });
+    }
+    return;
+  }
+  let records;
+  try {
+    records = await dns.promises.lookup(host, { all: true, verbatim: true });
+  } catch (_) {
+    throw Object.assign(new Error(`Webhook 主机无法解析：${host}`), { statusCode: 400 });
+  }
+  if (!Array.isArray(records) || records.length === 0) {
+    throw Object.assign(new Error(`Webhook 主机无有效解析记录：${host}`), { statusCode: 400 });
+  }
+  for (const rec of records) {
+    if (isPrivateOrLoopbackIp(rec.address)) {
+      throw Object.assign(new Error(`出于 SSRF 防护，已拒绝解析至内网地址的 Webhook 主机：${host}`), { statusCode: 400 });
+    }
+  }
 }
 
 function isHostBlocked(hostname, { allowPrivateWebhooks = false, allowedWebhookHosts = new Set() } = {}) {
@@ -322,19 +370,27 @@ class WebhookChannelSender {
       };
     }
 
+    const parsedTarget = assertWebhookUrlAllowed(targetUrl, {
+      allowPrivateWebhooks: this.allowPrivateWebhooks,
+      allowedWebhookHosts: this.allowedWebhookHosts,
+    });
+    if (this.fetch === globalThis.fetch) {
+      await assertWebhookDnsAllowed(parsedTarget, {
+        allowPrivateWebhooks: this.allowPrivateWebhooks,
+        allowedWebhookHosts: this.allowedWebhookHosts,
+      });
+    }
+
     const resp = await this.fetch(targetUrl, {
       method: 'POST',
       headers,
       body: JSON.stringify(payload),
+      redirect: 'error',
       signal: AbortSignal.timeout(15000),
     });
     if (!resp.ok) {
-      let detail = `HTTP ${resp.status}`;
-      try {
-        const txt = (await resp.text()).trim();
-        if (txt) detail += `: ${txt.slice(0, 120)}`;
-      } catch (_) {}
-      throw new Error(`${type} 通道投递失败（${detail}）`);
+      // 不回显上游原始响应体，防止将内网或第三方服务响应体泄漏给调用方
+      throw new Error(`${type} 通道投递失败（HTTP ${resp.status}）`);
     }
   }
 }

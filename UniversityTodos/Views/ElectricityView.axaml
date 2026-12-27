@@ -14,9 +14,6 @@
           <TextBlock Text="{Binding UtilitySectionTitle}" FontSize="22" FontWeight="SemiBold"
                      TextTrimming="CharacterEllipsis"
                      Foreground="{DynamicResource TodoTextPrimary}" />
-          <TextBlock Text="{Binding UtilitySectionSubtitle}" FontSize="12"
-                     TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource TodoTextSecondary}" />
         </StackPanel>
         <StackPanel Name="HeaderActions" Grid.Row="0" Grid.Column="1"
                     Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
@@ -40,13 +37,9 @@
         <StackPanel Spacing="14"
                     MaxWidth="{Binding Bounds.Width, ElementName=UtilityScrollViewer}">
 
-          <!-- 顶部加载进度与状态提示 -->
-          <StackPanel Spacing="4">
-            <ProgressBar IsIndeterminate="{Binding Electricity.IsLoading}" Height="3"
-                         IsVisible="{Binding Electricity.IsLoading}" />
-            <TextBlock Text="{Binding Electricity.StatusMessage}" FontSize="12" TextWrapping="Wrap"
-                       Foreground="{DynamicResource TodoTextSecondary}" />
-          </StackPanel>
+          <!-- 顶部加载进度 -->
+          <ProgressBar IsIndeterminate="{Binding Electricity.IsLoading}" Height="3"
+                       IsVisible="{Binding Electricity.IsLoading}" />
 
           <!-- 低电量预警横幅 -->
           <Border Classes="infobar"
@@ -175,9 +168,6 @@
                     <TextBlock Text="宿舍水费" FontSize="15" FontWeight="SemiBold"
                                TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="统一身份认证 · 按学期第一周周一划分" FontSize="11.5"
-                               TextTrimming="CharacterEllipsis"
-                               Foreground="{DynamicResource TodoTextTertiary}" />
                   </StackPanel>
                   <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                     <Button Classes="primary" Content="查询水费" Padding="11,5" FontSize="12"
@@ -191,8 +181,6 @@
 
                 <ProgressBar IsIndeterminate="{Binding Water.IsLoading}" Height="3"
                              IsVisible="{Binding Water.IsLoading}" />
-                <TextBlock Text="{Binding Water.StatusMessage}" FontSize="12" TextWrapping="Wrap"
-                           Foreground="{DynamicResource TodoTextSecondary}" />
 
                 <StackPanel Spacing="10" IsVisible="{Binding Water.HasData}">
                   <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
@@ -283,9 +271,6 @@
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                     <TextBlock Text="用量统计" FontSize="16" FontWeight="SemiBold"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="{Binding UtilityUsage.PeriodSubtitle}" FontSize="11.5"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource TodoTextTertiary}" />
                   </StackPanel>
                 </Grid>
 
@@ -400,8 +385,9 @@
                   </StackPanel>
                 </Border>
 
-                <!-- 用水量柱状图（固定仅按月排列） -->
-                <Border Name="WaterChartCard" Grid.Row="0" Grid.Column="1" Classes="chart-surface">
+                <!-- 用水量柱状图（固定仅按月排列；仅珠科校园服务启用时展示） -->
+                <Border Name="WaterChartCard" Grid.Row="0" Grid.Column="1" Classes="chart-surface"
+                        IsVisible="{Binding ShowWaterService}">
                   <StackPanel Spacing="10">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                       <StackPanel Grid.Column="0" Spacing="1">
@@ -459,10 +445,6 @@
                   </StackPanel>
                 </Border>
               </Grid>
-
-              <TextBlock Text="{Binding UtilityUsage.ChartFootnote}"
-                         FontSize="11" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextTertiary}" />
             </StackPanel>
           </Border>
 
@@ -524,21 +506,6 @@
               <TextBlock Text="{Binding Water.LastUpdatedText}" FontSize="11"
                          Foreground="{DynamicResource TodoTextTertiary}" />
             </StackPanel>
-          </Border>
-
-          <!-- 底部设置入口提示 -->
-          <Border Classes="settings-card" Padding="14,12">
-            <Grid Name="FooterTipGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
-                  ColumnSpacing="12" RowSpacing="8">
-              <TextBlock Grid.Row="0" Grid.Column="0" VerticalAlignment="Center"
-                         FontSize="12" TextWrapping="Wrap"
-                         Foreground="{DynamicResource TodoTextSecondary}"
-                         Text="完美校园学号、低电量预警阈值、默认宿舍与往期水费开关已移至「设置 → 通用 → 宿舍水电费」。" />
-              <Button Name="FooterSettingsButton" Grid.Row="0" Grid.Column="1"
-                      Classes="outline" Content="前往设置" Padding="11,5" FontSize="12"
-                      VerticalAlignment="Center" HorizontalAlignment="Left"
-                      Command="{Binding OpenUtilitySettingsCommand}" />
-            </Grid>
           </Border>
 
         </StackPanel>

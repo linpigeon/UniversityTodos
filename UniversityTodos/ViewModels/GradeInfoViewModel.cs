@@ -18,6 +18,10 @@ public sealed class GradeListItemViewModel
         CourseCodeText = string.IsNullOrWhiteSpace(item.CourseCode) ? "" : $"课程代码 {item.CourseCode}";
         GradeText = string.IsNullOrWhiteSpace(item.GradeText) ? "暂无成绩" : item.GradeText;
         PercentScoreText = item.PercentScore is { } score ? $"{score:0.##} 分" : GradeText;
+        ShowSubGradeText = item.PercentScore is { } numericScore
+                           && !string.IsNullOrWhiteSpace(item.GradeText)
+                           && !string.Equals(item.GradeText.Trim(), numericScore.ToString("0.##"), StringComparison.OrdinalIgnoreCase)
+                           && !string.Equals(item.GradeText.Trim(), PercentScoreText, StringComparison.OrdinalIgnoreCase);
         CreditsText = $"{item.Credits:0.##} 学分";
         GradePointText = $"绩点 {item.GradePoint:0.00}";
         CreditPointText = $"学分绩点 {item.CreditPoint:0.##}";
@@ -41,6 +45,7 @@ public sealed class GradeListItemViewModel
     public string CourseCodeText { get; }
     public string GradeText { get; }
     public string PercentScoreText { get; }
+    public bool ShowSubGradeText { get; }
     public string CreditsText { get; }
     public string GradePointText { get; }
     public string CreditPointText { get; }
@@ -93,11 +98,25 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
     public bool HasItems => Items.Count > 0;
     public bool ShowEmpty => !IsLoading && !HasItems;
     public string TermText => $"{AcademicYear}-{AcademicYear + 1} 学年第 {Semester} 学期";
-    public string CountText => $"{Items.Count} 门课程成绩";
+    public string CountText => $"{Items.Count} 门";
     public string MinimumGraduationCreditsText => $"{Stats.MinimumGraduationCredits:0.##} 学分";
     public string PlannedCourseCountText => $"{Stats.PlannedCourseCount} 门";
     public string EarnedCreditsText => $"{Stats.EarnedCredits:0.##} 学分";
+    public string EarnedCreditsValueText => $"{Stats.EarnedCredits:0.##}";
+    public string GraduationTargetSlashText => Stats.MinimumGraduationCredits > 0
+        ? $" / {Stats.MinimumGraduationCredits:0.##}"
+        : string.Empty;
+    public double CreditProgressPercent => Stats.MinimumGraduationCredits > 0
+        ? Math.Clamp(Stats.EarnedCredits / Stats.MinimumGraduationCredits * 100.0, 0, 100)
+        : 0;
+    public string CreditProgressFooterText => Stats.MinimumGraduationCredits > 0
+        ? $"距毕业还差 {Math.Max(0, Stats.MinimumGraduationCredits - Stats.EarnedCredits):0.##} 学分"
+        : $"最低毕业学分 {Stats.MinimumGraduationCredits:0.##}";
+    public string PlanSummaryFooterText => Stats.MinimumGraduationCredits > 0
+        ? $"计划 {Stats.PlannedCourseCount} 门 · {CreditProgressPercent:0}%"
+        : $"计划 {Stats.PlannedCourseCount} 门";
     public string WeightedGradePointText => Stats.WeightedGradePoint.ToString("0.00");
+    public string AverageScoreValueText => $"{Stats.AverageScore:0.##}";
     public string AverageScoreText => $"{Stats.AverageScore:0.##} 分";
     public string RemainingCreditsText => $"{Math.Max(0, Stats.MinimumGraduationCredits - Stats.EarnedCredits):0.##} 学分";
     public string LastUpdatedText => LastUpdated is { } time
@@ -168,7 +187,13 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
         OnPropertyChanged(nameof(MinimumGraduationCreditsText));
         OnPropertyChanged(nameof(PlannedCourseCountText));
         OnPropertyChanged(nameof(EarnedCreditsText));
+        OnPropertyChanged(nameof(EarnedCreditsValueText));
+        OnPropertyChanged(nameof(GraduationTargetSlashText));
+        OnPropertyChanged(nameof(CreditProgressPercent));
+        OnPropertyChanged(nameof(CreditProgressFooterText));
+        OnPropertyChanged(nameof(PlanSummaryFooterText));
         OnPropertyChanged(nameof(WeightedGradePointText));
+        OnPropertyChanged(nameof(AverageScoreValueText));
         OnPropertyChanged(nameof(AverageScoreText));
         OnPropertyChanged(nameof(RemainingCreditsText));
     }

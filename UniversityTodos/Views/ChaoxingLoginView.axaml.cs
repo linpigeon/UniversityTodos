@@ -105,6 +105,8 @@ public partial class ChaoxingLoginView : UserControl
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        if (MainViewModel.ChaoxingWebViewAccessor?.Invoke() == ChaoxingWebView)
+            MainViewModel.ChaoxingWebViewAccessor = null;
         StopSilentFallback();
         if (Vm is { } vm) vm.PropertyChanged -= OnVmPropertyChanged;
     }

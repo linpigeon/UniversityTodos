@@ -80,6 +80,9 @@ function hashPassword(password) {
   return `scrypt$${SCRYPT_N}$${SCRYPT_R}$${SCRYPT_P}$${salt.toString('base64')}$${dk.toString('base64')}`;
 }
 
+// 预计算的伪哈希，用于用户名不存在时执行同等开销的 scrypt 校验，消除用户名时序枚举差异。
+const DUMMY_PASSWORD_HASH = hashPassword('utodo-timing-equalizer-placeholder-secret');
+
 function verifyPassword(password, storedHash) {
   if (typeof password !== 'string' || typeof storedHash !== 'string') return false;
   const parts = storedHash.split('$');
@@ -629,7 +632,8 @@ class UserStore {
       if (existing) {
         throw httpError(409, '该账号已设置过密码，请使用修改密码功能');
       }
-      const role = this.adminUserIds.has(cleanUserId) || this.reservedUserIds.has(cleanUserId) ? 'admin' : 'user';
+      // 仅 ADMIN_USERS 名单中的用户可获得 admin 角色，绝不因 reservedUserIds 赋予普通静态令牌用户管理员权限。
+      const role = this.adminUserIds.has(cleanUserId) ? 'admin' : 'user';
       const passwordHash = hashPassword(newPassword);
       this.stmtInsertUser.run(
         cleanUserId,
@@ -725,7 +729,10 @@ class UserStore {
     );
 
     const user = this.getUser(userId);
-    if (!user || !verifyPassword(password, user.passwordHash)) {
+    const passwordOk = user
+      ? verifyPassword(password, user.passwordHash)
+      : (verifyPassword(password, DUMMY_PASSWORD_HASH), false);
+    if (!user || !passwordOk) {
       throw httpError(401, '用户名或密码错误');
     }
     if (user.status === 'pending') {
@@ -1243,10 +1250,10 @@ class UserStore {
   }
 
   /**
-   * 管理员删除用户（禁止删除当前管理员自身）；默认清理会话/票据/配对码/头像，
-   * 传入 purgeData=true 时同时清除其云同步与云推送数据。
+   * 管理员删除用户（禁止删除当前管理员自身）；默认彻底清除会话/票据/配对码/头像及云同步/推送/收件箱数据，
+   * 防止同名新注册用户继承前任用户的同步记录与加密凭证。
    */
-  adminDeleteUser(targetUserId, adminUserId, { purgeData = false } = {}) {
+  adminDeleteUser(targetUserId, adminUserId, { purgeData = true } = {}) {
     const cleanTarget = String(targetUserId || '').trim().toLowerCase();
     if (cleanTarget === String(adminUserId || '').trim().toLowerCase()) {
       throw httpError(400, '不能删除当前登录的管理员账号');
@@ -1264,6 +1271,11 @@ class UserStore {
         this.stmtDeleteSyncRecordsForUser.run(cleanTarget);
         this.stmtDeleteUserCursor.run(cleanTarget);
         this.stmtDeletePushDevicesForUser.run(cleanTarget);
+        try {
+          this.db.prepare('DELETE FROM notification_inbox WHERE user_id = ?').run(cleanTarget);
+        } catch (_) {
+          // 独立单测库未初始化 notification_inbox 表时忽略
+        }
       }
       this.stmtDeleteUser.run(cleanTarget);
       this.db.exec('COMMIT');

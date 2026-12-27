@@ -58,6 +58,7 @@ public sealed partial class PigaiApiClient : IDisposable
         _cookieHeader = cookieHeader;
         _http = new HttpClient(new SocketsHttpHandler
         {
+            UseCookies = false,
             AutomaticDecompression = DecompressionMethods.All,
             AllowAutoRedirect = true,
         })

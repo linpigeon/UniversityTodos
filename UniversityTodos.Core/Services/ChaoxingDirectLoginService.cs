@@ -71,7 +71,7 @@ public static class ChaoxingDirectLoginService
                 foreach (Cookie cookie in handler.CookieContainer.GetCookies(uri))
                 {
                     var domain = string.IsNullOrWhiteSpace(cookie.Domain) ? uri.Host : cookie.Domain;
-                    var expires = cookie.Expires == DateTime.MinValue ? (DateTimeOffset?)null : new DateTimeOffset(cookie.Expires);
+                    var expires = YktSession.TryNormalizeCookieExpiry(cookie.Expires);
                     rawCookies.Add((cookie.Name, cookie.Value, domain, expires));
                 }
             }

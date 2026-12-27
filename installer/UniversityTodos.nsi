@@ -19,6 +19,9 @@ Unicode true
 !ifndef APP_VERSION
   !define APP_VERSION "1.4.4"
 !endif
+!ifndef APP_VI_VERSION
+  !define APP_VI_VERSION "${APP_VERSION}.0"
+!endif
 !ifndef PAYLOAD_DIR
   !define PAYLOAD_DIR "publish\trim"
 !endif
@@ -42,7 +45,7 @@ InstallDirRegKey HKCU "${APP_REG_KEY}" "InstallDir"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 
-VIProductVersion "${APP_VERSION}.0"
+VIProductVersion "${APP_VI_VERSION}"
 VIAddVersionKey /LANG=2052 "ProductName" "${APP_NAME}"
 VIAddVersionKey /LANG=2052 "FileDescription" "${APP_NAME} 安装程序"
 VIAddVersionKey /LANG=2052 "FileVersion" "${APP_VERSION}"

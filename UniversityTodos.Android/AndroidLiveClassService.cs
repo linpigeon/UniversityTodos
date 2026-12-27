@@ -29,7 +29,7 @@ internal sealed class AndroidLiveClassService : Service
 {
     internal const string LiveChannelId = "universitytodos.live_class";
     private const string LiveChannelName = "课程实况与云推送保活";
-    private const int LiveNotificationId = 20261225;
+    internal const int LiveNotificationId = 20261225;
     private const string ActionSync = "com.CompanyName.UniversityTodos.action.LIVE_CLASS_SYNC";
     private const string ActionDismiss = "com.CompanyName.UniversityTodos.action.LIVE_CLASS_DISMISS";
 
@@ -216,15 +216,21 @@ internal sealed class AndroidLiveClassService : Service
         catch (Exception) { }
     }
 
+    private volatile bool _destroyed;
+
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
         if (string.Equals(intent?.Action, ActionDismiss, StringComparison.Ordinal))
         {
+            _destroyed = true;
+            try { Interlocked.Exchange(ref _loopCts, null)?.Cancel(); } catch { }
             StopForegroundSafely();
             StopSelf();
             return StartCommandResult.NotSticky;
         }
 
+        _destroyed = false;
+        var promoted = false;
         try
         {
             AndroidPlatformHooks.Register();
@@ -246,12 +252,15 @@ internal sealed class AndroidLiveClassService : Service
                         "空闲",
                         0, 0, false, 0));
                     PromoteForeground(placeholder);
+                    promoted = true;
+                    _destroyed = true;
                     StopForegroundSafely();
                     StopSelf();
                     return StartCommandResult.NotSticky;
                 }
 
                 PromoteForeground(BuildNotification(initial));
+                promoted = true;
             }
             else
             {
@@ -264,6 +273,7 @@ internal sealed class AndroidLiveClassService : Service
                     "同步中",
                     0, 0, false, 0));
                 PromoteForeground(loadingPlaceholder);
+                promoted = true;
             }
 
             RestartLoops();
@@ -271,13 +281,51 @@ internal sealed class AndroidLiveClassService : Service
         }
         catch (Exception)
         {
+            // 兜底满足 Android 8+ StartForegroundService 5 秒内必须调用 StartForeground 的契约，防止 RemoteServiceException
+            if (!promoted)
+            {
+                try
+                {
+                    EnsureChannel();
+                    var fallback = BuildNotification(new LiveClassSnapshot(
+                        LiveClassPhase.StandbyKeepAlive,
+                        "课程实况已停止",
+                        "请稍后重试",
+                        "课程实况",
+                        "已停止",
+                        0, 0, false, 0));
+                    PromoteForeground(fallback);
+                    StopForegroundSafely();
+                }
+                catch { }
+            }
+            _destroyed = true;
             StopSelf();
             return StartCommandResult.NotSticky;
         }
     }
 
+    /// <summary>
+    /// Android 15+（API 35+，当前 targetSdkVersion=36）对 <c>dataSync</c> 前台服务有 6 小时/24 小时硬上限；
+    /// 必须重写 <see cref="OnTimeout(int, ForegroundService)"/> 立刻退出，避免系统强抛 <c>ForegroundServiceDidNotStopInTimeException</c>。
+    /// </summary>
+    public override void OnTimeout(int startId, ForegroundService fgsType)
+    {
+        _destroyed = true;
+        try { Interlocked.Exchange(ref _loopCts, null)?.Cancel(); } catch { }
+        StopForegroundSafely();
+        try
+        {
+            var manager = (NotificationManager?)GetSystemService(Context.NotificationService);
+            manager?.Cancel(LiveNotificationId);
+        }
+        catch { }
+        StopSelf(startId);
+    }
+
     public override void OnDestroy()
     {
+        _destroyed = true;
         CancelLoops();
         base.OnDestroy();
     }
@@ -512,6 +560,10 @@ internal sealed class AndroidLiveClassService : Service
                 var snap = LiveClassNotificationPlanner.Build(
                     schedule, settings, DateTimeOffset.Now, EffectiveSseOnline(_sseOnline));
                 if (snap.Phase == LiveClassPhase.None) return;
+                if (_destroyed || _loopCts is not { IsCancellationRequested: false })
+                    return;
+                if (!settings.AndroidLiveClassNotificationEnabled)
+                    return;
                 var manager = (NotificationManager?)GetSystemService(Context.NotificationService);
                 manager?.Notify(LiveNotificationId, BuildNotification(snap));
             }

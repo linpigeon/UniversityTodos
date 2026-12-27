@@ -43,22 +43,43 @@ public sealed class LocalStateStore : ILocalStateStore
 {
     private readonly string _path;
 
-    /// <summary>同一文件的写入串行化（UI 勾选与「全部已读」可能几乎同时发生）。</summary>
-    private readonly SemaphoreSlim _writeGate = new(1, 1);
-
     public LocalStateStore(string? directory = null)
     {
         var dir = directory ?? AppPaths.DataDirectory;
         _path = Path.Combine(dir, "local-state.json");
     }
 
+    private static LocalState Normalize(LocalState? state)
+    {
+        state ??= new LocalState();
+        state.Done ??= [];
+        state.ReadAnnouncements ??= [];
+        state.Starred ??= [];
+        state.InMyDay ??= [];
+        return state;
+    }
+
     public async Task<LocalState> LoadAsync(CancellationToken ct = default)
+    {
+        var gate = AtomicFileStore.GetGate(_path);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await LoadUnlockedAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task<LocalState> LoadUnlockedAsync(CancellationToken ct)
     {
         if (!File.Exists(_path)) return new LocalState();
         try
         {
             var text = await File.ReadAllTextAsync(_path, ct).ConfigureAwait(false);
-            var state = JsonSerializer.Deserialize(text, AppJsonContext.Default.LocalState) ?? new LocalState();
+            var state = Normalize(JsonSerializer.Deserialize(text, AppJsonContext.Default.LocalState));
             DataCompatibility.Observe(state.SchemaVersion, _path);
             return state;
         }
@@ -68,27 +89,49 @@ public sealed class LocalStateStore : ILocalStateStore
         }
     }
 
+    /// <summary>在按路径互斥锁内执行原子「读-改-写」，防止跨实例并发勾选丢失更新。</summary>
+    public async Task<bool> UpdateAsync(Func<LocalState, bool> mutator, CancellationToken ct = default)
+    {
+        if (DataCompatibility.IsReadOnly) return false;
+        var gate = AtomicFileStore.GetGate(_path);
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (DataCompatibility.IsReadOnly) return false;
+            var state = await LoadUnlockedAsync(ct).ConfigureAwait(false);
+            if (!mutator(state)) return false;
+            var json = JsonSerializer.Serialize(state, AppJsonContext.Default.LocalState);
+            await AtomicFileStore.WriteTextUnlockedAsync(_path, json, ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
     public async Task SaveAsync(LocalState state, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
+        // 在调用方线程先拍下浅快照，避免后台写盘时 UI 线程修改 HashSet 抛 CollectionModified。
+        var snapshot = new LocalState
+        {
+            SchemaVersion = state.SchemaVersion,
+            Done = [.. (state.Done ?? [])],
+            ReadAnnouncements = [.. (state.ReadAnnouncements ?? [])],
+            Starred = [.. (state.Starred ?? [])],
+            InMyDay = [.. (state.InMyDay ?? [])],
+        };
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var json = JsonSerializer.Serialize(state, AppJsonContext.Default.LocalState);
-
-            // 先写临时文件再原子替换：直接覆盖时若进程被杀/断电，会留下半截 JSON，
-            // 下次 LoadAsync 按「损坏」返回空状态 —— 用户的全部勾选与已读会一次性丢失。
-            await _writeGate.WaitAsync(ct).ConfigureAwait(false);
-            try
-            {
-                var tmp = _path + ".tmp";
-                await File.WriteAllTextAsync(tmp, json, ct).ConfigureAwait(false);
-                File.Move(tmp, _path, overwrite: true);
-            }
-            finally
-            {
-                _writeGate.Release();
-            }
+            await AtomicFileStore.WriteTextAsync(
+                _path,
+                () => JsonSerializer.Serialize(snapshot, AppJsonContext.Default.LocalState),
+                ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

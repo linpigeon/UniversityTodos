@@ -20,14 +20,17 @@ namespace UniversityTodos.Android;
 internal sealed class AndroidCloudNotificationJobService : JobService
 {
     private CancellationTokenSource? _cts;
+    private int _stoppedBySystem;
 
     public override bool OnStartJob(JobParameters? @params)
     {
         if (@params is null) return false;
 
+        Interlocked.Exchange(ref _stoppedBySystem, 0);
         var cts = new CancellationTokenSource();
+        var token = cts.Token;
         var prev = Interlocked.Exchange(ref _cts, cts);
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        try { prev?.Cancel(); } catch { }
 
         _ = Task.Run(async () =>
         {
@@ -44,8 +47,8 @@ internal sealed class AndroidCloudNotificationJobService : JobService
                     : settings.CloudSyncUrl.Trim();
 
                 var tokenStore = new CloudSyncTokenStore();
-                var token = await tokenStore.LoadAsync(cts.Token).ConfigureAwait(false);
-                if (token.Length < 32)
+                var authToken = await tokenStore.LoadAsync(token).ConfigureAwait(false);
+                if (authToken.Length < 32)
                     return;
 
                 var notifier = new AndroidNotifier();
@@ -56,12 +59,12 @@ internal sealed class AndroidCloudNotificationJobService : JobService
                 var cursorStore = new CloudNotificationCursorStore();
                 await client.PullAndShowAsync(
                     serverUrl,
-                    token,
+                    authToken,
                     notifier,
                     cursorStore,
                     attribution: "云端后台提醒",
                     deviceId: settings.CloudSyncDeviceId,
-                    ct: cts.Token).ConfigureAwait(false);
+                    ct: token).ConfigureAwait(false);
                 await Widgets.AndroidWidgetUpdater.RefreshAllAsync(this).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
@@ -74,17 +77,23 @@ internal sealed class AndroidCloudNotificationJobService : JobService
             }
             finally
             {
-                try { JobFinished(@params, shouldReschedule); } catch { }
+                Interlocked.CompareExchange(ref _cts, null, cts);
+                cts.Dispose();
+                if (Volatile.Read(ref _stoppedBySystem) == 0)
+                {
+                    try { JobFinished(@params, shouldReschedule); } catch { }
+                }
             }
-        }, cts.Token);
+        });
 
         return true;
     }
 
     public override bool OnStopJob(JobParameters? @params)
     {
+        Interlocked.Exchange(ref _stoppedBySystem, 1);
         var prev = Interlocked.Exchange(ref _cts, null);
-        try { prev?.Cancel(); prev?.Dispose(); } catch { }
+        try { prev?.Cancel(); } catch { }
         return true;
     }
 }

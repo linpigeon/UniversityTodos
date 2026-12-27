@@ -217,12 +217,12 @@ public static class UniversalAcademicParser
         matchedStructuredTable = false;
         var items = new List<ExamInfo>();
 
-        foreach (Match tableMatch in TableRegex.Matches(html))
+        foreach (var tableInner in ExtractBalancedTables(html))
         {
-            var rows = ExtractTableRows(tableMatch.Groups[1].Value);
+            var rows = ExtractTableRows(tableInner);
             if (rows.Count < 2) continue;
 
-            // 在前 3 行中寻找有效表头（部分教务第 1 行是合并大标题）
+            // 在前 10 行中寻找有效表头（部分教务上方有标题/筛选行）
             var headerRowIdx = -1;
             var colName = -1;
             var colTime = -1;
@@ -235,7 +235,7 @@ public static class UniversalAcademicParser
             var colCode = -1;
             var colRemark = -1;
 
-            for (var r = 0; r < Math.Min(3, rows.Count); r++)
+            for (var r = 0; r < Math.Min(10, rows.Count); r++)
             {
                 var headers = rows[r];
                 var cn = FindHeaderIndex(headers, AcademicRulesService.MergeHeaderKeywords("exam", "courseName", "课程名称", "课程名", "考试课程", "课程", "科目"));
@@ -523,9 +523,9 @@ public static class UniversalAcademicParser
         matchedStructuredTable = false;
         var items = new List<GradeInfo>();
 
-        foreach (Match tableMatch in TableRegex.Matches(html))
+        foreach (var tableInner in ExtractBalancedTables(html))
         {
-            var rows = ExtractTableRows(tableMatch.Groups[1].Value);
+            var rows = ExtractTableRows(tableInner);
             if (rows.Count < 2) continue;
 
             var headerRowIdx = -1;
@@ -543,7 +543,7 @@ public static class UniversalAcademicParser
             var colTeacher = -1;
             var colCollege = -1;
 
-            for (var r = 0; r < Math.Min(3, rows.Count); r++)
+            for (var r = 0; r < Math.Min(10, rows.Count); r++)
             {
                 var headers = rows[r];
                 var cn = FindHeaderIndex(headers, AcademicRulesService.MergeHeaderKeywords("grade", "courseName", "课程名称", "课程名", "课程"));
@@ -658,9 +658,38 @@ public static class UniversalAcademicParser
     // 公共解析辅助工具
     // =========================================================================
 
-    private static readonly Regex TableRegex = new(@"<table\b[^>]*>([\s\S]*?)</table>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    private static readonly Regex TableTagRegex = new(@"</?table\b[^>]*>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex RowRegex = new(@"<tr\b[^>]*>([\s\S]*?)</tr>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
     private static readonly Regex CellRegex = new(@"<t[hd]\b[^>]*>([\s\S]*?)</t[hd]>", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+    /// <summary>
+    /// 栈式提取平衡的 <c>&lt;table&gt;...&lt;/table&gt;</c> 内部 HTML（最内层优先），
+    /// 避免外层布局表把内层成绩/考试表格截断。
+    /// </summary>
+    internal static List<string> ExtractBalancedTables(string html)
+    {
+        var results = new List<string>();
+        if (string.IsNullOrEmpty(html)) return results;
+
+        var openStack = new Stack<int>();
+        foreach (Match m in TableTagRegex.Matches(html))
+        {
+            if (m.Value.StartsWith("</", StringComparison.Ordinal))
+            {
+                if (openStack.Count > 0)
+                {
+                    var contentStart = openStack.Pop();
+                    if (m.Index >= contentStart)
+                        results.Add(html[contentStart..m.Index]);
+                }
+            }
+            else
+            {
+                openStack.Push(m.Index + m.Length);
+            }
+        }
+        return results;
+    }
 
     private static List<List<string>> ExtractTableRows(string tableInnerHtml)
     {
@@ -677,6 +706,15 @@ public static class UniversalAcademicParser
 
     private static int FindHeaderIndex(IReadOnlyList<string> headers, params string[] keywords)
     {
+        // 先做精确匹配，避免左侧「成绩标识」「课程编号」误命中「成绩」「课程」。
+        foreach (var kw in keywords)
+        {
+            for (var i = 0; i < headers.Count; i++)
+            {
+                if (string.Equals(headers[i].Trim(), kw, StringComparison.OrdinalIgnoreCase))
+                    return i;
+            }
+        }
         foreach (var kw in keywords)
         {
             for (var i = 0; i < headers.Count; i++)
@@ -722,6 +760,20 @@ public static class UniversalAcademicParser
         var m6 = Regex.Match(s, @"^(20\d{2})0?([123])$");
         if (m6.Success && int.TryParse(m6.Groups[1].Value, out var yr6) && int.TryParse(m6.Groups[2].Value, out var sem6))
             return (yr6, sem6);
+
+        // 形如 2025-1 / 2025-2 / 2025秋（独立学年+学期列拼出的单年格式）
+        var mSingle = Regex.Match(s, @"^(20\d{2})\s*[-–~/]?\s*([123一二三秋春夏])$");
+        if (mSingle.Success && int.TryParse(mSingle.Groups[1].Value, out var yrS))
+        {
+            var semS = mSingle.Groups[2].Value switch
+            {
+                "1" or "一" or "秋" => 1,
+                "2" or "二" or "春" => 2,
+                "3" or "三" or "夏" => 3,
+                _ => fallbackSemester,
+            };
+            return (yrS, semS);
+        }
 
         return (fallbackYear, fallbackSemester);
     }

@@ -4,6 +4,7 @@ using Android.App;
 using Android.Appwidget;
 using Android.Content;
 using Android.Graphics;
+using Android.OS;
 using Android.Views;
 using Android.Widget;
 using AndroidX.Core.Content;
@@ -21,7 +22,6 @@ namespace UniversityTodos.Android.Widgets;
     Exported = true)]
 [IntentFilter([
     AppWidgetManager.ActionAppwidgetUpdate,
-    ActionRefresh,
 ])]
 [MetaData("android.appwidget.provider", Resource = "@xml/widget_todo_mini_info")]
 public sealed class TodoMiniWidgetProvider : AppWidgetProvider
@@ -101,6 +101,33 @@ public sealed class TodoMiniWidgetProvider : AppWidgetProvider
         });
     }
 
+    public override void OnAppWidgetOptionsChanged(
+        Context? context,
+        AppWidgetManager? appWidgetManager,
+        int appWidgetId,
+        Bundle? newOptions)
+    {
+        base.OnAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
+        if (context is null || appWidgetManager is null) return;
+
+        var appCtx = context.ApplicationContext ?? context;
+        var pending = GoAsync();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                AndroidPlatformHooks.Register();
+                await RenderWidgetsAsync(appCtx, appWidgetManager, [appWidgetId], optionsOverride: newOptions)
+                    .ConfigureAwait(false);
+            }
+            catch (Exception) { }
+            finally
+            {
+                try { pending?.Finish(); } catch { }
+            }
+        });
+    }
+
     public override void OnDeleted(Context? context, int[]? appWidgetIds)
     {
         base.OnDeleted(context, appWidgetIds);
@@ -117,7 +144,8 @@ public sealed class TodoMiniWidgetProvider : AppWidgetProvider
         Context context,
         AppWidgetManager manager,
         int[] widgetIds,
-        TodoWidgetSnapshot? preloadedSnapshot = null)
+        TodoWidgetSnapshot? preloadedSnapshot = null,
+        Bundle? optionsOverride = null)
     {
         if (widgetIds.Length == 0) return;
 
@@ -128,14 +156,20 @@ public sealed class TodoMiniWidgetProvider : AppWidgetProvider
 
         foreach (var widgetId in widgetIds)
         {
-            var views = BuildRemoteViews(context, widgetId, snapshot);
+            var views = BuildRemoteViews(context, manager, widgetId, snapshot, optionsOverride);
             manager.UpdateAppWidget(widgetId, views);
         }
     }
 
-    private static RemoteViews BuildRemoteViews(Context context, int widgetId, TodoWidgetSnapshot snapshot)
+    private static RemoteViews BuildRemoteViews(
+        Context context,
+        AppWidgetManager manager,
+        int widgetId,
+        TodoWidgetSnapshot snapshot,
+        Bundle? optionsOverride = null)
     {
         var views = new RemoteViews(context.PackageName, Resource.Layout.widget_todo_mini);
+        AndroidWidgetUpdater.ApplyCompactSquarePadding(context, manager, widgetId, views, optionsOverride);
 
         views.SetTextViewText(Resource.Id.widget_mini_count, snapshot.TotalPendingCount.ToString());
         if (snapshot.OverdueCount > 0 && !string.IsNullOrWhiteSpace(snapshot.OverdueBadge))
@@ -158,8 +192,6 @@ public sealed class TodoMiniWidgetProvider : AppWidgetProvider
         if (quickAddPi is not null)
             views.SetOnClickPendingIntent(Resource.Id.widget_quick_add, quickAddPi);
 
-        var secondaryColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_text_secondary));
-        var dangerColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_danger_text));
         var defaultAccent = new Color(ContextCompat.GetColor(context, Resource.Color.widget_accent));
 
         if (snapshot.Rows.Count == 0)
@@ -186,7 +218,9 @@ public sealed class TodoMiniWidgetProvider : AppWidgetProvider
                 views.SetViewVisibility(RowIds[i], ViewStates.Visible);
                 views.SetTextViewText(TitleIds[i], row.DisplayTitle);
                 views.SetTextViewText(DueIds[i], row.DueText);
-                views.SetTextColor(DueIds[i], row.IsOverdue ? dangerColor : secondaryColor);
+                AndroidWidgetUpdater.SetDynamicTextColor(
+                    views, context, DueIds[i],
+                    row.IsOverdue ? Resource.Color.widget_danger_text : Resource.Color.widget_text_secondary);
 
                 var barColor = AndroidWidgetUpdater.ParseHexColor(row.AccentHex, defaultAccent);
                 views.SetInt(BarIds[i], "setColorFilter", barColor.ToArgb());

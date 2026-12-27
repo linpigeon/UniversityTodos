@@ -48,9 +48,9 @@ public partial class TodoListView : UserControl
 
     private void UpdateScrollLayout()
     {
-        // 桌面端与移动端统一让 TodoItemsControl 留在有限高度的 TodoListHost 中，
-        // 保证 VirtualizingStackPanel 在 Android 上也真正按视口虚拟化（仅实例化当前可见的 ~8-12 行）。
-        ScrollViewer.SetVerticalScrollBarVisibility(TodoItemsControl, ScrollBarVisibility.Auto);
+        // 桌面端与移动端统一让 TodoItemsControl 留在有限高度的 TodoItemsScroller 中，
+        // 保证 VirtualizingStackPanel 在 Android 上也真正按视口虚拟化（零 ListBoxItem 封装开销）。
+        TodoItemsScroller.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         UpdateScrollHostVisibility();
         OverviewCardsItems.ItemsPanel = DrawerMode
             ? OverviewMobilePanelTemplate
@@ -300,32 +300,39 @@ public partial class TodoListView : UserControl
 
         try
         {
-            if (TopLevel.GetTopLevel(this) is Window w &&
-                !await MessageBox.ConfirmAsync(w, "全部标记为已读",
-                    "雨课堂只提供「全部已读」接口，没有单条已读。这会把通知中心里所有未读一次清空。继续吗？"))
+            if (!await SettingsViewActions.ConfirmAsync(
+                    this,
+                    "全部标记为已读",
+                    "将把当前所有未读公告标记为已读（若已登录雨课堂，也会同步清空雨课堂通知中心未读）。继续吗？",
+                    "全部已读",
+                    "取消"))
                 return;
 
             var result = await vm.MarkAllReadAsync();
-            if (TopLevel.GetTopLevel(this) is not Window w2) return;
 
             if (!result.LocalApplied)
             {
-                await MessageBox.ShowAsync(w2, "标记已读失败",
-                    $"本应用的已读状态都没能更新：{result.RemoteFailureReason ?? "未知原因"}");
+                await SettingsViewActions.NotifyAsync(this, vm, "标记已读失败",
+                    $"本应用的已读状态未能更新：{result.RemoteFailureReason ?? "未知原因"}");
                 return;
             }
 
-            if (result.RemoteSynced) return;
+            if (result.RemoteSynced)
+            {
+                vm.ShowToast("已全部标记为已读");
+                return;
+            }
 
             if (result.AuthExpired)
             {
-                await MessageBox.ShowAsync(w2, "已标记，但雨课堂未同步",
+                await SettingsViewActions.NotifyAsync(this, vm, "已标记，但雨课堂未同步",
                     $"本应用内已标记为已读。但雨课堂登录态已失效（{result.RemoteFailureReason}），"
                     + "那边的通知中心没有清掉。到「设置 → 账号」重新登录后可再试一次。");
                 return;
             }
 
             vm.SyncStatus = $"已在本地标记为已读；雨课堂未接受同步：{result.RemoteFailureReason}";
+            vm.ShowToast("已在本地全部标为已读（雨课堂同步未成功）");
         }
         catch (Exception ex)
         {
@@ -333,26 +340,27 @@ public partial class TodoListView : UserControl
         }
     }
 
-    private void OnCheckboxClick(object? sender, RoutedEventArgs e)
+    private void OnCheckCircleTapped(object? sender, TappedEventArgs e)
     {
         if (Vm is not { } vm) return;
-
-        if (sender is ToggleButton cb && cb.DataContext is TodoItemViewModel item)
+        if (sender is Control { DataContext: TodoItemViewModel item })
         {
             e.Handled = true;
-            _ = vm.ToggleDoneAsync(item);
-            // 防止 ToggleButton 内部本地值覆盖 Mode=OneWay 绑定
-            cb.SetCurrentValue(ToggleButton.IsCheckedProperty, item.IsCheckedForDisplay);
+            if (item.CanToggleDone)
+                _ = vm.ToggleDoneAsync(item);
         }
     }
 
-    private async void OnStarClick(object? sender, RoutedEventArgs e)
+    private async void OnStarTapped(object? sender, TappedEventArgs e)
     {
         if (Vm is not { } vm) return;
         try
         {
             if (sender is Control { DataContext: TodoItemViewModel item })
+            {
+                e.Handled = true;
                 await vm.ToggleStarAsync(item);
+            }
         }
         catch (Exception ex)
         {

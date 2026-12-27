@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using Android.App;
 using Android.Content;
 using UniversityTodos.Services;
@@ -32,7 +33,21 @@ internal sealed class AndroidLocalAlarmReceiver : BroadcastReceiver
                 string.IsNullOrWhiteSpace(title) ? "大学事项综合待办" : title,
                 body ?? string.Empty,
                 string.IsNullOrWhiteSpace(attribution) ? "本地精准提醒" : attribution));
-            Widgets.AndroidWidgetUpdater.RefreshAll(context);
+
+            var appCtx = context.ApplicationContext ?? context;
+            var pending = GoAsync();
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await Widgets.AndroidWidgetUpdater.RefreshAllAsync(appCtx).ConfigureAwait(false);
+                }
+                catch (Exception) { }
+                finally
+                {
+                    try { pending?.Finish(); } catch { }
+                }
+            });
         }
         catch (Exception)
         {

@@ -125,8 +125,9 @@ public static class ZhengfangParser
             var m = System.Text.RegularExpressions.Regex.Match(stripped, @"^(\d+)(?:-(\d+))?$");
             if (!m.Success) return [];   // 任一段对不上 → 整串不是周次
 
-            var start = int.Parse(m.Groups[1].Value);
-            var end = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : start;
+            if (!int.TryParse(m.Groups[1].Value, out var start)) return [];
+            var end = start;
+            if (m.Groups[2].Success && !int.TryParse(m.Groups[2].Value, out end)) return [];
             if (start < 1 || end < start) return [];
             if (start > Timetable.MaxWeek || end > Timetable.MaxWeek) return [];
             // 单周独立补课（如 15周）如果被外部共享单双周误判成冲突奇偶，回归 Every 以免该周消失。
@@ -225,18 +226,19 @@ public static class ZhengfangParser
         var range = System.Text.RegularExpressions.Regex.Match(body, @"^(\d+)-(\d+)$");
         if (range.Success)
         {
-            start = int.Parse(range.Groups[1].Value);
-            end = int.Parse(range.Groups[2].Value);
+            if (!int.TryParse(range.Groups[1].Value, out start) || !int.TryParse(range.Groups[2].Value, out end))
+                return null;
         }
         else if (body.Length == 4 && body.All(char.IsAsciiDigit))
         {
             // 正方部分版本把「1-2 节」写成 0102。
-            start = int.Parse(body[..2]);
-            end = int.Parse(body[2..]);
+            if (!int.TryParse(body[..2], out start) || !int.TryParse(body[2..], out end))
+                return null;
         }
         else if (body.All(char.IsAsciiDigit))
         {
-            start = end = int.Parse(body);
+            if (!int.TryParse(body, out start)) return null;
+            end = start;
         }
         else
         {
@@ -669,7 +671,7 @@ public static class ZhengfangParser
                 }
                 else
                 {
-                    var doc = JsonDocument.Parse(raw);
+                    using var doc = JsonDocument.Parse(raw);
                     if (doc.RootElement.ValueKind == JsonValueKind.Object
                         && doc.RootElement.TryGetProperty("kbList", out var kbList))
                     {

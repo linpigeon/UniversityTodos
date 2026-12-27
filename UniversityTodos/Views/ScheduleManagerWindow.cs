@@ -38,6 +38,19 @@ internal static class ScheduleManagerWindow
         var file = new ScheduleFile
         {
             Items = source.Items.Select(Clone).ToList(),
+            Overrides = (source.Overrides ?? []).Select(CloneOverride).ToList(),
+            TotalWeeks = Math.Clamp(source.TotalWeeks <= 0 ? 20 : source.TotalWeeks, 1, Timetable.MaxWeek),
+            ActiveTimetableId = string.IsNullOrWhiteSpace(source.ActiveTimetableId) ? "default" : source.ActiveTimetableId,
+            Timetables = (source.Timetables ?? []).Select(t => new NamedTimetable
+            {
+                Id = t.Id,
+                Name = t.Name,
+                Term = t.Term,
+                TermStartDate = t.TermStartDate,
+                TotalWeeks = t.TotalWeeks,
+                Items = (t.Items ?? []).Select(Clone).ToList(),
+                Overrides = (t.Overrides ?? []).Select(CloneOverride).ToList(),
+            }).ToList(),
             Periods = Timetable.ClonePeriods(source.Periods),
             PeriodSchedules = Timetable.NormalizePeriodSchedules(source.PeriodSchedules, source.Periods),
         };
@@ -664,6 +677,22 @@ internal static class ScheduleManagerWindow
         StartTime = item.StartTime,
         EndTime = item.EndTime,
         Term = item.Term,
+        CustomColor = item.CustomColor,
+        Credit = item.Credit,
+        Note = item.Note,
+    };
+
+    private static ScheduleOverride CloneOverride(ScheduleOverride ov) => new()
+    {
+        Id = ov.Id,
+        Date = ov.Date,
+        Kind = ov.Kind,
+        ScheduleItemId = ov.ScheduleItemId,
+        SubstituteWeekday = ov.SubstituteWeekday,
+        OverrideLocation = ov.OverrideLocation,
+        OverrideStartPeriod = ov.OverrideStartPeriod,
+        OverrideEndPeriod = ov.OverrideEndPeriod,
+        Note = ov.Note,
     };
 
     private static string DisplayText(ScheduleItem item)

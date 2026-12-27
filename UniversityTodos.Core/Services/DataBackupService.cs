@@ -122,7 +122,30 @@ public static class DataBackupService
 
                 // 在写入前登记，目标被部分覆盖后抛出异常时也必须回滚。
                 changed.Add((target, backupPath));
-                File.Copy(tempPath, target, overwrite: true);
+                var atomicTmp = $"{target}.{Guid.NewGuid():N}.restore.tmp";
+                try
+                {
+                    File.Copy(tempPath, atomicTmp, overwrite: true);
+                    File.Move(atomicTmp, target, overwrite: true);
+                }
+                finally
+                {
+                    try { if (File.Exists(atomicTmp)) File.Delete(atomicTmp); } catch { }
+                }
+            }
+
+            // 清理不在备份包内的白名单业务文件及旧云同步游标状态，防止恢复后残留新数据或游标错位。
+            var toRemove = BusinessFiles
+                .Where(n => !seen.Contains(n))
+                .Append("cloud-sync-state.json");
+            foreach (var name in toRemove)
+            {
+                var target = Path.Combine(dir, name);
+                if (!File.Exists(target)) continue;
+                var backupPath = Path.Combine(stagingDir, "removed-" + name);
+                File.Copy(target, backupPath, overwrite: true);
+                changed.Add((target, backupPath));
+                File.Delete(target);
             }
 
             return staged.Count;

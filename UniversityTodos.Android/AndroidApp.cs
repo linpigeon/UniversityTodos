@@ -18,26 +18,31 @@ public class AndroidApp : AvaloniaAndroidApplication<App>
     protected AndroidApp(IntPtr javaReference, JniHandleOwnership transfer)
         : base(javaReference, transfer)
     {
-        AndroidPlatformHooks.Register();
-        // 注入移动端外壳（抽屉式布局）：MainView 用它替换共享项目里的桌面三栏外壳。
-        // 外壳本身在共享项目里（UniversityTodos.Views.MobileShellView），
-        // 平台的差异通过 IPlatformServices 注入，见 PrepareExamWebSession。
+        // 不依赖 Android Context 的静态委托在构造函数先就位
         App.MobileShellFactory = () => new UniversityTodos.Views.MobileShellView();
-        // Material 主题：只在 Android 头挂上，桌面端该钩子保持 null（仍用 Fluent）。
         App.MobileThemeHook = UniversityTodos.Views.MobileMaterialTheme.Apply;
-        // 平台服务：浏览器、雨课堂 App 跳转与 APK 系统安装器。
+    }
+
+    public override void OnCreate()
+    {
+        base.OnCreate();
+        // 必须在 base.OnCreate() 之后初始化：此时 Application.Context 已完成 AttachBaseContext，
+        // 避免新装首次启动时 AndroidNotifier 创建通知渠道抛 NRE 被静默吞掉。
+        AndroidPlatformHooks.Register();
         ViewModels.MainViewModel.PlatformServices = new AndroidPlatformServices();
-        // 系统通知：Android 原生通知通道；权限由 MainActivity 在 Android 13+ 请求。
         ViewModels.MainViewModel.Notifier = new AndroidNotifier();
     }
 
     public override void OnTrimMemory(TrimMemory level)
     {
         base.OnTrimMemory(level);
-        // 退后台或系统内存吃紧时，释放隐藏的子页面缓存并温和归还 Mono 闲置堆内存
-        if (level >= TrimMemory.UiHidden)
+        // TrimMemory 枚举值：RunningModerate=5, RunningLow=10, RunningCritical=15, UiHidden=20, Background=40, Moderate=60, Complete=80。
+        // 仅在真正前台危急（RunningCritical）或系统后台明显施压（>= Background）时才激进释放隐藏课表缓存，
+        // 避免每次正常退后台（UiHidden=20）误命中 >= RunningLow(10) 而反复重建课表树。
+        var foregroundPressure = level is TrimMemory.RunningLow or TrimMemory.RunningCritical;
+        if (foregroundPressure || level >= TrimMemory.UiHidden)
         {
-            var aggressive = level >= TrimMemory.RunningLow || level >= TrimMemory.Moderate;
+            var aggressive = level == TrimMemory.RunningCritical || level >= TrimMemory.Background;
             UniversityTodos.Views.MobileShellView.NotifyPlatformTrimMemory(aggressive);
             if (aggressive || level == TrimMemory.UiHidden)
             {

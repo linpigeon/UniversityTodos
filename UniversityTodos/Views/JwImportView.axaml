@@ -61,10 +61,6 @@
                       Click="OnStartManualUrlClick" />
             </Grid>
             <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
-              <Button Classes="outline" Content="导入 WakeUp (.wakeup_schedule)" Padding="9,4" FontSize="11.5"
-                      Click="OnImportWakeUpClick" />
-              <Button Classes="outline" Content="导入日历 (.ics)" Padding="9,4" FontSize="11.5"
-                      Click="OnImportIcsClick" />
               <Button Classes="outline" Content="申请本校适配…" Padding="9,4" FontSize="11.5"
                       Click="OnOpenAdaptFeedbackClick"
                       ToolTip.Tip="找不到学校或解析异常时，脱敏提交页面 HTML 申请官方适配" />
@@ -72,7 +68,7 @@
           </StackPanel>
         </Border>
 
-        <!-- 高校索引搜索与分类筛选 -->
+        <!-- 高校索引搜索 -->
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBox Grid.Column="0"
                    Text="{Binding SchoolIndexSearchQuery, Mode=TwoWay}"
@@ -83,29 +79,9 @@
                   ToolTip.Tip="在线刷新高校索引与热更新适配资源（课表 / 考试 / 成绩，免重装软件生效）" />
         </Grid>
 
-        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-          <WrapPanel Grid.Column="0" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6" VerticalAlignment="Center">
-            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatAllActive, Mode=OneWay}"
-                          Tag="all" Click="OnCategoryChipClick">
-              <TextBlock Text="全部" FontSize="11.5" />
-            </ToggleButton>
-            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatGeneralActive, Mode=OneWay}"
-                          Tag="general" Click="OnCategoryChipClick">
-              <TextBlock Text="通用教务" FontSize="11.5" />
-            </ToggleButton>
-            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatUndergradActive, Mode=OneWay}"
-                          Tag="undergrad" Click="OnCategoryChipClick">
-              <TextBlock Text="本科/专科" FontSize="11.5" />
-            </ToggleButton>
-            <ToggleButton Classes="tt-toggle" IsChecked="{Binding SchoolCatPostgradActive, Mode=OneWay}"
-                          Tag="postgrad" Click="OnCategoryChipClick">
-              <TextBlock Text="研究生" FontSize="11.5" />
-            </ToggleButton>
-          </WrapPanel>
-          <TextBlock Grid.Column="1" Text="{Binding SchoolIndexSummary}" FontSize="11"
-                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                     Foreground="{DynamicResource TodoTextTertiary}" />
-        </Grid>
+        <TextBlock Text="{Binding SchoolIndexSummary}" FontSize="11.5"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TodoTextTertiary}" />
 
         <!-- 已选高校的适配器详情卡片 -->
         <Border Classes="detail-card" Padding="12"
@@ -244,13 +220,9 @@
                   ToolTip.Tip="抓取当前教务页 HTML 并自动本地脱敏后提交适配申请" />
         </WrapPanel>
 
-        <!-- 全国高校通用补充导入：WakeUp / ICS / 自定义 JS 适配脚本 -->
+        <!-- 自定义 JS 适配脚本 -->
         <WrapPanel Orientation="Horizontal" HorizontalAlignment="Center" ItemSpacing="8" LineSpacing="8"
                    IsVisible="{Binding IsJwImportForTimetable}">
-          <Button Classes="outline" Content="导入 WakeUp (.wakeup_schedule)" Padding="10,6" FontSize="12"
-                  Click="OnImportWakeUpClick" />
-          <Button Classes="outline" Content="导入日历 (.ics)" Padding="10,6" FontSize="12"
-                  Click="OnImportIcsClick" />
           <Button Classes="outline" Content="自定义 JS 适配脚本 ▾" Padding="10,6" FontSize="12"
                   Click="OnToggleAdapterScriptClick" />
         </WrapPanel>
@@ -404,6 +376,38 @@
           </WrapPanel>
         </StackPanel>
       </ScrollViewer>
+    </Grid>
+  </Border>
+
+  <!-- Android 端内嵌全屏教务 WebView：挂载在当前前台 MainActivity 中，避免独立 AndroidWebViewDialogActivity
+       持有的 WebView Context 指向后台 Activity 导致 HTML <select> 原生下拉框无法弹出。 -->
+  <Border Name="AndroidWebOverlay" IsVisible="False"
+          Background="{DynamicResource TodoDialogBackground}">
+    <Grid RowDefinitions="Auto,*">
+      <Border Grid.Row="0" Background="{DynamicResource TodoSurface}"
+              BorderBrush="{DynamicResource TodoBorder}" BorderThickness="0,0,0,1"
+              Padding="6,6,8,6">
+        <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="4">
+          <Button Grid.Column="0" Classes="tool" Width="40" Height="40"
+                  Click="OnAndroidWebBackClick" ToolTip.Tip="返回上一页">
+            <TextBlock Classes="icon" Text="&#xF060;" FontSize="15" />
+          </Button>
+          <TextBlock Grid.Column="1" Name="AndroidWebTitleText"
+                     Text="教务系统" FontSize="15.5" FontWeight="SemiBold"
+                     VerticalAlignment="Center" Margin="4,0"
+                     TextTrimming="CharacterEllipsis"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <Button Grid.Column="2" Classes="tool" Width="38" Height="38"
+                  Click="OnAndroidWebRefreshClick" ToolTip.Tip="刷新页面">
+            <TextBlock Classes="icon" Text="&#xF021;" FontSize="14" />
+          </Button>
+          <Button Grid.Column="3" Classes="tool" Width="38" Height="38"
+                  Click="OnAndroidWebCloseClick" ToolTip.Tip="关闭教务页面">
+            <TextBlock Classes="icon" Text="&#xF00D;" FontSize="15" />
+          </Button>
+        </Grid>
+      </Border>
+      <Panel Name="AndroidWebHost" Grid.Row="1" />
     </Grid>
   </Border>
   </Panel>

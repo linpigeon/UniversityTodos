@@ -93,6 +93,7 @@ public static class AndroidWidgetDataBuilder
 {
     public const int MaxScheduleRows = 4;
     public const int MaxTodoRows = 4;
+    public const int MaxScrollableTodoRows = 30;
 
     /// <summary>从本地数据目录读取课表与设置，构建今日（0）或明日（1）课表小组件快照。</summary>
     public static async Task<ScheduleWidgetSnapshot> LoadScheduleSnapshotAsync(
@@ -214,7 +215,8 @@ public static class AndroidWidgetDataBuilder
     public static async Task<TodoWidgetSnapshot> LoadTodoSnapshotAsync(
         DateTimeOffset? now = null,
         string? dataDir = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int maxRows = MaxTodoRows)
     {
         var cacheStore = new TodoCacheStore(dataDir);
         var manualStore = new ManualTodoStore(dataDir);
@@ -229,11 +231,16 @@ public static class AndroidWidgetDataBuilder
             await cacheTask.ConfigureAwait(false),
             await manualTask.ConfigureAwait(false),
             await localStateTask.ConfigureAwait(false),
-            now ?? DateTimeOffset.Now);
+            now ?? DateTimeOffset.Now,
+            maxRows);
     }
 
+    /// <summary>同进程内小组件完成某条待办后的即时回调（用于前台 MainViewModel 立刻同步内存状态）。</summary>
+    public static event Action<string>? WidgetTodoMarkedDone;
+
     /// <summary>
-    /// 在小组件上直接勾选完成某条待办：将 <paramref name="itemId"/> 原子写入 <c>local-state.json</c> 的 <c>Done</c> 集合。
+    /// 在小组件上直接勾选完成某条待办：将 <paramref name="itemId"/> 原子写入 <c>local-state.json</c> 的 <c>Done</c> 集合，
+    /// 并同步登记到云同步离线脏队列（防止应用被杀期间勾选的记录漏推云端）。
     /// 返回 <c>true</c> 表示本次新写入完成标记，<c>false</c> 表示参数非法或早已完成。
     /// </summary>
     public static async Task<bool> MarkTodoDoneFromWidgetAsync(
@@ -242,12 +249,23 @@ public static class AndroidWidgetDataBuilder
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(itemId)) return false;
+        var cleanId = itemId.Trim();
         var store = new LocalStateStore(dataDir);
-        var state = await store.LoadAsync(ct).ConfigureAwait(false);
-        if (!state.Done.Add(itemId.Trim()))
-            return false;
+        var added = await store.UpdateAsync(state => state.Done.Add(cleanId), ct).ConfigureAwait(false);
+        if (!added) return false;
 
-        await store.SaveAsync(state, ct).ConfigureAwait(false);
+        // 即使主应用已被系统杀死，也先写入 cloud-sync-state.json 的 pending 队列，保证下次同步必推云端。
+        try
+        {
+            var engine = new CloudSyncEngine(new CloudSyncStateStore(dataDir));
+            await engine.RecordLocalFlagAsync("done", cleanId, true, ct).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 云同步队列登记失败不影响本地完成落盘。
+        }
+
+        try { WidgetTodoMarkedDone?.Invoke(cleanId); } catch (Exception) { }
         return true;
     }
 
@@ -436,8 +454,10 @@ public static class AndroidWidgetDataBuilder
         TodoCacheFile? cache,
         IReadOnlyList<TodoItem>? manualItems,
         LocalState? localState,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        int maxRows = MaxTodoRows)
     {
+        maxRows = Math.Max(1, maxRows);
         localState ??= new LocalState();
         var doneSet = localState.Done;
         var starredSet = localState.Starred;
@@ -488,8 +508,8 @@ public static class AndroidWidgetDataBuilder
         var totalPending = enriched.Count;
         var overdueCount = enriched.Count(x => x.IsOverdue);
 
-        var rows = new List<TodoWidgetRow>(Math.Min(MaxTodoRows, totalPending));
-        foreach (var entry in enriched.Take(MaxTodoRows))
+        var rows = new List<TodoWidgetRow>(Math.Min(maxRows, totalPending));
+        foreach (var entry in enriched.Take(maxRows))
         {
             var item = entry.Item;
             var sourceLabel = item.Source switch

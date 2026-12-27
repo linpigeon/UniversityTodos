@@ -564,115 +564,128 @@
         <!-- 移动端「隐藏已勾选」已并入上方 M3 筛选胶囊行，这里不再重复占用一整行。 -->
       </StackPanel>
 
-      <!-- ============ 待办圆角卡片列表（桌面端与移动端统一直连 ListBox 内置 ScrollViewer 实现真虚拟化） ============ -->
+      <!-- ============ 待办圆角卡片列表（极简虚拟化：ScrollViewer + ItemsControl + CacheLength=2，零 ListBoxItem/CheckBox/Button 模板开销） ============ -->
       <Grid Name="TodoListHost" Grid.Row="2">
-        <ListBox Name="TodoItemsControl"
-                 Classes="virtual-feed"
-                 ItemsSource="{Binding List.VisibleItems}"
-                 IsVisible="{Binding List.HasItems}"
-                 AutoScrollToSelectedItem="False"
-                 IsTextSearchEnabled="False"
-                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                 ScrollViewer.VerticalScrollBarVisibility="Auto"
-                 Margin="0"
-                 Padding="0,2,0,84">
-          <ListBox.ItemsPanel>
-            <ItemsPanelTemplate>
-              <VirtualizingStackPanel />
-            </ItemsPanelTemplate>
-          </ListBox.ItemsPanel>
-          <ListBox.ItemTemplate>
-            <DataTemplate x:DataType="vm:TodoItemViewModel">
-              <StackPanel>
-                <TextBlock Classes="groupHeader"
-                           IsVisible="{Binding IsGroupStart}"
-                           Margin="22,10,22,4"
-                           Text="{Binding GroupLabel}" />
+        <ScrollViewer Name="TodoItemsScroller"
+                      IsVisible="{Binding List.HasItems}"
+                      HorizontalScrollBarVisibility="Disabled"
+                      VerticalScrollBarVisibility="Auto">
+          <ItemsControl Name="TodoItemsControl"
+                        ItemsSource="{Binding List.VisibleItems}"
+                        Margin="0"
+                        Padding="0,2,0,84">
+            <ItemsControl.ItemsPanel>
+              <ItemsPanelTemplate>
+                <VirtualizingStackPanel CacheLength="2" />
+              </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate x:DataType="vm:TodoItemViewModel">
+                <StackPanel>
+                  <TextBlock Classes="groupHeader"
+                             IsVisible="{Binding IsGroupStart}"
+                             Margin="22,10,22,4"
+                             Text="{Binding GroupLabel}" />
 
-                <Border Classes="row"
-                        Classes.selected="{Binding IsSelected}"
-                        Classes.serverdone="{Binding IsEffectivelyCompleted}"
-                        Tapped="OnRowTapped">
-                  <Grid ColumnDefinitions="Auto,Auto,*,Auto">
+                  <Border Classes="row"
+                          Background="{Binding CardRowBackground}"
+                          Tapped="OnRowTapped">
+                    <DockPanel LastChildFill="True">
 
-                    <!-- 选中态左侧 3px 主题色竖条 -->
-                    <Border Grid.Column="0" Classes="row-accent-bar"
-                            IsVisible="{Binding IsSelected}" />
+                      <!-- 选中态左侧 3px 主题色竖条 -->
+                      <Border DockPanel.Dock="Left" Classes="row-accent-bar"
+                              IsVisible="{Binding IsSelected}" />
 
-                    <CheckBox Grid.Column="1" Classes="todocircle"
-                              IsChecked="{Binding IsCheckedForDisplay, Mode=OneWay}"
-                              IsEnabled="{Binding CanToggleDone}"
-                              Click="OnCheckboxClick"
-                              VerticalAlignment="Top" Margin="0,1,0,0" />
-
-                    <!-- 极简双行定高结构：行内颜色全部绑定预缓存冻结画刷，彻底消除虚拟化复用时 10+ 个 Classes.* 与后代选择器样式重算 -->
-                    <StackPanel Grid.Column="2" Margin="12,0,10,0" Spacing="4">
-                      <TextBlock Classes="title" Text="{Binding CardTitle}" FontWeight="Medium"
-                                 Foreground="{Binding CardTitleForeground}" />
-
-                      <Grid ColumnDefinitions="Auto,Auto,*">
-                        <Border Grid.Column="0"
-                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
-                                Margin="0,0,6,0"
-                                Background="{Binding SourcePillBackground}">
-                          <TextBlock FontSize="10.5" FontWeight="SemiBold"
-                                     Text="{Binding SourceBadgeText}"
-                                     Foreground="{Binding SourcePillForeground}" />
-                        </Border>
-                        <Border Grid.Column="1"
-                                CornerRadius="4" Padding="6,1" VerticalAlignment="Center"
-                                Margin="0,0,6,0"
-                                Background="{Binding AnnCatBackground}"
-                                IsVisible="{Binding ShowAnnouncementCategoryBadge}">
-                          <TextBlock FontSize="10.5" FontWeight="SemiBold"
-                                     Text="{Binding AnnouncementCategoryText}"
-                                     Foreground="{Binding AnnCatForeground}" />
-                        </Border>
-                        <TextBlock Grid.Column="2"
-                                   FontSize="12"
-                                   Foreground="{Binding CardMetaForeground}"
-                                   FontWeight="{Binding CardMetaFontWeight}"
-                                   Text="{Binding CardMetaLine}"
-                                   TextWrapping="NoWrap"
-                                   TextTrimming="CharacterEllipsis"
-                                   VerticalAlignment="Center" />
-                      </Grid>
-                    </StackPanel>
-
-                    <StackPanel Grid.Column="3" Spacing="4" VerticalAlignment="Top" HorizontalAlignment="Right">
-                      <StackPanel Orientation="Horizontal" Spacing="4" HorizontalAlignment="Right">
-                        <Border CornerRadius="9" Padding="7,2"
-                                Background="{Binding PriorityBadgeBackground}"
-                                IsVisible="{Binding ShowPriorityBadge}"
-                                VerticalAlignment="Center">
-                          <TextBlock FontSize="11"
-                                     Text="{Binding PriorityText}"
-                                     Foreground="{Binding PriorityBadgeForeground}"
-                                     FontWeight="{Binding PriorityBadgeFontWeight}" />
-                        </Border>
-                        <Button Classes="star-btn" Classes.starred="{Binding IsStarred}"
-                                Click="OnStarClick" VerticalAlignment="Center">
+                      <!-- 左侧极简勾选圆圈（零 CheckBox 模板与伪类重算，点击不冒泡到整行） -->
+                      <Border DockPanel.Dock="Left"
+                              Width="28" Height="28"
+                              Background="Transparent"
+                              VerticalAlignment="Center"
+                              Cursor="Hand"
+                              Tapped="OnCheckCircleTapped">
+                        <Border Width="21" Height="21" CornerRadius="10.5"
+                                BorderThickness="1.5"
+                                HorizontalAlignment="Center" VerticalAlignment="Center"
+                                Background="{Binding CheckCircleBackground}"
+                                BorderBrush="{Binding CheckCircleBorderBrush}">
                           <TextBlock FontFamily="{StaticResource TodoIconFont}"
-                                     Text="&#xF005;" FontSize="12"
-                                     VerticalAlignment="Center" />
-                        </Button>
-                      </StackPanel>
-                      <Border CornerRadius="9" Padding="7,2"
-                              Background="{Binding RightBadgeBackground}"
-                              IsVisible="{Binding HasRightStatusBadge}"
-                              HorizontalAlignment="Right">
-                        <TextBlock FontSize="11"
-                                   Text="{Binding RightStatusBadgeText}"
-                                   Foreground="{Binding RightBadgeForeground}"
-                                   FontWeight="{Binding RightBadgeFontWeight}" />
+                                     Text="&#xF00C;" FontSize="11"
+                                     HorizontalAlignment="Center" VerticalAlignment="Center"
+                                     Foreground="{Binding CheckTickForeground}"
+                                     IsVisible="{Binding IsCheckedForDisplay}" />
+                        </Border>
                       </Border>
-                    </StackPanel>
-                  </Grid>
-                </Border>
-              </StackPanel>
-            </DataTemplate>
-          </ListBox.ItemTemplate>
-        </ListBox>
+
+                      <!-- 单遍测量双行布局（用 DockPanel 替代多层嵌套 Grid，显著降低高速甩滑布局耗时） -->
+                      <StackPanel Margin="10,0,0,0" Spacing="5" VerticalAlignment="Center">
+                        <DockPanel LastChildFill="True">
+                          <!-- 右侧极简星标（零 Button 模板与 Classes.starred 样式重算） -->
+                          <Border DockPanel.Dock="Right"
+                                  Width="26" Height="24" Margin="6,0,0,0"
+                                  Background="Transparent"
+                                  VerticalAlignment="Center"
+                                  Cursor="Hand"
+                                  Tapped="OnStarTapped">
+                            <TextBlock FontFamily="{StaticResource TodoIconFont}"
+                                       Text="&#xF005;" FontSize="12.5"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{Binding StarForeground}" />
+                          </Border>
+                          <Border DockPanel.Dock="Right" CornerRadius="9" Padding="7,2" Margin="6,0,0,0"
+                                  Background="{Binding PriorityBadgeBackground}"
+                                  IsVisible="{Binding ShowPriorityBadge}"
+                                  VerticalAlignment="Center">
+                            <TextBlock FontSize="11"
+                                       Text="{Binding PriorityText}"
+                                       Foreground="{Binding PriorityBadgeForeground}"
+                                       FontWeight="{Binding PriorityBadgeFontWeight}" />
+                          </Border>
+                          <TextBlock Classes="title" Text="{Binding CardTitle}" FontWeight="Medium"
+                                     Foreground="{Binding CardTitleForeground}"
+                                     VerticalAlignment="Center" />
+                        </DockPanel>
+
+                        <DockPanel LastChildFill="True">
+                          <Border DockPanel.Dock="Left"
+                                  CornerRadius="4" Padding="6,1.5" Margin="0,0,6,0" VerticalAlignment="Center"
+                                  Background="{Binding SourcePillBackground}">
+                            <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                       Text="{Binding SourceBadgeText}"
+                                       Foreground="{Binding SourcePillForeground}" />
+                          </Border>
+                          <Border DockPanel.Dock="Left"
+                                  CornerRadius="4" Padding="6,1.5" Margin="0,0,6,0" VerticalAlignment="Center"
+                                  Background="{Binding AnnCatBackground}"
+                                  IsVisible="{Binding ShowAnnouncementCategoryBadge}">
+                            <TextBlock FontSize="10.5" FontWeight="SemiBold"
+                                       Text="{Binding AnnouncementCategoryText}"
+                                       Foreground="{Binding AnnCatForeground}" />
+                          </Border>
+                          <Border DockPanel.Dock="Right" CornerRadius="9" Padding="7,2" Margin="6,0,0,0"
+                                  Background="{Binding RightBadgeBackground}"
+                                  IsVisible="{Binding HasRightStatusBadge}"
+                                  VerticalAlignment="Center">
+                            <TextBlock FontSize="11"
+                                       Text="{Binding RightStatusBadgeText}"
+                                       Foreground="{Binding RightBadgeForeground}"
+                                       FontWeight="{Binding RightBadgeFontWeight}" />
+                          </Border>
+                          <TextBlock FontSize="12"
+                                     Foreground="{Binding CardMetaForeground}"
+                                     FontWeight="{Binding CardMetaFontWeight}"
+                                     Text="{Binding CardMetaLine}"
+                                     TextWrapping="NoWrap"
+                                     TextTrimming="CharacterEllipsis"
+                                     VerticalAlignment="Center" />
+                        </DockPanel>
+                      </StackPanel>
+                    </DockPanel>
+                  </Border>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </Grid>
 
       <!-- 学习通网课列表（直连 ListBox 内置 ScrollViewer 虚拟化） -->
@@ -756,9 +769,14 @@
       <Border Grid.Row="3" IsVisible="{Binding IsBusy}"
               Background="{DynamicResource TodoAccentSoft}" Padding="18,8">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <TextBlock Classes="icon" Classes.spinning="{Binding IsBusy}"
-                     Text="&#xF021;" FontSize="13"
-                     Foreground="{DynamicResource TodoAccent}" />
+          <Grid Width="14" Height="14" VerticalAlignment="Center">
+            <Path Classes="sync-spin" Classes.spinning="{Binding IsBusy}"
+                  Width="13" Height="13" Stretch="Uniform"
+                  HorizontalAlignment="Center" VerticalAlignment="Center"
+                  RenderTransformOrigin="50%,50%"
+                  Fill="{DynamicResource TodoAccent}"
+                  Data="M 12,4 V 1 L 8,5 L 12,9 V 6 C 15.31,6 18,8.69 18,12 C 18,13.01 17.75,13.97 17.3,14.8 L 18.76,16.26 C 19.54,15.03 20,13.57 20,12 C 20,7.58 16.42,4 12,4 Z M 12,18 C 8.69,18 6,15.31 6,12 C 6,10.99 6.25,10.03 6.7,9.2 L 5.24,7.74 C 4.46,8.97 4,10.43 4,12 C 4,16.42 7.58,20 12,20 V 23 L 16,19 L 12,15 V 18 Z" />
+          </Grid>
           <TextBlock Text="{Binding SyncStatus}" FontSize="12"
                      Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
         </StackPanel>

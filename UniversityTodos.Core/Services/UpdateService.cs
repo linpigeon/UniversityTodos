@@ -444,8 +444,9 @@ public static class UpdateService
             }
 
             // 不信任 API 返回的 html_url：Gitea 实例若 ROOT_URL 配错（如 localhost），
-            // 返回的链接用户根本打不开。按已知仓库地址自行拼 release 页。
-            release.HtmlUrl = $"{repoUrl}/releases/tag/{release.TagName}";
+            // 返回的链接用户根本打不开。按已知仓库地址自行拼 release 页，并对 TagName 编码。
+            var escapedTag = Uri.EscapeDataString(release.TagName!);
+            release.HtmlUrl = $"{repoUrl}/releases/tag/{escapedTag}";
 
             // 同样不信任资产里给的下载地址的主机名（镜像/代理可能配错），
             // 一律改写成「仓库地址 + 标准下载路径」，保证点得开、下得动。
@@ -454,7 +455,7 @@ public static class UpdateService
                 foreach (var a in assets)
                 {
                     if (a.Name is { Length: > 0 })
-                        a.BrowserDownloadUrl = $"{repoUrl}/releases/download/{release.TagName}/{Uri.EscapeDataString(a.Name)}";
+                        a.BrowserDownloadUrl = $"{repoUrl}/releases/download/{escapedTag}/{Uri.EscapeDataString(a.Name)}";
                 }
             }
 
@@ -531,7 +532,14 @@ public static class UpdateService
         if (dash >= 0)
         {
             prerelease = text[(dash + 1)..].Trim();
-            if (prerelease.Length == 0) prerelease = null;
+            if (prerelease.Length == 0)
+            {
+                prerelease = null;
+            }
+            else if (!prerelease.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-'))
+            {
+                return false;
+            }
             text = text[..dash];
         }
 

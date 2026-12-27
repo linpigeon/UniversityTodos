@@ -68,11 +68,14 @@ public sealed class YktLoginService
     /// </summary>
     public const string CourseProbeScript =
         "(()=>{" +
-        "if(window.__hrLoginStatus===undefined){window.__hrLoginStatus='';" +
+        "var s=window.__hrLoginStatus||'';" +
+        "if(s==='200')return '200';" +
+        "if(!window.__hrLoginPending){window.__hrLoginPending=true;" +
         "fetch('/v2/api/web/courses/list?identity=2',{credentials:'include',headers:{xtbz:'ykt'}})" +
         ".then(r=>{window.__hrLoginStatus=String(r.status);})" +
-        ".catch(()=>{window.__hrLoginStatus='0';});}" +
-        "return window.__hrLoginStatus;})()";
+        ".catch(()=>{window.__hrLoginStatus='0';})" +
+        ".finally(()=>{window.__hrLoginPending=false;});}" +
+        "return s;})()";
 
     private readonly YktSessionOptions _options;
 
@@ -277,10 +280,13 @@ public sealed class YktLoginService
     /// 同时避免用户看到上一段登录遗留的课程列表。
     /// </para>
     /// </summary>
-    public static async Task<CookieClearResult> ClearCookiesAsync(NativeWebView webView)
+    public static async Task<CookieClearResult> ClearCookiesAsync(NativeWebView? webView)
     {
         if (CookieClearOverride is not null)
             return await CookieClearOverride().ConfigureAwait(true);
+
+        if (webView is null)
+            return new CookieClearResult(0, 0, 0, null);
 
         try
         {

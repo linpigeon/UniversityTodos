@@ -74,7 +74,7 @@ internal static class AndroidWidgetUpdater
         if (todoIds.Length > 0 || todoMiniIds.Length > 0)
         {
             var todoSnapshot = await Services.AndroidWidgetDataBuilder
-                .LoadTodoSnapshotAsync(now)
+                .LoadTodoSnapshotAsync(now, maxRows: Services.AndroidWidgetDataBuilder.MaxScrollableTodoRows)
                 .ConfigureAwait(false);
             if (todoIds.Length > 0)
                 await TodoWidgetProvider.RenderWidgetsAsync(appCtx, manager, todoIds, todoSnapshot).ConfigureAwait(false);
@@ -85,6 +85,74 @@ internal static class AndroidWidgetUpdater
         SyncMidnightAlarm(
             appCtx,
             hasAnyWidget: schedIds.Length > 0 || todoIds.Length > 0 || nextClassIds.Length > 0 || todoMiniIds.Length > 0);
+    }
+
+    /// <summary>
+    /// 设置支持深浅色模式动态跟随的文字颜色：
+    /// Android 12+ (API 31+) 通过 <c>RemoteViews.SetColor(id, "setTextColor", resId)</c> 绑定颜色资源 ID，
+    /// 桌面切换深/浅色主题时自动重解色值；低版本回退为静态解析后的 ARGB。
+    /// </summary>
+    internal static void SetDynamicTextColor(
+        global::Android.Widget.RemoteViews views, Context context, int viewId, int colorResId)
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(31))
+            views.SetColor(viewId, "setTextColor", colorResId);
+        else
+            views.SetTextColor(viewId, new Color(AndroidX.Core.Content.ContextCompat.GetColor(context, colorResId)));
+    }
+
+    /// <summary>
+    /// 为 2×2 小组件按桌面实际槽位动态设置透明外框居中留白，使卡片呈现与鸿蒙/原生 2×2 系统卡片一致的 1:1 紧凑方卡比例；
+    /// 当用户手动将 2×2 卡片拖拽拉大到非 2×2 尺寸（如 3×2 / 2×3 / 4×2）时自动收窄留白，充分利用额外空间。
+    /// </summary>
+    internal static void ApplyCompactSquarePadding(
+        Context context,
+        AppWidgetManager? manager,
+        int widgetId,
+        global::Android.Widget.RemoteViews views,
+        Bundle? optionsOverride = null)
+    {
+        try
+        {
+            var options = optionsOverride ?? manager?.GetAppWidgetOptions(widgetId);
+            if (options is null) return;
+
+            var minW = options.GetInt(AppWidgetManager.OptionAppwidgetMinWidth, 0);
+            var maxW = options.GetInt(AppWidgetManager.OptionAppwidgetMaxWidth, 0);
+            var minH = options.GetInt(AppWidgetManager.OptionAppwidgetMinHeight, 0);
+            var maxH = options.GetInt(AppWidgetManager.OptionAppwidgetMaxHeight, 0);
+
+            var w = minW > 0 ? minW : maxW;
+            var h = maxH > 0 ? maxH : minH;
+            if (w <= 0 || h <= 0) return;
+
+            int padXDp;
+            int padYDp;
+            if (w <= 210 && h <= 235)
+            {
+                // 2×2 槽位：收紧至接近系统 2×2 卡片的紧凑 1:1 方形（约 150-152dp）并垂直/水平居中。
+                padXDp = w >= 144 ? Math.Clamp((w - 138) / 2, 5, 12) : 3;
+                var targetHeightDp = Math.Clamp(w + 2, 134, 152);
+                padYDp = h > targetHeightDp
+                    ? Math.Clamp((h - targetHeightDp) / 2, 4, 26)
+                    : 4;
+            }
+            else
+            {
+                // 用户手动拖拽放大到更大格数时，保留克制的统一外边距。
+                padXDp = 4;
+                padYDp = 4;
+            }
+
+            var density = context.Resources?.DisplayMetrics?.Density ?? 2.5f;
+            var padXPx = Math.Max(0, (int)MathF.Round(padXDp * density));
+            var padYPx = Math.Max(0, (int)MathF.Round(padYDp * density));
+            views.SetViewPadding(Resource.Id.widget_outer_frame, padXPx, padYPx, padXPx, padYPx);
+        }
+        catch (Exception)
+        {
+            // 回退使用布局 XML 中的默认外框留白。
+        }
     }
 
     /// <summary>请求系统桌面将指定小组件固定到主屏幕（Android 8.0+ 且桌面支持时弹出系统确认框）。</summary>

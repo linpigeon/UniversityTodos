@@ -252,8 +252,6 @@ public sealed class ScheduleWidgetProvider : AppWidgetProvider
         if (refreshPi is not null)
             views.SetOnClickPendingIntent(Resource.Id.widget_refresh, refreshPi);
 
-        var primaryColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_text_primary));
-        var secondaryColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_text_secondary));
         var mutedColor = new Color(ContextCompat.GetColor(context, Resource.Color.widget_text_muted));
         var defaultAccent = new Color(ContextCompat.GetColor(context, Resource.Color.widget_accent));
 
@@ -284,9 +282,15 @@ public sealed class ScheduleWidgetProvider : AppWidgetProvider
                 views.SetTextViewText(NameIds[i], row.Name);
 
                 var finished = row.State == WidgetClassState.Finished;
-                views.SetTextColor(StartIds[i], finished ? mutedColor : primaryColor);
-                views.SetTextColor(NameIds[i], finished ? mutedColor : primaryColor);
-                views.SetTextColor(EndIds[i], finished ? mutedColor : secondaryColor);
+                AndroidWidgetUpdater.SetDynamicTextColor(
+                    views, context, StartIds[i],
+                    finished ? Resource.Color.widget_text_muted : Resource.Color.widget_text_primary);
+                AndroidWidgetUpdater.SetDynamicTextColor(
+                    views, context, NameIds[i],
+                    finished ? Resource.Color.widget_text_muted : Resource.Color.widget_text_primary);
+                AndroidWidgetUpdater.SetDynamicTextColor(
+                    views, context, EndIds[i],
+                    finished ? Resource.Color.widget_text_muted : Resource.Color.widget_text_secondary);
 
                 if (string.IsNullOrWhiteSpace(row.Location))
                 {
@@ -296,7 +300,9 @@ public sealed class ScheduleWidgetProvider : AppWidgetProvider
                 {
                     views.SetViewVisibility(LocIds[i], ViewStates.Visible);
                     views.SetTextViewText(LocIds[i], row.Location);
-                    views.SetTextColor(LocIds[i], finished ? mutedColor : secondaryColor);
+                    AndroidWidgetUpdater.SetDynamicTextColor(
+                        views, context, LocIds[i],
+                        finished ? Resource.Color.widget_text_muted : Resource.Color.widget_text_secondary);
                 }
 
                 var barColor = finished
@@ -319,7 +325,7 @@ public sealed class ScheduleWidgetProvider : AppWidgetProvider
                         _ => (Resource.Drawable.widget_badge_next_bg, Resource.Color.widget_badge_next_text),
                     };
                     views.SetInt(BadgeIds[i], "setBackgroundResource", bgRes);
-                    views.SetTextColor(BadgeIds[i], new Color(ContextCompat.GetColor(context, fgRes)));
+                    AndroidWidgetUpdater.SetDynamicTextColor(views, context, BadgeIds[i], fgRes);
                 }
             }
         }

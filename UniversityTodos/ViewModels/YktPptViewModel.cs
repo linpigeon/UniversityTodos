@@ -1215,10 +1215,15 @@ public sealed partial class YktPptViewModel : ViewModelBase, IDisposable
         return clean.Length > 80 ? clean[..80] : clean;
     }
 
+    private readonly object _slideCacheLock = new();
+
     private async Task<byte[]> GetSlideBytesAsync(IYktApi api, string url, CancellationToken ct)
     {
-        if (_slideByteCache.TryGetValue(url, out var cached))
-            return cached;
+        lock (_slideCacheLock)
+        {
+            if (_slideByteCache.TryGetValue(url, out var cached))
+                return cached;
+        }
 
         var bytes = await api.DownloadMediaBytesAsync(url, ct).ConfigureAwait(false);
         if (bytes.Length > 0)
@@ -1228,13 +1233,16 @@ public sealed partial class YktPptViewModel : ViewModelBase, IDisposable
 
     private void PutSlideCache(string url, byte[] bytes)
     {
-        if (_slideByteCache.ContainsKey(url)) return;
-        _slideByteCache[url] = bytes;
-        _slideCacheLru.AddLast(url);
-        while (_slideCacheLru.Count > MaxCachedSlides && _slideCacheLru.First is { } first)
+        lock (_slideCacheLock)
         {
-            _slideCacheLru.RemoveFirst();
-            _slideByteCache.Remove(first.Value);
+            if (_slideByteCache.ContainsKey(url)) return;
+            _slideByteCache[url] = bytes;
+            _slideCacheLru.AddLast(url);
+            while (_slideCacheLru.Count > MaxCachedSlides && _slideCacheLru.First is { } first)
+            {
+                _slideCacheLru.RemoveFirst();
+                _slideByteCache.Remove(first.Value);
+            }
         }
     }
 
@@ -1292,8 +1300,11 @@ public sealed partial class YktPptViewModel : ViewModelBase, IDisposable
         OnPropertyChanged(nameof(HasCourses));
         OnPropertyChanged(nameof(CourseCountBadge));
         ClearLessonsAndPreview();
-        _slideByteCache.Clear();
-        _slideCacheLru.Clear();
+        lock (_slideCacheLock)
+        {
+            _slideByteCache.Clear();
+            _slideCacheLru.Clear();
+        }
     }
 
     private void ClearLessonsAndPreview()

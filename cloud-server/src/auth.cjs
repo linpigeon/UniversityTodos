@@ -57,10 +57,13 @@ function extractBearerToken(req) {
   return auth.slice(7).trim();
 }
 
-function getClientIp(req) {
-  const forwarded = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
-  const realIp = String((req && req.headers && req.headers['x-real-ip']) || '').trim();
+function getClientIp(req, { trustProxy = /^(1|true|yes)$/i.test(String(process.env.TRUST_PROXY || '').trim()) } = {}) {
   const remote = String((req && req.socket && req.socket.remoteAddress) || '').trim();
+  if (!trustProxy) {
+    return (remote || 'unknown').slice(0, 64);
+  }
+  const realIp = String((req && req.headers && req.headers['x-real-ip']) || '').trim();
+  const forwarded = String((req && req.headers && req.headers['x-forwarded-for']) || '').split(',')[0].trim();
   return (realIp || forwarded || remote || 'unknown').slice(0, 64);
 }
 

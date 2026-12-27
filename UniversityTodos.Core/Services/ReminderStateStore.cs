@@ -77,22 +77,25 @@ public sealed class ReminderStateStore : IReminderStateStore
     public async Task SaveAsync(ReminderState state, CancellationToken ct = default)
     {
         if (DataCompatibility.IsReadOnly) return;
-        var json = JsonSerializer.Serialize(state, AppJsonContext.Default.ReminderState);
-        await _writeGate.WaitAsync(ct).ConfigureAwait(false);
+        var snapshot = new ReminderState
+        {
+            SchemaVersion = state.SchemaVersion,
+            BaselineEstablished = state.BaselineEstablished,
+            RemindedDue = [.. (state.RemindedDue ?? [])],
+            RemindedExplicit = [.. (state.RemindedExplicit ?? [])],
+            LastOverdueDigestDate = state.LastOverdueDigestDate,
+            LastCheckUnixMs = state.LastCheckUnixMs,
+        };
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-            var tmp = _path + ".tmp";
-            await File.WriteAllTextAsync(tmp, json, ct).ConfigureAwait(false);
-            File.Move(tmp, _path, overwrite: true);
+            await AtomicFileStore.WriteTextAsync(
+                _path,
+                () => JsonSerializer.Serialize(snapshot, AppJsonContext.Default.ReminderState),
+                ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 状态写不进去最多导致重启后重复提醒一次，不影响主流程。
-        }
-        finally
-        {
-            _writeGate.Release();
         }
     }
 }

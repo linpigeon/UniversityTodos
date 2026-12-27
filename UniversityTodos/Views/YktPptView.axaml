@@ -4,7 +4,16 @@
              xmlns:views="using:UniversityTodos.Views"
              x:Class="UniversityTodos.Views.YktPptView"
              x:DataType="vm:MainViewModel">
-  <Border Background="{DynamicResource TodoDialogBackground}">
+  <Border Classes="yktppt-root"
+          Classes.has-wallpaper="{Binding HasWallpaper}">
+    <Border.Styles>
+      <Style Selector="Border.yktppt-root">
+        <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+      </Style>
+      <Style Selector="Border.yktppt-root.has-wallpaper">
+        <Setter Property="Background" Value="Transparent" />
+      </Style>
+    </Border.Styles>
     <Grid RowDefinitions="Auto,*">
 
       <!-- 页面头（独立页显示；嵌入到「雨课堂 → 课堂课件」时隐藏，由上方平台头与 Tab 栏承接） -->

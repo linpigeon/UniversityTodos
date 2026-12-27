@@ -180,9 +180,8 @@ public static class UniversalJwParser
         if (string.IsNullOrWhiteSpace(html))
             return new UniversalJwParseResult(JwSystemKind.Qiangzhi, GetSystemLabel(JwSystemKind.Qiangzhi), items, [], null, null, ["HTML 内容为空"]);
 
-        // 优先定位课表主表格 kbtable；找不到则扫描整页 tr
-        var tableMatch = Regex.Match(html, @"<table\b[^>]*id=[""']kbtable[""'][^>]*>([\s\S]*?)</table>", RegexOptions.IgnoreCase);
-        var scope = tableMatch.Success ? tableMatch.Groups[1].Value : html;
+        // 优先用栈式平衡匹配定位课表主表格 kbtable（避免格内嵌套 table 提前截断）；找不到则扫描整页 tr
+        var scope = ExtractBalancedTableById(html, "kbtable") ?? html;
 
         var rows = Regex.Matches(scope, @"<tr\b[^>]*>([\s\S]*?)</tr>", RegexOptions.IgnoreCase);
         var slotRowIndex = 0;
@@ -225,6 +224,32 @@ public static class UniversalJwParser
             JwSystemKind.Qiangzhi, GetSystemLabel(JwSystemKind.Qiangzhi), items, [], null, null, warnings);
     }
 
+    private static string? ExtractBalancedTableById(string html, string id)
+    {
+        var openMatch = Regex.Match(
+            html,
+            $@"<table\b[^>]*\bid\s*=\s*[""']{Regex.Escape(id)}[""'][^>]*>",
+            RegexOptions.IgnoreCase);
+        if (!openMatch.Success) return null;
+
+        var contentStart = openMatch.Index + openMatch.Length;
+        var depth = 1;
+        foreach (Match m in Regex.Matches(html[contentStart..], @"</?table\b[^>]*>", RegexOptions.IgnoreCase))
+        {
+            if (m.Value.StartsWith("</", StringComparison.Ordinal))
+            {
+                depth--;
+                if (depth == 0)
+                    return html.Substring(contentStart, m.Index);
+            }
+            else
+            {
+                depth++;
+            }
+        }
+        return null;
+    }
+
     private static void ParseQiangzhiCourseBlock(
         string blockHtml,
         int weekday,
@@ -254,20 +279,13 @@ public static class UniversalJwParser
         var (startPeriod, endPeriod) = defaultPeriods;
         if (!string.IsNullOrWhiteSpace(weekSectionRaw))
         {
-            var secMatch = Regex.Match(weekSectionRaw, @"\[?(\d{1,2})\s*[-~—至]\s*(\d{1,2})\s*节?\]?");
-            if (secMatch.Success
-                && int.TryParse(secMatch.Groups[1].Value, out var sp)
-                && int.TryParse(secMatch.Groups[2].Value, out var ep)
-                && sp >= 1 && ep >= sp && ep <= Timetable.MaxPeriod)
+            // 直接提取强智方括号节次（如 1-22(周)[01-04节]、17(周)[05节]、2,4,6(周)[03-04节]），不再被周次数字上限误拦。
+            var bracketSec = Regex.Match(weekSectionRaw, @"\[(\d{1,2})(?:\s*[-~—至]\s*(\d{1,2}))?\s*节?\]");
+            if (bracketSec.Success && int.TryParse(bracketSec.Groups[1].Value, out var bsp))
             {
-                // 确认不是周次本身（强智格式一般为 1-16(周)[01-02节]）
-                var bracketSec = Regex.Match(weekSectionRaw, @"\[(\d{1,2})(?:[-~](\d{1,2}))?节?\]");
-                if (bracketSec.Success && int.TryParse(bracketSec.Groups[1].Value, out var bsp))
-                {
-                    var bep = bracketSec.Groups[2].Success && int.TryParse(bracketSec.Groups[2].Value, out var b2) ? b2 : bsp;
-                    if (bsp >= 1 && bep >= bsp && bep <= Timetable.MaxPeriod)
-                        (startPeriod, endPeriod) = (bsp, bep);
-                }
+                var bep = bracketSec.Groups[2].Success && int.TryParse(bracketSec.Groups[2].Value, out var b2) ? b2 : bsp;
+                if (bsp >= 1 && bep >= bsp && bep <= Timetable.MaxPeriod)
+                    (startPeriod, endPeriod) = (bsp, bep);
             }
         }
 

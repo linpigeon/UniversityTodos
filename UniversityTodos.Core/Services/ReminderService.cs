@@ -62,24 +62,47 @@ public sealed class ReminderService : IDisposable
         get { lock (_gate) return _loop is { IsCompleted: false }; }
     }
 
+    private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+
     /// <summary>加载去重状态并启动轮询（已在跑则先停）。</summary>
     public async Task StartAsync()
     {
-        await StopAsync().ConfigureAwait(false);
-        _state ??= await _store.LoadAsync().ConfigureAwait(false);
-        _lastPersistAt = _now();
-
-        lock (_gate)
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
         {
-            var cts = new CancellationTokenSource();
-            _cts = cts;
-            _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            await StopUnlockedAsync().ConfigureAwait(false);
+            _state ??= await _store.LoadAsync().ConfigureAwait(false);
+            _lastPersistAt = _now();
+
+            lock (_gate)
+            {
+                var cts = new CancellationTokenSource();
+                _cts = cts;
+                _loop = Task.Run(() => LoopAsync(cts.Token), cts.Token);
+            }
+            _log?.Invoke("截止提醒：已启动");
         }
-        _log?.Invoke("截止提醒：已启动");
+        finally
+        {
+            _lifecycleGate.Release();
+        }
     }
 
     /// <summary>停止轮询。</summary>
-    public Task StopAsync()
+    public async Task StopAsync()
+    {
+        await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await StopUnlockedAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _lifecycleGate.Release();
+        }
+    }
+
+    private Task StopUnlockedAsync()
     {
         CancellationTokenSource? cts;
         Task? loop;
@@ -187,16 +210,19 @@ public sealed class ReminderService : IDisposable
             }
         }
 
-        // 清理已消失的事项，避免长跑时集合无限增长。
-        var itemIds = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
-        state.RemindedDue.RemoveWhere(IsGone);
-        state.RemindedExplicit.RemoveWhere(IsGone);
-
-        bool IsGone(string key)
+        // 仅当当前快照非空时清理已消失的事项，防止冷启动或同步前临时空列表把历史去重集合全部清空导致重复提醒。
+        if (items.Count > 0)
         {
-            var bar = key.IndexOf('|');
-            if (bar <= 0) return true;
-            return !itemIds.Contains(key[..bar]);
+            var itemIds = items.Select(i => i.Id).ToHashSet(StringComparer.Ordinal);
+            state.RemindedDue.RemoveWhere(IsGone);
+            state.RemindedExplicit.RemoveWhere(IsGone);
+
+            bool IsGone(string key)
+            {
+                var bar = key.IndexOf('|');
+                if (bar <= 0) return true;
+                return !itemIds.Contains(key[..bar]);
+            }
         }
 
         state.LastCheckUnixMs = now.ToUnixTimeMilliseconds();

@@ -9,6 +9,37 @@ using UniversityTodos.Models;
 
 namespace UniversityTodos.Services;
 
+/// <summary>
+/// 统一包装桌面端独立弹窗 <see cref="NativeWebDialog"/> 与移动端内嵌 <see cref="NativeWebView"/>，
+/// 屏蔽 <c>Avalonia.Controls.IWebView</c> 为内部接口的限制，让教务抓取、考试/成绩读取与桥接脚本共用一套代码。
+/// </summary>
+public sealed class JwWebViewHandle
+{
+    public NativeWebDialog? Dialog { get; }
+    public NativeWebView? View { get; }
+
+    public JwWebViewHandle(NativeWebDialog dialog) => Dialog = dialog;
+    public JwWebViewHandle(NativeWebView view) => View = view;
+
+    public Task<string?> InvokeScript(string script) =>
+        View is not null ? View.InvokeScript(script) : Dialog!.InvokeScript(script);
+
+    public void Navigate(Uri url)
+    {
+        if (View is not null) View.Navigate(url);
+        else Dialog!.Navigate(url);
+    }
+
+    public NativeWebViewCookieManager? TryGetCookieManager() =>
+        View is not null ? View.TryGetCookieManager() : Dialog!.TryGetCookieManager();
+
+    public bool Wraps(object? target) =>
+        target is not null && (ReferenceEquals(View, target) || ReferenceEquals(Dialog, target));
+
+    public static implicit operator JwWebViewHandle(NativeWebDialog dialog) => new(dialog);
+    public static implicit operator JwWebViewHandle(NativeWebView view) => new(view);
+}
+
 /// <summary>教务导入的结果（用于界面提示）。</summary>
 public sealed record JwFetchResult(bool Success, string Message, int Added, int Updated, int Skipped);
 
@@ -352,13 +383,9 @@ public static class JwCaptureService
         "if(!b){var candidates=Array.from(f.querySelectorAll('button,input[type=button]'));b=candidates.find(x=>((x.textContent||x.value||'').includes('登录')));}" +
         "if(!b)return '';b.click();return 'submitted';})()";
 
-    /// <summary>在 UI 线程上执行一段脚本并取回字符串结果；超时或异常返回 null（内嵌 WebView）。</summary>
-    public static Task<string?> TryEvalAsync(NativeWebView webView, string script, CancellationToken ct = default) =>
+    /// <summary>在 UI 线程上执行一段脚本并取回字符串结果；超时或异常返回 null（支持内嵌 WebView 与独立弹窗）。</summary>
+    public static Task<string?> TryEvalAsync(JwWebViewHandle webView, string script, CancellationToken ct = default) =>
         TryEvalCoreAsync(() => webView.InvokeScript(script), ct);
-
-    /// <summary>在 UI 线程上执行一段脚本并取回字符串结果；超时或异常返回 null（独立弹窗）。</summary>
-    public static Task<string?> TryEvalAsync(NativeWebDialog dialog, string script, CancellationToken ct = default) =>
-        TryEvalCoreAsync(() => dialog.InvokeScript(script), ct);
 
     /// <summary>
     /// 执行脚本的公共部分。
@@ -469,13 +496,9 @@ public static class JwCaptureService
     /// </summary>
     private static string Normalize(string? raw) => (raw ?? string.Empty).Trim().Trim('"');
 
-    /// <summary>探测一次「悬浮球是否被点击」（内嵌 WebView）。首次调用会创建球体。</summary>
-    public static async Task<bool> WasClickedAsync(NativeWebView webView, CancellationToken ct = default) =>
+    /// <summary>探测一次「悬浮球是否被点击」（支持内嵌 WebView 与独立弹窗）。首次调用会创建球体。</summary>
+    public static async Task<bool> WasClickedAsync(JwWebViewHandle webView, CancellationToken ct = default) =>
         Normalize(await TryEvalAsync(webView, BuildProbeScript(), ct).ConfigureAwait(true)) == "true";
-
-    /// <summary>探测一次「悬浮球是否被点击」（独立弹窗）。首次调用会创建球体。</summary>
-    public static async Task<bool> WasClickedAsync(NativeWebDialog dialog, CancellationToken ct = default) =>
-        Normalize(await TryEvalAsync(dialog, BuildProbeScript(), ct).ConfigureAwait(true)) == "true";
 
     /// <summary>
     /// 注入（创建或复用）悬浮球，并返回当前点击标志。
@@ -484,77 +507,55 @@ public static class JwCaptureService
     /// 否则测试与调用方都容易误以为 <c>SetLabelAsync</c> 会把球建出来。
     /// </para>
     /// </summary>
-    public static Task<string?> InjectBallAsync(NativeWebView webView, string? label = null, CancellationToken ct = default) =>
+    public static Task<string?> InjectBallAsync(JwWebViewHandle webView, string? label = null, CancellationToken ct = default) =>
         TryEvalAsync(webView, BuildInjectScript(label ?? DefaultLabel), ct);
 
-    /// <summary>注入（创建或复用）悬浮球，返回当前点击标志（独立弹窗）。</summary>
-    public static Task<string?> InjectBallAsync(NativeWebDialog dialog, string? label = null, CancellationToken ct = default) =>
-        TryEvalAsync(dialog, BuildInjectScript(label ?? DefaultLabel), ct);
-
-    /// <summary>更新悬浮球文案（处理中/结果反馈，内嵌 WebView）。</summary>
-    public static Task SetLabelAsync(NativeWebView webView, string label, CancellationToken ct = default) =>
+    /// <summary>更新悬浮球文案（处理中/结果反馈）。</summary>
+    public static Task SetLabelAsync(JwWebViewHandle webView, string label, CancellationToken ct = default) =>
         TryEvalAsync(webView, BuildLabelScript(label), ct);
 
-    /// <summary>更新悬浮球文案（处理中/结果反馈，独立弹窗）。</summary>
-    public static Task SetLabelAsync(NativeWebDialog dialog, string label, CancellationToken ct = default) =>
-        TryEvalAsync(dialog, BuildLabelScript(label), ct);
-
-    /// <summary>读取当前页 HTML（内嵌 WebView）。</summary>
-    public static async Task<string?> CapturePageAsync(NativeWebView webView, CancellationToken ct = default)
+    /// <summary>读取当前页 HTML（无闸门版）。</summary>
+    public static async Task<string?> CapturePageAsync(JwWebViewHandle webView, CancellationToken ct = default)
     {
         var raw = await TryEvalAsync(webView, BuildCaptureScript(), ct).ConfigureAwait(true);
         return string.IsNullOrEmpty(raw) ? null : raw;
     }
 
     /// <summary>
-    /// 读取当前页 HTML（独立弹窗，带页面就绪闸门）。
+    /// 读取当前页 HTML（带页面就绪闸门，支持内嵌 WebView 与独立弹窗）。
     /// <para>
     /// 页面没加载完成时**立即返回 null，且完全不调用 <c>InvokeScript</c>**——
     /// 那种调用必定失败（见 <see cref="PageReadyGate"/>），只会污染调试器的异常输出。
     /// </para>
     /// </summary>
-    public static async Task<string?> CapturePageAsync(NativeWebDialog dialog, PageReadyGate gate, CancellationToken ct = default)
+    public static async Task<string?> CapturePageAsync(JwWebViewHandle webView, PageReadyGate gate, CancellationToken ct = default)
     {
-        var raw = await new WebViewTarget(dialog, gate).CapturePageAsync(ct).ConfigureAwait(true);
+        var raw = await new WebViewTarget(webView, gate).CapturePageAsync(ct).ConfigureAwait(true);
         return string.IsNullOrEmpty(raw) ? null : raw;
     }
 
     /// <summary>读取当前页 URL 及包含同源 iframe 的完整 HTML（供通用考试与成绩表头语义解析使用）。</summary>
     public static async Task<(string Url, string Html)> CaptureDeepPageAsync(
-        NativeWebDialog dialog, PageReadyGate gate, CancellationToken ct = default)
+        JwWebViewHandle webView, PageReadyGate gate, CancellationToken ct = default)
     {
-        var target = new WebViewTarget(dialog, gate);
+        var target = new WebViewTarget(webView, gate);
         var url = await target.CaptureUrlAsync(ct).ConfigureAwait(true);
         var html = await target.EvalAsync(BuildDeepHtmlCaptureScript(), ct).ConfigureAwait(true) ?? string.Empty;
         return (url, html);
     }
 
     /// <summary>
-    /// 常驻的悬浮球轮询循环：注入悬浮球 → 等点击 → 执行一次抓取 → 更新文案 → 继续等。
-    /// <para>
-    /// 由视图在适配器就绪后启动、在覆盖层关闭/视图销毁时取消。
-    /// <b>必须在 UI 线程调用</b>（循环内全程 <c>ConfigureAwait(true)</c>）。
-    /// </para>
-    /// </summary>
-    /// <param name="webView">教务页 WebView。</param>
-    /// <param name="gate">页面就绪闸门；为 null 时不等页面（旧行为，仅测试用）。</param>
-    /// <param name="onClicked">点击后的处理，返回给用户看的提示文案。</param>
-    /// <param name="ct">取消令牌。</param>
-    public static Task RunBallLoopAsync(NativeWebView webView, PageReadyGate? gate, Func<Task<string>> onClicked, CancellationToken ct) =>
-        RunBallLoopAsync(new WebViewTarget(webView, gate), onClicked, ct);
-
-    /// <summary>
-    /// 常驻的悬浮球轮询循环（独立弹窗版，支持自定义初始文案与可选「一键申请反馈」浮球回调）。
+    /// 常驻的悬浮球轮询循环（支持内嵌 WebView 与独立弹窗、自定义初始文案与可选「一键申请反馈」浮球回调）。
     /// </summary>
     public static Task RunBallLoopAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle webView,
         PageReadyGate? gate,
         Func<Task<string>> onClicked,
         CancellationToken ct,
         string? initialLabel = null,
         Func<Task<string>>? onFeedbackClicked = null,
         string? initialFeedbackLabel = null) =>
-        RunBallLoopAsync(new WebViewTarget(dialog, gate), onClicked, ct, initialLabel, onFeedbackClicked, initialFeedbackLabel);
+        RunBallLoopAsync(new WebViewTarget(webView, gate), onClicked, ct, initialLabel, onFeedbackClicked, initialFeedbackLabel);
 
     private static async Task RunBallLoopAsync(
         WebViewTarget target,
@@ -673,13 +674,10 @@ public static class JwCaptureService
     /// </summary>
     private readonly struct WebViewTarget
     {
-        private readonly NativeWebView? _view;
-        private readonly NativeWebDialog? _dialog;
+        private readonly JwWebViewHandle _webView;
         private readonly PageReadyGate? _gate;
 
-        public WebViewTarget(NativeWebView view, PageReadyGate? gate = null) { _view = view; _dialog = null; _gate = gate; }
-
-        public WebViewTarget(NativeWebDialog dialog, PageReadyGate? gate = null) { _view = null; _dialog = dialog; _gate = gate; }
+        public WebViewTarget(JwWebViewHandle webView, PageReadyGate? gate = null) { _webView = webView; _gate = gate; }
 
         /// <summary>页面是否已经可以跑脚本（没传闸门时按「可以」处理，保持旧行为）。</summary>
         public bool IsPageReady => _gate?.IsReady ?? true;
@@ -694,7 +692,7 @@ public static class JwCaptureService
                 return Task.FromResult<string?>(null);
             }
 
-            return _view is not null ? TryEvalAsync(_view, script, ct) : TryEvalAsync(_dialog!, script, ct);
+            return TryEvalAsync(_webView, script, ct);
         }
 
         public async Task<bool> WasClickedAsync(CancellationToken ct) =>
@@ -759,7 +757,7 @@ public static class JwCaptureService
     /// </para>
     /// </summary>
     public static async Task<JwFetchResult> FetchAndImportAsync(
-        NativeWebView webView,
+        JwWebViewHandle webView,
         Func<ScheduleFile> getSchedule,
         Func<ScheduleFile, ScheduleMergeResult, Task> saveAsync,
         int term,
@@ -767,33 +765,32 @@ public static class JwCaptureService
         await FetchAndImportCoreAsync(new WebViewTarget(webView), getSchedule, saveAsync, term, ct).ConfigureAwait(true);
 
     /// <summary>
-    /// 抓取当前页 → 解析 → 合并导入（独立弹窗版，见
-    /// <see cref="FetchAndImportAsync(NativeWebView,Func{ScheduleFile},Func{ScheduleFile,ScheduleMergeResult,Task},int,CancellationToken)"/>）。
+    /// 抓取当前页 → 解析 → 合并导入（带页面就绪闸门，支持内嵌 WebView 与独立弹窗）。
     /// </summary>
     /// <param name="pageGate">
     /// 页面就绪闸门。页面没加载完成时**连脚本都不会发**，直接返回「请确认页面已加载完成」，
     /// 而不是去撞 WebView 那条「Unable to invoke script before any page was loaded」。
     /// </param>
     public static async Task<JwFetchResult> FetchAndImportAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle webView,
         PageReadyGate pageGate,
         Func<ScheduleFile> getSchedule,
         Func<ScheduleFile, ScheduleMergeResult, Task> saveAsync,
         int term,
         CancellationToken ct = default) =>
-        await FetchAndImportCoreAsync(new WebViewTarget(dialog, pageGate), getSchedule, saveAsync, term, ct)
+        await FetchAndImportCoreAsync(new WebViewTarget(webView, pageGate), getSchedule, saveAsync, term, ct)
             .ConfigureAwait(true);
 
-    /// <summary>在已登录的教务弹窗内运行自定义 JS 适配脚本（兼容小爱 AISchedule / 拾光标准 JSON 输出）并导入课表。</summary>
+    /// <summary>在已登录的教务页面内运行自定义 JS 适配脚本（兼容小爱 AISchedule / 拾光标准 JSON 输出）并导入课表。</summary>
     public static Task<JwFetchResult> RunAdapterScriptAsync(
-        NativeWebDialog dialog,
+        JwWebViewHandle webView,
         PageReadyGate pageGate,
         string scriptSource,
         Func<ScheduleFile> getSchedule,
         Func<ScheduleFile, ScheduleMergeResult, Task> saveAsync,
         int term,
         CancellationToken ct = default) =>
-        RunAdapterScriptCoreAsync(new WebViewTarget(dialog, pageGate), scriptSource, getSchedule, saveAsync, term, ct);
+        RunAdapterScriptCoreAsync(new WebViewTarget(webView, pageGate), scriptSource, getSchedule, saveAsync, term, ct);
 
     private static async Task<JwFetchResult> RunAdapterScriptCoreAsync(
         WebViewTarget target,
@@ -821,7 +818,11 @@ public static class JwCaptureService
         }
 
         if (parsed.InferredPeriods.Count > 0 && current.Items.Count == 0)
+        {
             current.Periods = Timetable.ClonePeriods(parsed.InferredPeriods);
+            current.PeriodSchedules = Timetable.NormalizePeriodSchedules(current.PeriodSchedules, current.Periods);
+            current.PeriodSchedules[0].Periods = Timetable.ClonePeriods(current.Periods);
+        }
         if (parsed.InferredTotalWeeks is > 0 and <= Timetable.MaxWeek)
             current.TotalWeeks = parsed.InferredTotalWeeks.Value;
 

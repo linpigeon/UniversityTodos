@@ -1285,4 +1285,6 @@ public sealed record CloudSyncOutcome(
     int PulledCount,
     long ServerRev,
     string Message,
-    bool AppConfigChanged = false);
+    bool AppConfigChanged = false,
+    IReadOnlyList<CloudSyncRemoteChange>? AppliedManualDeltas = null,
+    IReadOnlyList<CloudSyncRemoteChange>? AppliedFlagDeltas = null);

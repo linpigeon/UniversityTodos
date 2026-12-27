@@ -111,25 +111,25 @@ internal static class AndroidBackgroundPushManager
         });
     }
 
-    public static void RestoreAfterBoot(Context ctx)
+    public static async Task RestoreAfterBootAsync(Context ctx)
     {
+        var stored = new LocalAlarmStore().Load();
+        var settings = AppSettings.Current;
+        var hasToken = false;
+        try
+        {
+            var token = await new CloudSyncTokenStore().LoadAsync().ConfigureAwait(false);
+            hasToken = token.Length >= 32;
+        }
+        catch (Exception) { }
+
+        var pullEnabled = settings.CloudSyncEnabled && settings.CloudPushEnabled && hasToken;
+        var interval = AppSettings.NormalizeCloudPushBackgroundIntervalMinutes(
+            settings.CloudPushBackgroundIntervalMinutes);
+
         lock (SyncLock)
         {
-            var stored = new LocalAlarmStore().Load();
             ScheduleAlarms(ctx, stored);
-
-            var settings = AppSettings.Current;
-            var hasToken = false;
-            try
-            {
-                var token = new CloudSyncTokenStore().LoadAsync().GetAwaiter().GetResult();
-                hasToken = token.Length >= 32;
-            }
-            catch (Exception) { }
-
-            var pullEnabled = settings.CloudSyncEnabled && settings.CloudPushEnabled && hasToken;
-            var interval = AppSettings.NormalizeCloudPushBackgroundIntervalMinutes(
-                settings.CloudPushBackgroundIntervalMinutes);
             SyncPullJob(ctx, pullEnabled, interval);
         }
     }

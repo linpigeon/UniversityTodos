@@ -26,7 +26,7 @@
 			<data android:scheme="cxstudy" />
 		</intent>
 	</queries>
-	<application android:label="大学事项综合待办" android:icon="@drawable/Icon">
+	<application android:label="大学事项综合待办" android:icon="@drawable/Icon" android:allowBackup="false">
 		<provider
 			android:name="androidx.core.content.FileProvider"
 			android:authorities="${applicationId}.fileprovider"

@@ -57,7 +57,7 @@ public partial class MainViewModel
     }
 
     /// <summary>课表导入模式下、尚未启动具体教务窗口时显示高校索引选择器。</summary>
-    public bool ShowSchoolIndexPicker => IsJwImportForTimetable && !JwWebSessionActive;
+    public bool ShowSchoolIndexPicker => !JwWebSessionActive;
 
     /// <summary>当前教务窗口将打开的目标网址（优先选中高校适配器的 import_url，否则回退手动输入的网址）。</summary>
     [ObservableProperty]
@@ -288,15 +288,19 @@ public partial class MainViewModel
             return;
         }
 
-        // 无外部 JS 脚本的高校网址条目（如 WakeUp 开源目录）：直接打开官方教务网址并走内置六大教务通用解析器
-        if (adapter.IsUniversalParserAdapter)
+        // 考试/成绩导入模式，或无外部 JS 脚本的高校网址条目（如 WakeUp 开源目录）：直接打开官方教务网址并走内置通用解析器
+        if (!IsJwImportForTimetable || adapter.IsUniversalParserAdapter)
         {
             JwManualUrlInput = targetUrl;
             ActiveSchoolAdapter = null;
             ActiveSchoolAdapterScript = null;
             JwActiveTargetUrl = targetUrl;
             JwWebSessionActive = true;
-            TimetableStatus = $"已打开「{adapter.SchoolName}」教务登录页（{adapter.AdapterName}）。登录后进入课表页，点悬浮球或下方按钮即可自动识别导入。";
+            TimetableStatus = JwImportForGrades
+                ? $"已打开「{adapter.SchoolName}」教务登录页。登录后进入成绩查询页，点悬浮球即可自动读取成绩与学分。"
+                : JwImportForExam
+                    ? $"已打开「{adapter.SchoolName}」教务登录页。登录后进入考试安排页，点悬浮球即可自动读取考试信息。"
+                    : $"已打开「{adapter.SchoolName}」教务登录页（{adapter.AdapterName}）。登录后进入课表页，点悬浮球或下方按钮即可自动识别导入。";
             return;
         }
 

@@ -207,15 +207,19 @@ class Poller {
         }
       }
 
+      let newHomeworkCount = 0;
+      let sentCount = 0;
       if (pending.length > 0) {
         const currentForPush = this.store.getDevice(userId, deviceId);
         if (!currentForPush) return { removed: true };
         const items = pending.flatMap((entry) => entry.items);
+        newHomeworkCount = items.length;
         try {
           const delivery = await this.deliverBatch(currentForPush, items);
           if (delivery.throttled) {
             addPushError(pushErrors, INVALID_TOKEN_THROTTLED_MESSAGE);
           } else {
+            sentCount += Array.isArray(delivery.sentIds) ? delivery.sentIds.length : 0;
             if (delivery.failedIds.length > 0) {
               addPushError(pushErrors, safeErrorMessage(delivery.error));
             }
@@ -251,6 +255,7 @@ class Poller {
           if (delivery.throttled) {
             addPushError(pushErrors, INVALID_TOKEN_THROTTLED_MESSAGE);
           } else {
+            sentCount += Array.isArray(delivery.sentIds) ? delivery.sentIds.length : 0;
             if (delivery.failedIds.length > 0) {
               addPushError(pushErrors, safeErrorMessage(delivery.error));
             }
@@ -283,11 +288,19 @@ class Poller {
       addPushError(pushErrors, reminderError);
 
       const finishTs = this.now();
+      const errorText = pushErrors.join('；');
       this.store.updateDevice(userId, deviceId, (current) => {
         current.lastPollAt = finishTs;
-        current.pushError = pushErrors.join('；');
+        current.pushError = errorText;
       }, finishTs);
-      return this.store.status(userId, deviceId);
+      const status = this.store.status(userId, deviceId);
+      return {
+        ...(status || {}),
+        ok: true,
+        newHomeworkCount,
+        sentCount,
+        error: errorText,
+      };
     } finally {
       this.locks.delete(lockKey);
     }

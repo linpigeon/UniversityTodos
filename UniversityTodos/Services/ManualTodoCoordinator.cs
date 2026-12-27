@@ -77,4 +77,19 @@ internal sealed class ManualTodoCoordinator(IManualTodoStore? store = null)
         _items.AddRange(ManualTodoStore.Validate(items));
         await _store.SaveAsync(_items, ct).ConfigureAwait(false);
     }
+
+    /// <summary>在 UI 线程按增量合并云端变更（只改远端触及的 id，不覆盖同步期间本地并发新增/修改的自建事项）。</summary>
+    public async Task<bool> ApplyRemoteDeltasAsync(
+        IReadOnlyList<CloudSyncRemoteChange> deltas, CancellationToken ct = default)
+    {
+        var changed = false;
+        foreach (var delta in deltas)
+        {
+            if (CloudSyncEngine.ApplyRemoteManualTodoDelta(_items, delta))
+                changed = true;
+        }
+        if (changed)
+            await _store.SaveAsync(_items, ct).ConfigureAwait(false);
+        return changed;
+    }
 }
