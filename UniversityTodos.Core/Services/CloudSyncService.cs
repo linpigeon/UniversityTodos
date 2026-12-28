@@ -337,6 +337,7 @@ public sealed class CloudSyncEngine
         {
             _state.CursorRev = 0;
             _state.InitialSeeded = false;
+            _state.LastSyncedExamHash = null;
             _state.RecordRevs.Clear();
             await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
         }
@@ -655,6 +656,8 @@ public sealed class CloudSyncEngine
                 var hasOutgoingAfterSeed = _state.Pending.Values.Any(e => IsAllowedByScope(e.Kind, scope));
                 if (!hasOutgoingAfterSeed)
                 {
+                    if (bag.AppConfig?.ExamCache is { Items.Count: > 0 } syncedExamPullOnly)
+                        _state.LastSyncedExamHash = ComputeExamCacheHash(syncedExamPullOnly);
                     _state.LastSyncedAtMs = _nowMs();
                     await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
                     var pullOnlyMsg = $"同步完成（版本 #{_state.CursorRev}，推送 0 条，拉取 {pulledCount} 条）";
@@ -662,6 +665,26 @@ public sealed class CloudSyncEngine
                         true, manualChanged, flagChanged, scheduleChanged, overviewCardsChanged,
                         0, pulledCount, _state.CursorRev, pullOnlyMsg, appConfigChanged,
                         appliedManualDeltas, appliedFlagDeltas);
+                }
+            }
+            else if (scope.OverviewCards && bag.AppConfig?.ExamCache is { Items.Count: > 0 } localExams)
+            {
+                // 已初始化过云同步的老设备升级后，若本地已有考试缓存且尚未上推过该指纹，自动补推一次 overview_cards。
+                var overviewKey = CloudSyncProtocol.RecordKey(
+                    CloudSyncProtocol.KindOverviewCards, CloudSyncProtocol.OverviewCardsRecordId);
+                var examHash = ComputeExamCacheHash(localExams);
+                if (!string.Equals(examHash, _state.LastSyncedExamHash, StringComparison.Ordinal)
+                    && !_state.Pending.ContainsKey(overviewKey))
+                {
+                    _state.Pending[overviewKey] = new CloudSyncPendingEntry
+                    {
+                        Kind = CloudSyncProtocol.KindOverviewCards,
+                        Id = CloudSyncProtocol.OverviewCardsRecordId,
+                        BaseRev = _state.RecordRevs.GetValueOrDefault(overviewKey),
+                        UpdatedAtMs = _nowMs(),
+                        Deleted = false,
+                        OverviewCards = ToOverviewCardsPayload(bag.OverviewCards, bag.WidgetMiniCards, bag.AppConfig),
+                    };
                 }
             }
 
@@ -706,6 +729,8 @@ public sealed class CloudSyncEngine
             if (resp.ServerRev > _state.CursorRev)
                 _state.CursorRev = resp.ServerRev;
             _state.InitialSeeded = true;
+            if (bag.AppConfig?.ExamCache is { Items.Count: > 0 } syncedExams)
+                _state.LastSyncedExamHash = ComputeExamCacheHash(syncedExams);
             _state.LastSyncedAtMs = _nowMs();
             await _stateStore.SaveAsync(_state, ct).ConfigureAwait(false);
 
@@ -719,6 +744,13 @@ public sealed class CloudSyncEngine
         {
             _syncLock.Release();
         }
+    }
+
+    private static string ComputeExamCacheHash(ExamCacheFile cache)
+    {
+        var json = JsonSerializer.Serialize(cache, AppJsonContext.Default.ExamCacheFile);
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(json));
+        return Convert.ToHexString(bytes);
     }
 
     private static bool IsAllowedByScope(string kind, CloudSyncScope scope) => kind switch

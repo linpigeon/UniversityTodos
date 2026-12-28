@@ -518,6 +518,12 @@
   <Style Selector="Border.src-pill.pg TextBlock">
     <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
   </Style>
+  <Style Selector="Border.src-pill.exam">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceExamBackground}" />
+  </Style>
+  <Style Selector="Border.src-pill.exam TextBlock">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourceExamForeground}" />
+  </Style>
 
   <!-- ============ SettingsCard / 详情卡片 / InfoBar ============ -->
   <Style Selector="Border.settings-card">
@@ -693,6 +699,17 @@
     <Setter Property="BorderBrush" Value="Transparent" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="2" />
+  </Style>
+  <Style Selector="TextBlock.chart-axis">
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+  </Style>
+  <Style Selector="TextBlock.chart-axis.current">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.chart-axis.water.current">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
   </Style>
 
   <Style Selector="Button.chart-seg">

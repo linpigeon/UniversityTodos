@@ -383,6 +383,44 @@ public static class JwCaptureService
         "if(!b){var candidates=Array.from(f.querySelectorAll('button,input[type=button]'));b=candidates.find(x=>((x.textContent||x.value||'').includes('登录')));}" +
         "if(!b)return '';b.click();return 'submitted';})()";
 
+    /// <summary>
+    /// 教务系统 / 高校统一身份认证智能填表脚本：
+    /// 兼容正方（#yhm/#mm/#dl）、强智、树维、CAS 与 Vue/React 受控输入框；
+    /// 检测到可见图形验证码或滑块控件时**绝不自动提交或绕过验证**，仅填好学号密码并停在可见 WebView 等待用户人工完成验证。
+    /// </summary>
+    internal static string BuildJwCredentialLoginScript(string account, string password, bool allowAutoSubmit) =>
+        "(()=>{" +
+        "function vis(el){if(!el)return false;var s=window.getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)===0)return false;var r=el.getBoundingClientRect();return r.width>4&&r.height>4;}" +
+        "function setVal(el,v){var proto=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');if(proto&&proto.set)proto.set.call(el,v);else el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));el.dispatchEvent(new Event('blur',{bubbles:true}));}" +
+        "var p=Array.from(document.querySelectorAll('#mm,#pwd,#password,#userPassword,input[name=\"mm\"],input[type=\"password\"]')).find(vis);" +
+        "if(!p)return '';" +
+        "var scope=p.form||p.closest('form,.login-box,.login-form,.el-form,.ant-form')||document;" +
+        "var aSel='#yhm,#username,#userAccount,#j_username,input[name=\"yhm\"],input[placeholder*=\"学工号\"],input[placeholder*=\"学号\"],input[placeholder*=\"账号\"],input[placeholder*=\"用户名\"],input[name*=\"user\" i],input[name*=\"account\" i],input[name*=\"login\" i],input[type=\"text\"],input[type=\"number\"]';" +
+        "var a=Array.from(scope.querySelectorAll(aSel)).find(x=>x!==p&&vis(x)&&!/yzm|captcha|verify|code/i.test((x.id||'')+' '+(x.name||'')+' '+(x.placeholder||'')));" +
+        "if(!a)a=Array.from(document.querySelectorAll(aSel)).find(x=>x!==p&&vis(x)&&!/yzm|captcha|verify|code/i.test((x.id||'')+' '+(x.name||'')+' '+(x.placeholder||'')));" +
+        "if(!a)return '';" +
+        $"setVal(a,{JsonStr(account)});setVal(p,{JsonStr(password)});" +
+        "var capInput=Array.from(document.querySelectorAll('#yzm,#captcha,#verifyCode,#vcode,input[name*=\"yzm\" i],input[name*=\"captcha\" i],input[name*=\"verify\" i],input[placeholder*=\"验证码\"]')).find(vis);" +
+        "var capWidget=Array.from(document.querySelectorAll('#yzmPic,img[src*=\"yzm\" i],img[src*=\"captcha\" i],img[src*=\"kaptcha\" i],#nc_1_n1z,.nc-container,.geetest_widget,.yidun_slider,.tcaptcha-transform,.slide-verify,.verify-bar-area,[class*=\"captcha\" i],[class*=\"slider-verify\" i]')).find(vis);" +
+        "if(capInput||capWidget){if(capInput){try{capInput.focus();}catch(e){}}return 'captcha';}" +
+        (allowAutoSubmit
+            ? "if(window.__utJwCredSubmitted)return 'filled';" +
+              "var b=Array.from(scope.querySelectorAll('#dl,#login_submit,#submitBtn,button[type=\"submit\"],input[type=\"submit\"]')).find(vis);" +
+              "if(!b){b=Array.from(scope.querySelectorAll('button,input[type=\"button\"],a.btn,a[id*=\"login\" i]')).find(x=>vis(x)&&/登\\s*录|sign\\s*in|login/i.test((x.textContent||x.value||'').trim()));}" +
+              "if(!b)return 'filled';window.__utJwCredSubmitted=true;b.click();return 'submitted';"
+            : "return 'filled';") +
+        "})()";
+
+    /// <summary>检测当前页面是否已离开登录表单并处于已登录态（无可见密码输入框且页面有正文内容）。</summary>
+    internal static string BuildJwAuthenticatedProbeScript() =>
+        "(()=>{" +
+        "function vis(el){if(!el)return false;var s=window.getComputedStyle(el);if(s.display==='none'||s.visibility==='hidden'||parseFloat(s.opacity)===0)return false;var r=el.getBoundingClientRect();return r.width>4&&r.height>4;}" +
+        "var hasPwd=Array.from(document.querySelectorAll('input[type=\"password\"]')).some(vis);" +
+        "if(hasPwd)return 'login';" +
+        "var text=(document.body&&document.body.innerText||'').trim();" +
+        "if(text.length<20)return 'loading';" +
+        "return 'authed';})()";
+
     /// <summary>在 UI 线程上执行一段脚本并取回字符串结果；超时或异常返回 null（支持内嵌 WebView 与独立弹窗）。</summary>
     public static Task<string?> TryEvalAsync(JwWebViewHandle webView, string script, CancellationToken ct = default) =>
         TryEvalCoreAsync(() => webView.InvokeScript(script), ct);

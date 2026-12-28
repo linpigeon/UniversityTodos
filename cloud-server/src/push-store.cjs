@@ -511,6 +511,14 @@ class PushStore {
   }
 
   /**
+   * 仅供服务端内部聚合（如 /v1/device-brief）读取用户已解密的设备快照，不得直接透传给外部响应。
+   */
+  listDevicesForUser(userId) {
+    const rows = this.stmtListForUser.all(userId);
+    return rows.map((row) => this.decodeRow(row));
+  }
+
+  /**
    * 自动检测并无痛导入旧版云推送服务端的加密 devices.json。
    * - 用旧 AAD (deviceId) 解密，再以新 AAD ("userId:deviceId") 重新加密存入 SQLite。
    * - 已存在的 (userId, deviceId) 会跳过不覆盖。

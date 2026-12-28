@@ -367,6 +367,7 @@ public sealed partial class TodoListViewModel : ViewModelBase
             TodoSource.Chaoxing => "学习通",
             TodoSource.Pigai => "批改网",
             TodoSource.Manual => "自建待办",
+            TodoSource.Exam => "教务考试",
             _ => "雨课堂",
         },
         TodoGroupMode.Course => item.IsManual

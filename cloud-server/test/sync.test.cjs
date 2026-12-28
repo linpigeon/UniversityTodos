@@ -424,6 +424,26 @@ test('schedule 完整课表条目/配色/调休/多课表与 overview_cards.appC
             themeModeIndex: 1,
             autoRefreshMinutes: 15,
             electricityLowThreshold: 25,
+            examCache: {
+              LastAcademicYear: 2026,
+              LastSemester: 1,
+              SyncedAt: '2026-12-27T12:00:00+08:00',
+              Items: [
+                {
+                  AcademicYear: 2026,
+                  Semester: 1,
+                  CourseName: '模拟电子技术',
+                  CourseCode: 'B3221110',
+                  ExamName: '2026-2027-1学期期末考试',
+                  ExamMethod: '笔试',
+                  Location: '博文楼阶梯E303',
+                  Campus: '珠海',
+                  SeatNumber: '31',
+                  StartAt: '2026-12-30T16:30:00',
+                  EndAt: '2026-12-30T18:30:00',
+                },
+              ],
+            },
           },
         },
       },
@@ -451,6 +471,11 @@ test('schedule 完整课表条目/配色/调休/多课表与 overview_cards.appC
     assert.equal(cfgChange.payload.appConfig.campusProfile, 'zcst');
     assert.equal(cfgChange.payload.appConfig.themeModeIndex, 1);
     assert.equal(cfgChange.payload.appConfig.electricityLowThreshold, 25);
+    assert.ok(cfgChange.payload.appConfig.examCache);
+    assert.equal(cfgChange.payload.appConfig.examCache.lastAcademicYear, 2026);
+    assert.equal(cfgChange.payload.appConfig.examCache.items.length, 1);
+    assert.equal(cfgChange.payload.appConfig.examCache.items[0].courseName, '模拟电子技术');
+    assert.equal(cfgChange.payload.appConfig.examCache.items[0].seatNumber, '31');
   } finally {
     store.close();
   }

@@ -7,6 +7,7 @@ const { authenticateContext, extractBearerToken, getClientIp, MIN_TOKEN_LENGTH, 
 const { DEVICE_ID_RE, resolveDeviceContext } = require('./device.cjs');
 const { validateRegistration, validateDeviceSettingsPatch } = require('./validation.cjs');
 const { resolveServiceAllocation } = require('./push-dispatcher.cjs');
+const { dayStart, dueAt, expandScheduleEvents, mergeDeviceWithSyncOverlay } = require('./reminders.cjs');
 const { renderAdminHtml } = require('./admin-ui.cjs');
 const { renderFeedbackAdminHtml } = require('./feedback-admin-ui.cjs');
 
@@ -431,6 +432,7 @@ function createCloudApp({
     if (lower.startsWith('harmony-') || lower.startsWith('ohos-') || lower.startsWith('hm-') || lower.startsWith('device-')) {
       return 'harmonyos';
     }
+    if (lower.startsWith('esp32-')) return 'esp32';
     if (lower.startsWith('mac-')) return 'macos';
     if (lower.startsWith('ios-')) return 'ios';
     if (lower.startsWith('linux-')) return 'linux';
@@ -521,7 +523,7 @@ function createCloudApp({
             '/v1/admin/users'
           );
         }
-        if (modules.sync) endpoints.push('/v1/health', '/v1/sync', '/v1/events');
+        if (modules.sync) endpoints.push('/v1/health', '/v1/sync', '/v1/events', '/v1/device-brief', '/v1/device-schedule');
         if (notificationStore) endpoints.push('/v1/notifications');
         if (modules.push) endpoints.push('/v1/devices/:id', '/v1/devices/cleanup', '/v1/devices/:id/poll', '/v1/devices/:id/test-push');
         if (modules.pushRelay) endpoints.push('/v1/push/relay');
@@ -1164,6 +1166,40 @@ function createCloudApp({
           return;
         }
 
+        const authTestNotifyMatch = pathname.match(/^\/v1\/auth\/devices\/([A-Za-z0-9._-]{1,128})\/test-notify$/);
+        if (authTestNotifyMatch && req.method === 'POST') {
+          const targetDeviceId = authTestNotifyMatch[1];
+          const sessions = userStore.listActiveSessions(auth.userId, '');
+          const owned = sessions.some((s) => s.deviceId === targetDeviceId);
+          if (!owned) {
+            sendJson(res, 404, { error: '未找到该设备或无权操作' });
+            return;
+          }
+          let body = {};
+          try {
+            body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
+          } catch (_) {
+            body = {};
+          }
+          const ts = now();
+          const title = String((body && body.title) || '云推送测试').trim().slice(0, 100) || '云推送测试';
+          const text = String((body && body.body) || '来自 UniversityToDo 云服务端的实时推送测试消息').trim().slice(0, 300);
+          const item = {
+            id: `test-push:sse-${ts}`,
+            kind: 'test',
+            title,
+            body: text,
+            createdAt: ts,
+          };
+          const delivered = broadcastNotification(auth.userId, targetDeviceId, [item], { targetDeviceId });
+          if (delivered === 0) {
+            sendJson(res, 409, { ok: false, delivered: 0, deviceId: targetDeviceId, error: '目标设备当前未建立 SSE 在线连接' });
+            return;
+          }
+          sendJson(res, 200, { ok: true, delivered, deviceId: targetDeviceId, item });
+          return;
+        }
+
         const authDevMatch = pathname.match(/^\/v1\/auth\/devices\/([A-Za-z0-9._-]{1,128})$/);
         if (authDevMatch) {
           const targetDeviceId = authDevMatch[1];
@@ -1391,7 +1427,7 @@ function createCloudApp({
       }
 
       // 5. 云同步模块路由
-      if (pathname === '/v1/health' || pathname === '/v1/events' || pathname === '/v1/sync') {
+      if (pathname === '/v1/health' || pathname === '/v1/events' || pathname === '/v1/sync' || pathname === '/v1/device-brief' || pathname === '/v1/device-schedule') {
         if (!modules.sync) {
           sendJson(res, 503, { error: 'sync module is disabled' });
           return;
@@ -1402,6 +1438,163 @@ function createCloudApp({
           return;
         }
         const userId = auth.userId;
+
+        if (req.method === 'GET' && pathname === '/v1/device-brief') {
+          const ts = now();
+          const rawLimit = Number(url.searchParams.get('limit') || 12);
+          const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(20, Math.floor(rawLimit))) : 12;
+          const overlay = syncStore.getSyncOverlayForUser(userId);
+          let baseDevice = {
+            todos: [],
+            localState: { done: [] },
+            schedule: { schemaVersion: 1, items: [], periods: [] },
+            termStartDate: '',
+            snapshotUpdatedAt: 0,
+            updatedAt: 0,
+          };
+          if (modules.push && pushStore && typeof pushStore.listDevicesForUser === 'function') {
+            const devices = pushStore.listDevicesForUser(userId);
+            if (devices.length > 0) {
+              devices.sort((a, b) => (Number(b.snapshotUpdatedAt) || Number(b.updatedAt) || 0) -
+                (Number(a.snapshotUpdatedAt) || Number(a.updatedAt) || 0));
+              baseDevice = devices[0];
+            }
+          }
+          const merged = mergeDeviceWithSyncOverlay(baseDevice, overlay);
+          const doneSet = new Set(
+            merged && merged.localState && Array.isArray(merged.localState.done) ? merged.localState.done : []
+          );
+
+          const todayStartMs = dayStart(ts);
+          const tomorrowStartMs = todayStartMs + 86400000;
+          const after3dMs = todayStartMs + 3 * 86400000;
+          const prioRank = { urgent: 3, high: 2, normal: 1, low: 0 };
+
+          function classifySource(item) {
+            const id = String(item.id || '');
+            const src = String(item.source || '').toLowerCase();
+            if (id.startsWith('hw-cx-') || src.includes('chaoxing')) return { code: 'chaoxing', label: '学习通', platform: true };
+            if (id.startsWith('hw-pg-') || src.includes('pigai')) return { code: 'pigai', label: '批改网', platform: true };
+            if (id.startsWith('hw-') || id.startsWith('ann-') || src.includes('ykt') || src.includes('yuketang')) {
+              return { code: 'ykt', label: '雨课堂', platform: true };
+            }
+            return { code: 'manual', label: '自建', platform: false };
+          }
+
+          const pending = [];
+          for (const raw of merged.todos || []) {
+            if (!raw || typeof raw.id !== 'string' || !raw.id) continue;
+            if (raw.kind === 1) continue; // 跳过公告类
+            if (raw.status === 3 || raw.completed === true || doneSet.has(raw.id)) continue;
+            const title = String(raw.title || '').trim();
+            if (!title) continue;
+            const dMs = dueAt(raw);
+            const srcInfo = classifySource(raw);
+            const subject = String(raw.subject || '').trim();
+            const course = subject || String(raw.courseName || raw.course || '').trim();
+            const tags = Array.isArray(raw.tags) ? raw.tags.filter((t) => typeof t === 'string' && t.trim()) : [];
+            const meta = course
+              ? `${srcInfo.label}·${course}`
+              : (tags.length > 0 ? `${srcInfo.label}·${tags[0]}` : srcInfo.label);
+            const priority = typeof raw.priority === 'string' && Object.prototype.hasOwnProperty.call(prioRank, raw.priority)
+              ? raw.priority
+              : 'normal';
+            const overdue = dMs !== null && dMs < ts;
+            pending.push({
+              id: raw.id.slice(0, 64),
+              title: title.slice(0, 80),
+              source: srcInfo.code,
+              meta: meta.slice(0, 40),
+              dueAtMs: dMs,
+              priority,
+              overdue,
+              isPlatform: srcInfo.platform,
+            });
+          }
+
+          let overdueCount = 0;
+          let dueTodayCount = 0;
+          let due3dCount = 0;
+          for (const item of pending) {
+            if (item.overdue) {
+              overdueCount += 1;
+            } else if (item.dueAtMs !== null) {
+              if (item.dueAtMs < tomorrowStartMs) dueTodayCount += 1;
+              if (item.dueAtMs < after3dMs) due3dCount += 1;
+            }
+          }
+
+          pending.sort((a, b) => {
+            if (a.overdue !== b.overdue) return a.overdue ? -1 : 1;
+            if (a.dueAtMs !== null && b.dueAtMs !== null && a.dueAtMs !== b.dueAtMs) {
+              return a.dueAtMs - b.dueAtMs;
+            }
+            if ((a.dueAtMs !== null) !== (b.dueAtMs !== null)) {
+              return a.dueAtMs !== null ? -1 : 1;
+            }
+            const pa = prioRank[a.priority] || 1;
+            const pb = prioRank[b.priority] || 1;
+            if (pa !== pb) return pb - pa;
+            return a.id.localeCompare(b.id);
+          });
+
+          sendJson(res, 200, {
+            ok: true,
+            protocol: 1,
+            userId,
+            serverRev: syncStore.getServerRev(userId),
+            serverTimeMs: ts,
+            stats: {
+              totalPending: pending.length,
+              overdue: overdueCount,
+              dueToday: dueTodayCount,
+              due3d: due3dCount,
+            },
+            todos: pending.slice(0, limit),
+          });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/v1/device-schedule') {
+          const ts = now();
+          const rawPast = Number(url.searchParams.get('past') || 7);
+          const rawFuture = Number(url.searchParams.get('days') || 35);
+          const rawLimit = Number(url.searchParams.get('limit') || 180);
+          const pastDays = Number.isFinite(rawPast) ? Math.max(0, Math.min(31, Math.floor(rawPast))) : 7;
+          const futureDays = Number.isFinite(rawFuture) ? Math.max(1, Math.min(120, Math.floor(rawFuture))) : 35;
+          const maxEvents = Number.isFinite(rawLimit) ? Math.max(1, Math.min(195, Math.floor(rawLimit))) : 180;
+
+          const overlay = syncStore.getSyncOverlayForUser(userId);
+          let baseDevice = {
+            todos: [],
+            localState: { done: [] },
+            schedule: { schemaVersion: 1, items: [], periods: [] },
+            termStartDate: '',
+            snapshotUpdatedAt: 0,
+            updatedAt: 0,
+          };
+          if (modules.push && pushStore && typeof pushStore.listDevicesForUser === 'function') {
+            const devices = pushStore.listDevicesForUser(userId);
+            if (devices.length > 0) {
+              devices.sort((a, b) => (Number(b.snapshotUpdatedAt) || Number(b.updatedAt) || 0) -
+                (Number(a.snapshotUpdatedAt) || Number(a.updatedAt) || 0));
+              baseDevice = devices[0];
+            }
+          }
+          const merged = mergeDeviceWithSyncOverlay(baseDevice, overlay);
+          const items = expandScheduleEvents(merged, ts, { pastDays, futureDays, maxEvents });
+          sendJson(res, 200, {
+            ok: true,
+            protocol: 1,
+            userId,
+            serverRev: syncStore.getServerRev(userId),
+            serverTimeMs: ts,
+            termStartDate: merged.termStartDate || '',
+            count: items.length,
+            items,
+          });
+          return;
+        }
 
         if (req.method === 'GET' && pathname === '/v1/health') {
           sendJson(res, 200, {

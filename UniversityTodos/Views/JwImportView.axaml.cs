@@ -61,6 +61,7 @@ public partial class JwImportView : UserControl
     /// </summary>
     private bool _initialNavigationStarted;
     private bool _sessionPrepared;
+    private string? _lastCredentialFillUrl;
 
     public JwImportView()
     {
@@ -215,6 +216,7 @@ public partial class JwImportView : UserControl
                     ? vm.JwActiveTargetUrl
                     : e.Request?.AbsoluteUri;
                 _ = vm.RememberVerifiedJwUrlAsync(verifiedUrl);
+                _ = TryAutoFillJwCredentialsAsync(new JwWebViewHandle(dialog), vm, e.Request);
             }
             // 页面每次加载完成后悬浮球都会被清掉，这里立刻重启循环（内部会重新注入）。
             StartBallLoop();
@@ -347,6 +349,7 @@ public partial class JwImportView : UserControl
                     ? vm.JwActiveTargetUrl
                     : e.Request?.AbsoluteUri;
                 _ = vm.RememberVerifiedJwUrlAsync(verifiedUrl);
+                _ = TryAutoFillJwCredentialsAsync(new JwWebViewHandle(webView), vm, e.Request);
             }
             StartBallLoop();
             if (vm.JwImportForExam && e.IsSuccess && ExamService.IsExamPage(e.Request))
@@ -478,6 +481,32 @@ public partial class JwImportView : UserControl
         }
     }
 
+    private async Task TryAutoFillJwCredentialsAsync(JwWebViewHandle webView, MainViewModel vm, Uri? currentUri)
+    {
+        if (!vm.JwCredential.HasCredential || currentUri is null) return;
+        var urlKey = currentUri.GetLeftPart(UriPartial.Path);
+        if (string.Equals(_lastCredentialFillUrl, urlKey, StringComparison.OrdinalIgnoreCase)) return;
+
+        await Task.Delay(300).ConfigureAwait(true);
+        var active = ActiveWebView;
+        if (active is null || (!active.Wraps(webView.View) && !active.Wraps(webView.Dialog))) return;
+
+        var res = (await JwCaptureService.TryEvalAsync(
+            active,
+            JwCaptureService.BuildJwCredentialLoginScript(
+                vm.JwCredential.AccountInput,
+                vm.JwCredential.PasswordInput,
+                allowAutoSubmit: true)).ConfigureAwait(true))
+            ?.Trim().Trim('"');
+
+        if (string.IsNullOrEmpty(res)) return;
+        _lastCredentialFillUrl = urlKey;
+        if (res == "submitted")
+            vm.JwWindowStateText = "已使用保存的教务凭据自动提交登录…";
+        else if (res == "captcha")
+            vm.JwWindowStateText = "已自动填充学号与密码，请在页面中完成验证码/滑块后登录。";
+    }
+
     private void CloseDialog()
     {
         StopBallLoop();
@@ -492,6 +521,7 @@ public partial class JwImportView : UserControl
         _adapterCreated = false;
         _initialNavigationStarted = false;
         _sessionPrepared = false;
+        _lastCredentialFillUrl = null;
         _dialog = null;
         _androidWebView = null;
         MainViewModel.JwDialogAccessor = null;

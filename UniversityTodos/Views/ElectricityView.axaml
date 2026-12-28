@@ -309,7 +309,7 @@
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top">
                         <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
                                 Background="{DynamicResource TodoAccent}" />
-                        <TextBlock Text="峰值" FontSize="10.5" VerticalAlignment="Center"
+                        <TextBlock Text="{Binding UtilityUsage.ElectricityHighlightLegend}" FontSize="10.5" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TodoTextTertiary}" />
                       </StackPanel>
                     </Grid>
@@ -342,12 +342,12 @@
                                          TextTrimming="CharacterEllipsis"
                                          Foreground="{DynamicResource TodoTextSecondary}" />
                               <Border Grid.Row="1" Classes="chart-bar"
-                                      Classes.peak="{Binding IsElectricityPeak}"
+                                      Classes.peak="{Binding IsElectricityHighlighted}"
                                       Classes.empty="{Binding !HasElectricity}"
                                       Height="{Binding ElectricityBarHeight}" />
-                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                              <TextBlock Grid.Row="2" Classes="chart-axis" Classes.current="{Binding IsCurrent}"
+                                         Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -371,12 +371,12 @@
                                          TextTrimming="CharacterEllipsis"
                                          Foreground="{DynamicResource TodoTextSecondary}" />
                               <Border Grid.Row="1" Classes="chart-bar"
-                                      Classes.peak="{Binding IsElectricityPeak}"
+                                      Classes.peak="{Binding IsElectricityHighlighted}"
                                       Classes.empty="{Binding !HasElectricity}"
                                       Height="{Binding ElectricityBarHeight}" />
-                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                              <TextBlock Grid.Row="2" Classes="chart-axis" Classes.current="{Binding IsCurrent}"
+                                         Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -400,7 +400,7 @@
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Top">
                         <Border Width="8" Height="8" CornerRadius="4" VerticalAlignment="Center"
                                 Background="{DynamicResource TodoSourcePigaiForeground}" />
-                        <TextBlock Text="峰值" FontSize="10.5" VerticalAlignment="Center"
+                        <TextBlock Text="{Binding UtilityUsage.WaterHighlightLegend}" FontSize="10.5" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TodoTextTertiary}" />
                       </StackPanel>
                     </Grid>
@@ -431,12 +431,12 @@
                                          TextTrimming="CharacterEllipsis"
                                          Foreground="{DynamicResource TodoTextSecondary}" />
                               <Border Grid.Row="1" Classes="chart-bar water"
-                                      Classes.peak="{Binding IsWaterPeak}"
+                                      Classes.peak="{Binding IsWaterHighlighted}"
                                       Classes.empty="{Binding !HasWater}"
                                       Height="{Binding WaterBarHeight}" />
-                              <TextBlock Grid.Row="2" Text="{Binding DayLabel}" FontSize="10.5"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center"
-                                         Foreground="{DynamicResource TodoTextTertiary}" />
+                              <TextBlock Grid.Row="2" Classes="chart-axis water" Classes.current="{Binding IsCurrent}"
+                                         Text="{Binding DayLabel}" FontSize="10.5"
+                                         HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Grid>
                           </DataTemplate>
                         </ItemsControl.ItemTemplate>

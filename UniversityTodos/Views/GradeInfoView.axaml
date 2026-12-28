@@ -10,10 +10,10 @@
       <Border Classes="settings-card" Padding="10,8">
         <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
           <NumericUpDown Grid.Column="0" Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
-                         Width="108" VerticalAlignment="Center"
+                         Width="136" VerticalAlignment="Center"
                          Value="{Binding GradeInfo.AcademicYear, Mode=TwoWay}"
                          IsEnabled="{Binding !GradeInfo.IsLoading}" />
-          <ComboBox Grid.Column="1" MinWidth="92" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+          <ComboBox Grid.Column="1" MinWidth="106" MaxWidth="160" HorizontalAlignment="Left" VerticalAlignment="Center"
                     SelectedIndex="{Binding GradeInfo.SemesterIndex, Mode=TwoWay}"
                     IsEnabled="{Binding !GradeInfo.IsLoading}">
             <ComboBoxItem Content="第 1 学期" />

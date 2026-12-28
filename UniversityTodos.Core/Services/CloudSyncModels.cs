@@ -1122,6 +1122,11 @@ public sealed class CloudSyncAppConfigPayload
 
     [JsonPropertyName("updateSource")]
     public string? UpdateSource { get; set; }
+
+    /// <summary>教务考试与手动补录考试缓存（跨端同步，确保电脑抓取后手机待办与考试页同步可见）。</summary>
+    [JsonPropertyName("examCache")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ExamCacheFile? ExamCache { get; set; }
 }
 
 public sealed class CloudSyncOverviewCardsPayload
@@ -1271,6 +1276,7 @@ public sealed class CloudSyncLocalState
     public long CursorRev { get; set; }
     public long LastSyncedAtMs { get; set; }
     public bool InitialSeeded { get; set; }
+    public string? LastSyncedExamHash { get; set; }
     public Dictionary<string, long> RecordRevs { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, CloudSyncPendingEntry> Pending { get; set; } = new(StringComparer.Ordinal);
 }

@@ -41,6 +41,12 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
     private readonly ExamCacheStore _store;
     private List<ExamInfo> _allItems = [];
 
+    /// <summary>全部学期的考试列表（含教务获取与手动补录），供待办投影与云同步读取。</summary>
+    public IReadOnlyList<ExamInfo> AllItems => _allItems;
+
+    /// <summary>考试列表变动事件；参数 <c>fromCloudOrLoad</c> 为 true 时表示来自本地加载或云端拉取，不回推云端。</summary>
+    public event Action<bool>? ExamsChanged;
+
     public ExamInfoViewModel(ExamCacheStore? store = null)
     {
         _store = store ?? new ExamCacheStore();
@@ -97,6 +103,7 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
         LastUpdated = cache.SyncedAt;
         ApplyFilter();
         if (HasItems) StatusMessage = "显示本地考试缓存，可从教务系统更新";
+        ExamsChanged?.Invoke(true);
     }
 
     public async Task SaveAsync(IReadOnlyList<ExamInfo> items, CancellationToken ct = default)
@@ -117,6 +124,96 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
         _allItems = updated;
         LastUpdated = now;
         ApplyFilter();
+        ExamsChanged?.Invoke(false);
+    }
+
+    /// <summary>导出当前考试缓存快照（用于配置云同步）。</summary>
+    public ExamCacheFile ExportCacheSnapshot() => new()
+    {
+        Items = _allItems.Select(CloneExam).ToList(),
+        LastAcademicYear = AcademicYear,
+        LastSemester = Semester,
+        SyncedAt = LastUpdated,
+    };
+
+    /// <summary>应用云端拉取的考试缓存快照并持久化到本地。</summary>
+    public async Task<bool> ApplyCloudSnapshotAsync(ExamCacheFile? remote, CancellationToken ct = default)
+    {
+        if (remote?.Items is null) return false;
+        var incoming = remote.Items
+            .Where(item => item is not null && !string.IsNullOrWhiteSpace(item.CourseName) && item.StartAt != default)
+            .Select(CloneExam)
+            .ToList();
+        if (incoming.Count == 0 && _allItems.Count == 0) return false;
+
+        // 避免把已有本地考试覆盖成空（例如另一台新设备首次上线尚未抓过考试）。
+        if (incoming.Count == 0 && _allItems.Count > 0) return false;
+
+        if (ExamsEquivalent(_allItems, incoming)) return false;
+
+        var now = remote.SyncedAt ?? DateTimeOffset.Now;
+        if (remote.LastAcademicYear is >= 2000 and <= 2100 && remote.LastSemester is >= 1 and <= 3)
+        {
+            AcademicYear = remote.LastAcademicYear.Value;
+            SemesterIndex = remote.LastSemester.Value - 1;
+        }
+        await _store.SaveAsync(new ExamCacheFile
+        {
+            Items = incoming,
+            LastAcademicYear = AcademicYear,
+            LastSemester = Semester,
+            SyncedAt = now,
+        }, ct).ConfigureAwait(true);
+        _allItems = incoming;
+        LastUpdated = now;
+        ApplyFilter();
+        if (HasItems) StatusMessage = "已同步云端考试缓存";
+        ExamsChanged?.Invoke(true);
+        return true;
+    }
+
+    private static ExamInfo CloneExam(ExamInfo src) => new()
+    {
+        AcademicYear = src.AcademicYear,
+        Semester = src.Semester,
+        CourseName = src.CourseName,
+        CourseCode = src.CourseCode,
+        ExamName = src.ExamName,
+        ExamMethod = src.ExamMethod,
+        Location = src.Location,
+        Campus = src.Campus,
+        SeatNumber = src.SeatNumber,
+        TeachingClass = src.TeachingClass,
+        College = src.College,
+        RetakeFlag = src.RetakeFlag,
+        Remark = src.Remark,
+        StartAt = src.StartAt,
+        EndAt = src.EndAt,
+    };
+
+    private static bool ExamsEquivalent(IReadOnlyList<ExamInfo> a, IReadOnlyList<ExamInfo> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++)
+        {
+            var x = a[i];
+            var y = b[i];
+            if (x.AcademicYear != y.AcademicYear || x.Semester != y.Semester
+                || x.StartAt != y.StartAt || x.EndAt != y.EndAt
+                || !string.Equals(x.CourseName, y.CourseName, StringComparison.Ordinal)
+                || !string.Equals(x.CourseCode, y.CourseCode, StringComparison.Ordinal)
+                || !string.Equals(x.ExamName, y.ExamName, StringComparison.Ordinal)
+                || !string.Equals(x.ExamMethod, y.ExamMethod, StringComparison.Ordinal)
+                || !string.Equals(x.Location, y.Location, StringComparison.Ordinal)
+                || !string.Equals(x.Campus, y.Campus, StringComparison.Ordinal)
+                || !string.Equals(x.SeatNumber, y.SeatNumber, StringComparison.Ordinal)
+                || !string.Equals(x.TeachingClass, y.TeachingClass, StringComparison.Ordinal)
+                || !string.Equals(x.College, y.College, StringComparison.Ordinal)
+                || !string.Equals(x.RetakeFlag, y.RetakeFlag, StringComparison.Ordinal)
+                || !string.Equals(x.Remark, y.Remark, StringComparison.Ordinal))
+                return false;
+        }
+        return true;
     }
 
     /// <summary>手动补录一场考试（适用于只在学院通知/课程群公布考场的课程，教务刷新时不覆盖）。</summary>
@@ -165,6 +262,7 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
         LastUpdated = now;
         ApplyFilter();
         StatusMessage = $"已手动添加考试：{name}（{startAt:MM-dd HH:mm}）。";
+        ExamsChanged?.Invoke(false);
         return (true, StatusMessage);
     }
 
@@ -193,6 +291,7 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
         LastUpdated = now;
         ApplyFilter();
         StatusMessage = $"已删除考试：{target.CourseName}。";
+        ExamsChanged?.Invoke(false);
     }
 
     public void ApplyItemsForCheck(IReadOnlyList<ExamInfo> items)
@@ -203,6 +302,7 @@ public sealed partial class ExamInfoViewModel : ViewModelBase
             .ToList();
         LastUpdated = DateTimeOffset.Now;
         ApplyFilter();
+        ExamsChanged?.Invoke(true);
     }
 
     partial void OnAcademicYearChanged(int value) => ApplyFilter();

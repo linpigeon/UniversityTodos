@@ -1413,6 +1413,27 @@ function renderAdminHtml() {
 
       const tdAct = el('td');
       const actRow = el('div', { className: 'row', style: 'gap: 6px;' });
+      if (s.sseOnline) {
+        const testBtn = el('button', { className: 'sm', type: 'button' }, '测试推送');
+        testBtn.addEventListener('click', async () => {
+          testBtn.disabled = true;
+          try {
+            const res = await apiFetch('/v1/auth/devices/' + encodeURIComponent(s.deviceId) + '/test-notify', {
+              method: 'POST',
+              body: JSON.stringify({
+                title: '云推送测试',
+                body: '收到来自控制台的实时推送通知（设备：' + (s.deviceName || s.deviceId) + '）',
+              }),
+            });
+            toast('已发送实时测试推送到 ' + (s.deviceName || s.deviceId) + '（送达 ' + (res.delivered || 1) + '）', 'ok');
+          } catch (err) {
+            toast('测试推送失败：' + err.message, 'err');
+          } finally {
+            testBtn.disabled = false;
+          }
+        });
+        actRow.appendChild(testBtn);
+      }
       const renameBtn = el('button', { className: 'sm', type: 'button' }, '重命名');
       renameBtn.addEventListener('click', () => openRenameDeviceModal(s));
       actRow.appendChild(renameBtn);

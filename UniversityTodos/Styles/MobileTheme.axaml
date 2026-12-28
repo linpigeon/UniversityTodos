@@ -1228,27 +1228,27 @@
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>
 
-  <!-- M3 圆角轻填充 TextBox（全移动端表单/弹窗统一，排除步进器与复合控件内嵌输入框） -->
-  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input)">
+  <!-- M3 圆角轻填充 TextBox（全移动端表单/弹窗统一，排除步进器、复合控件内嵌输入框与桌面标题栏搜索框） -->
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):not(.title-search)">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="BorderThickness" Value="0" />
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="MinHeight" Value="42" />
   </Style>
-  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input) /template/ Border#PART_BackgroundTextField">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):not(.title-search) /template/ Border#PART_BackgroundTextField">
     <Setter Property="Background" Value="{DynamicResource M3SurfaceContainer}" />
     <Setter Property="CornerRadius" Value="14" />
     <Setter Property="BorderThickness" Value="0" />
   </Style>
-  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input) /template/ material|MaterialUnderline#PART_Underline">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):not(.title-search) /template/ material|MaterialUnderline#PART_Underline">
     <Setter Property="IsVisible" Value="False" />
   </Style>
-  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):focus /template/ Border#PART_BackgroundTextField">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):not(.title-search):focus /template/ Border#PART_BackgroundTextField">
     <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
     <Setter Property="BorderThickness" Value="1.5" />
   </Style>
   <!-- 移动端通用 TextBox 内容区内边距补偿（彻底消除 Material 模板文字贴圆角左边缘问题） -->
-  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input) /template/ Panel#PART_TextContainer">
+  <Style Selector="TextBox:not(.dt-time-input):not(.inline-input):not(.title-search) /template/ Panel#PART_TextContainer">
     <Setter Property="Margin" Value="12,8" />
     <Setter Property="VerticalAlignment" Value="Center" />
   </Style>

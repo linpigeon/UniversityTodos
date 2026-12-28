@@ -195,6 +195,7 @@ public partial class TodoShellView : UserControl
             "chaoxing" => new ChaoxingLoginView(),
             "pigai" => new PigaiLoginView(),
             "water" => new WaterLoginView(),
+            "jw" => new JwLoginView(),
             _ => null,
         };
     }

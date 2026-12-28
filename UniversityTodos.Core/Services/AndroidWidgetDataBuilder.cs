@@ -211,7 +211,7 @@ public static class AndroidWidgetDataBuilder
             GeneratedAt: now);
     }
 
-    /// <summary>从本地数据目录读取待办缓存、自建待办与本地状态，构建待办小组件快照。</summary>
+    /// <summary>从本地数据目录读取待办缓存、自建待办、教务考试与本地状态，构建待办小组件快照。</summary>
     public static async Task<TodoWidgetSnapshot> LoadTodoSnapshotAsync(
         DateTimeOffset? now = null,
         string? dataDir = null,
@@ -221,18 +221,21 @@ public static class AndroidWidgetDataBuilder
         var cacheStore = new TodoCacheStore(dataDir);
         var manualStore = new ManualTodoStore(dataDir);
         var localStateStore = new LocalStateStore(dataDir);
+        var examStore = new ExamCacheStore(dataDir);
 
         var cacheTask = cacheStore.LoadAsync(ct);
         var manualTask = manualStore.LoadAsync(ct);
         var localStateTask = localStateStore.LoadAsync(ct);
-        await Task.WhenAll(cacheTask, manualTask, localStateTask).ConfigureAwait(false);
+        var examTask = examStore.LoadAsync(ct);
+        await Task.WhenAll(cacheTask, manualTask, localStateTask, examTask).ConfigureAwait(false);
 
         return BuildTodoSnapshot(
             await cacheTask.ConfigureAwait(false),
             await manualTask.ConfigureAwait(false),
             await localStateTask.ConfigureAwait(false),
             now ?? DateTimeOffset.Now,
-            maxRows);
+            maxRows,
+            (await examTask.ConfigureAwait(false)).Items);
     }
 
     /// <summary>同进程内小组件完成某条待办后的即时回调（用于前台 MainViewModel 立刻同步内存状态）。</summary>
@@ -455,7 +458,8 @@ public static class AndroidWidgetDataBuilder
         IReadOnlyList<TodoItem>? manualItems,
         LocalState? localState,
         DateTimeOffset now,
-        int maxRows = MaxTodoRows)
+        int maxRows = MaxTodoRows,
+        IReadOnlyList<ExamInfo>? examItems = null)
     {
         maxRows = Math.Max(1, maxRows);
         localState ??= new LocalState();
@@ -487,12 +491,14 @@ public static class AndroidWidgetDataBuilder
             Collect(cache.Pigai);
         }
         Collect(manualItems);
+        if (examItems is { Count: > 0 })
+            Collect(ExamTodoProjector.Project(examItems, now));
 
         var enriched = candidates
             .Select(item =>
             {
                 var due = item.EffectiveDueAt;
-                var isOverdue = due is { } d && d < now;
+                var isOverdue = item.Kind != TodoKind.Exam && due is { } d && d < now;
                 var isStarred = starredSet.Contains(item.Id);
                 var priority = item.GetEffectivePriority(now);
                 return (Item: item, Due: due, IsOverdue: isOverdue, IsStarred: isStarred, Priority: priority);
@@ -517,6 +523,7 @@ public static class AndroidWidgetDataBuilder
                 TodoSource.Ykt => "雨课堂",
                 TodoSource.Chaoxing => "学习通",
                 TodoSource.Pigai => "批改网",
+                TodoSource.Exam => "考试",
                 _ => "自建",
             };
             var accentHex = entry.IsOverdue
@@ -526,17 +533,22 @@ public static class AndroidWidgetDataBuilder
                     TodoSource.Ykt => "#2563EB",
                     TodoSource.Chaoxing => "#0D9488",
                     TodoSource.Pigai => "#D97706",
+                    TodoSource.Exam => "#EA580C",
                     _ => "#7C3AED",
                 };
 
-            var dueText = FormatDueCompact(entry.Due, now);
-            var courseOrSource = !string.IsNullOrWhiteSpace(item.Subject)
-                ? item.Subject.Trim()
-                : !string.IsNullOrWhiteSpace(item.CourseName)
-                    ? item.CourseName.Trim()
-                    : sourceLabel;
-            if (courseOrSource.Length > 12)
-                courseOrSource = courseOrSource[..11] + "…";
+            var dueText = item.Kind == TodoKind.Exam && entry.Due is { } examStart && examStart <= now
+                ? "正在考试"
+                : FormatDueCompact(entry.Due, now);
+            var courseOrSource = item.Kind == TodoKind.Exam && !string.IsNullOrWhiteSpace(item.Location)
+                ? item.Location.Trim()
+                : !string.IsNullOrWhiteSpace(item.Subject)
+                    ? item.Subject.Trim()
+                    : !string.IsNullOrWhiteSpace(item.CourseName)
+                        ? item.CourseName.Trim()
+                        : sourceLabel;
+            if (courseOrSource.Length > 14)
+                courseOrSource = courseOrSource[..13] + "…";
 
             var title = entry.IsStarred ? $"★ {item.Title.Trim()}" : item.Title.Trim();
             var meta = $"{courseOrSource} · {dueText}";

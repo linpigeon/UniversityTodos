@@ -145,7 +145,9 @@ function mergeDeviceWithSyncOverlay(device, overlay) {
           title: entry.payload.title,
           dueAt: Number.isFinite(entry.payload.dueAtMs) ? entry.payload.dueAtMs : null,
           remindAt: Number.isFinite(entry.payload.remindAtMs) ? entry.payload.remindAtMs : null,
+          priority: typeof entry.payload.priority === 'string' ? entry.payload.priority : 'normal',
           tags: Array.isArray(entry.payload.tags) ? entry.payload.tags : [],
+          note: typeof entry.payload.note === 'string' ? entry.payload.note : '',
         });
       }
     }
@@ -160,12 +162,21 @@ function mergeDeviceWithSyncOverlay(device, overlay) {
       }
     : { schemaVersion: 1, items: [], periods: [] };
 
-  if (overlay.schedule && overlay.schedule.updatedAtMs >= deviceUpdatedAt) {
+  if (overlay.schedule && (overlay.schedule.updatedAtMs >= deviceUpdatedAt || schedule.items.length === 0)) {
     if (overlay.schedule.termStartDate) {
       termStartDate = overlay.schedule.termStartDate;
     }
     if (Array.isArray(overlay.schedule.periods) && overlay.schedule.periods.length > 0) {
       schedule = { ...schedule, periods: overlay.schedule.periods };
+    }
+    if (Array.isArray(overlay.schedule.items) && overlay.schedule.items.length > 0) {
+      schedule = { ...schedule, items: overlay.schedule.items };
+    }
+    if (Array.isArray(overlay.schedule.overrides)) {
+      schedule = { ...schedule, overrides: overlay.schedule.overrides };
+    }
+    if (Number.isInteger(overlay.schedule.totalWeeks)) {
+      schedule = { ...schedule, totalWeeks: overlay.schedule.totalWeeks };
     }
   }
 
@@ -187,19 +198,41 @@ function sessionsForDate(device, timestamp) {
   if (start === null) return [];
   const week = Math.floor((timestamp - start) / (7 * DAY_MS)) + 1;
   if (week < 1) return [];
-  const weekday = chinaParts(timestamp).weekday;
+  const dk = dateKey(timestamp);
+  const overrides = Array.isArray(schedule.overrides)
+    ? schedule.overrides.filter((o) => o && o.date === dk)
+    : [];
+  let weekday = chinaParts(timestamp).weekday;
+  const swap = overrides.find((o) => o.kind === 'SwapWeekday');
+  if (swap) {
+    if (!swap.substituteWeekday || swap.substituteWeekday < 1 || swap.substituteWeekday > 7) {
+      return [];
+    }
+    weekday = swap.substituteWeekday;
+  }
+  const cancelledIds = new Set(
+    overrides.filter((o) => o.kind === 'CancelCourse' && o.scheduleItemId).map((o) => o.scheduleItemId)
+  );
+  const modifiedMap = new Map();
+  for (const o of overrides) {
+    if (o.kind === 'ModifyCourse' && o.scheduleItemId) modifiedMap.set(o.scheduleItemId, o);
+  }
   const sessions = [];
   for (const item of schedule.items || []) {
+    if (!item || cancelledIds.has(item.id)) continue;
     if (item.weekday !== weekday || item.startWeek > week || item.endWeek < week) continue;
-    if (item.term && item.term !== device.term) continue;
+    if (item.term && device.term && item.term !== device.term) continue;
     const parity = item.weekParity;
     if ((parity === 1 || parity === 'Odd') && week % 2 === 0) continue;
     if ((parity === 2 || parity === 'Even') && week % 2 === 1) continue;
-    const startSlot = periodTime(schedule.periods || [], item.startPeriod, { startTime: item.startTime, endTime: item.endTime });
-    const endSlot = periodTime(schedule.periods || [], item.endPeriod, { startTime: item.startTime, endTime: item.endTime });
+    const mod = modifiedMap.get(item.id);
+    const sp = (mod && Number.isInteger(mod.overrideStartPeriod)) ? mod.overrideStartPeriod : item.startPeriod;
+    const ep = (mod && Number.isInteger(mod.overrideEndPeriod)) ? mod.overrideEndPeriod : item.endPeriod;
+    const startSlot = periodTime(schedule.periods || [], sp, { startTime: item.startTime, endTime: item.endTime });
+    const endSlot = periodTime(schedule.periods || [], ep, { startTime: item.startTime, endTime: item.endTime });
     if (!startSlot || !endSlot) continue;
     let disabled = false;
-    for (let period = item.startPeriod; period <= item.endPeriod; period++) {
+    for (let period = sp; period <= ep; period++) {
       const slot = (schedule.periods || []).find((value) => value.period === period);
       if (slot && slot.startTime === '00:00' && slot.endTime === '00:00') disabled = true;
     }
@@ -208,14 +241,48 @@ function sessionsForDate(device, timestamp) {
     const endAt = timestamp + minutesOfDay(endSlot.endTime) * 60000;
     if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) continue;
     sessions.push({
-      id: `${item.id}:${dateKey(timestamp)}`,
+      id: `${item.id}:${dk}`,
       name: String(item.name || '未命名课程'),
-      location: String(item.location || ''),
+      location: String((mod && mod.overrideLocation) || item.location || ''),
       startAt,
       endAt,
     });
   }
   return sessions.sort((left, right) => left.startAt - right.startAt);
+}
+
+/**
+ * 将云端课表展开为按自然日排列的具体课程事件（供 ESP32 等轻量终端直接消费）。
+ * @param {object} device 经 mergeDeviceWithSyncOverlay 融合后的设备对象
+ * @param {number} nowMs 当前 UTC 毫秒时间戳
+ * @param {{ pastDays?: number, futureDays?: number, maxEvents?: number }} [options]
+ */
+function expandScheduleEvents(device, nowMs = Date.now(), options = {}) {
+  const pastDays = Math.max(0, Math.min(31, Number.isFinite(options.pastDays) ? Math.floor(options.pastDays) : 7));
+  const futureDays = Math.max(1, Math.min(120, Number.isFinite(options.futureDays) ? Math.floor(options.futureDays) : 35));
+  const maxEvents = Math.max(1, Math.min(200, Number.isFinite(options.maxEvents) ? Math.floor(options.maxEvents) : 180));
+  const baseDay = dayStart(nowMs);
+  const events = [];
+  for (let offset = -pastDays; offset <= futureDays && events.length < maxEvents; offset++) {
+    const ts = baseDay + offset * DAY_MS;
+    const dk = dateKey(ts);
+    const sessions = sessionsForDate(device, ts);
+    for (const s of sessions) {
+      if (events.length >= maxEvents) break;
+      const sp = chinaParts(s.startAt);
+      const ep = chinaParts(s.endAt);
+      const startStr = `${`${sp.hour}`.padStart(2, '0')}:${`${sp.minute}`.padStart(2, '0')}`;
+      const endStr = `${`${ep.hour}`.padStart(2, '0')}:${`${ep.minute}`.padStart(2, '0')}`;
+      events.push({
+        date: dk,
+        start: startStr,
+        end: endStr,
+        title: String(s.name || '').trim().slice(0, 48),
+        location: String(s.location || '').trim().slice(0, 32),
+      });
+    }
+  }
+  return events;
 }
 
 function collectReminders(device, now = Date.now(), syncOverlay = null) {
@@ -296,8 +363,11 @@ function collectReminders(device, now = Date.now(), syncOverlay = null) {
 module.exports = {
   collectReminders,
   sessionsForDate,
+  expandScheduleEvents,
   shouldSend,
   chinaTimestamp,
+  dayStart,
+  dueAt,
   dateKey,
   toSyncTargetId,
   mergeDeviceWithSyncOverlay,

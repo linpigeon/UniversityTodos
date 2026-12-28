@@ -8537,6 +8537,150 @@ public static class JsonSelfTest
                 $"无显式锚点时应仅兜底前 {ChaoxingSyncService.FallbackCourseLimit} 门未结课课程");
         });
 
+        Check("exam-todo-projection-lifecycle-reminder-widget-cloud", () =>
+        {
+            var baseNow = new DateTimeOffset(2026, 12, 28, 14, 0, 0, TimeSpan.FromHours(8));
+            var upcoming = new ExamInfo
+            {
+                AcademicYear = 2026,
+                Semester = 1,
+                CourseName = "模拟电子技术",
+                CourseCode = "B3221110",
+                ExamName = "2026-2027-1学期期末考试",
+                ExamMethod = "笔试",
+                Location = "博文楼阶梯E303",
+                Campus = "珠海",
+                SeatNumber = "31",
+                StartAt = new DateTime(2026, 12, 28, 14, 45, 0, DateTimeKind.Local),
+                EndAt = new DateTime(2026, 12, 28, 16, 45, 0, DateTimeKind.Local),
+            };
+            var ongoing = new ExamInfo
+            {
+                AcademicYear = 2026,
+                Semester = 1,
+                CourseName = "高等数学（下）",
+                CourseCode = "MANUAL",
+                ExamName = "手动添加",
+                ExamMethod = "线下",
+                Location = "明德楼 B201",
+                SeatNumber = "12",
+                StartAt = new DateTime(2026, 12, 28, 13, 30, 0, DateTimeKind.Local),
+                EndAt = new DateTime(2026, 12, 28, 15, 30, 0, DateTimeKind.Local),
+            };
+            var finished = new ExamInfo
+            {
+                AcademicYear = 2026,
+                Semester = 1,
+                CourseName = "中国近现代史纲要",
+                CourseCode = "B3221101",
+                ExamName = "期末考试",
+                Location = "博文楼E101",
+                StartAt = new DateTime(2026, 12, 19, 19, 0, 0, DateTimeKind.Local),
+                EndAt = new DateTime(2026, 12, 19, 21, 0, 0, DateTimeKind.Local),
+            };
+
+            var projected = ExamTodoProjector.Project([upcoming, ongoing, finished], baseNow);
+            Assert(projected.Count == 3, "应完整投影教务与手动补录 3 场考试");
+
+            var pUp = projected[0];
+            var pOn = projected[1];
+            var pFin = projected[2];
+
+            Assert(pUp.Kind == TodoKind.Exam && pUp.Source == TodoSource.Exam, "教务考试 Kind/Source 应为 Exam");
+            Assert(pUp.Title == "模拟电子技术 · 期末考试", $"标题应剥离学期前缀，实际={pUp.Title}");
+            Assert(pUp.Status == TodoStatus.NotStarted && !pUp.IsOverdue, "未开考考试状态应为 NotStarted 且不逾期");
+            Assert(pUp.Location == "博文楼阶梯E303（珠海） · 座号 31", $"考场摘要不符：{pUp.Location}");
+            Assert(pUp.GetEffectivePriority(baseNow) == TodoPriority.Urgent, "3 天内开考优先级应为 Urgent");
+
+            // 改考场/座号不改稳定 ID
+            var relocated = new ExamInfo
+            {
+                AcademicYear = upcoming.AcademicYear,
+                Semester = upcoming.Semester,
+                CourseName = upcoming.CourseName,
+                CourseCode = upcoming.CourseCode,
+                Location = "新考场 C105",
+                SeatNumber = "88",
+                StartAt = upcoming.StartAt,
+                EndAt = upcoming.EndAt,
+            };
+            Assert(ExamTodoProjector.BuildStableId(upcoming) == ExamTodoProjector.BuildStableId(relocated),
+                "更换考场/座号不应改变考试稳定 ID");
+
+            Assert(pOn.Kind == TodoKind.Exam && pOn.Status == TodoStatus.InProgress && !pOn.IsOverdue,
+                "进行中考试状态应为 InProgress 且不标红逾期");
+            Assert(pOn.Title == "高等数学（下）（考试）", $"手动考试标题不符：{pOn.Title}");
+            Assert(pFin.Status == TodoStatus.Completed && pFin.PlatformStatusText == "已结束",
+                "已结束考试应自动归档为 Completed/已结束");
+
+            // 考前提醒：命中 60 分钟窗口内的未开考考试，且不把考试放进逾期作业汇总
+            var hits = ReminderRules.Evaluate(
+                projected, baseNow, dueSoonMinutes: 60,
+                new HashSet<string>(), new HashSet<string>(), lastCheckAt: null);
+            Assert(hits.Count == 1 && hits[0].Item.Id == pUp.Id, "应仅对 60 分钟内未开考的考试触发考前提醒");
+            var note = ReminderRules.BuildNotification(hits[0]);
+            Assert(note.Title.Contains("即将开考", StringComparison.Ordinal)
+                   && note.Body.Contains("博文楼阶梯E303", StringComparison.Ordinal)
+                   && (note.Attribution?.Contains("开考", StringComparison.Ordinal) ?? false),
+                $"考前通知文案不符：{note.Title} / {note.Body} / {note.Attribution}");
+            Assert(ReminderRules.Overdue(projected, baseNow).Count == 0, "教务考试不应计入逾期作业汇总");
+
+            // Android 小组件快照：仅展示未结束考试，自动剔除已结束场次
+            var snap = AndroidWidgetDataBuilder.BuildTodoSnapshot(
+                cache: null, manualItems: null, localState: null, now: baseNow, maxRows: 10,
+                examItems: [upcoming, ongoing, finished]);
+            Assert(snap.TotalPendingCount == 2, $"小组件应只保留 2 场未结束考试，实际={snap.TotalPendingCount}");
+            Assert(snap.Rows.All(r => r.SourceLabel == "考试" && r.AccentHex == "#EA580C"),
+                "小组件考试条目应带「考试」来源标与橙红强调色");
+
+            // 云同步配置载荷含 ExamCache 往返序列化校验
+            var cfg = new CloudSyncAppConfigPayload
+            {
+                CampusProfile = "zcst",
+                ExamCache = new ExamCacheFile
+                {
+                    LastAcademicYear = 2026,
+                    LastSemester = 1,
+                    Items = [upcoming, ongoing],
+                },
+            };
+            var json = JsonSerializer.Serialize(cfg, AppJsonContext.Default.CloudSyncAppConfigPayload);
+            var roundTrip = JsonSerializer.Deserialize(json, AppJsonContext.Default.CloudSyncAppConfigPayload);
+            Assert(roundTrip?.ExamCache is { Items.Count: 2, LastAcademicYear: 2026 },
+                "CloudSyncAppConfigPayload.ExamCache 源生成 JSON 往返失败");
+        });
+
+        Check("utility-usage-current-highlight-and-jw-cred-script", () =>
+        {
+            var today = DateTimeOffset.Now.LocalDateTime.Date;
+            var peakNotToday = new UtilityWeeklyUsagePoint(
+                today.AddDays(-3).ToString("MM-dd"),
+                today.AddDays(-3).ToString("yyyy-MM-dd"),
+                electricity: 16.09, water: 26, electricityMax: 16.09, waterMax: 26,
+                isMonthly: false, isCurrent: false);
+            var currentToday = new UtilityWeeklyUsagePoint(
+                today.ToString("MM-dd"),
+                today.ToString("yyyy-MM-dd"),
+                electricity: 3.01, water: null, electricityMax: 16.09, waterMax: 26,
+                isMonthly: false, isCurrent: true);
+
+            Assert(peakNotToday.IsElectricityPeak && !peakNotToday.IsElectricityHighlighted,
+                "非当日峰值柱体不应被当日高亮");
+            Assert(currentToday.IsCurrent && currentToday.IsElectricityHighlighted,
+                "当日有数据柱体应被高亮");
+            Assert(currentToday.IsCurrent && !currentToday.IsWaterHighlighted,
+                "当前月份无水费数据时水费柱体保持空态不高亮，但 IsCurrent=true 以高亮坐标轴标签");
+
+            var scriptAuto = JwCaptureService.BuildJwCredentialLoginScript("20260001", "pass!@#", allowAutoSubmit: true);
+            var scriptFillOnly = JwCaptureService.BuildJwCredentialLoginScript("20260001", "pass!@#", allowAutoSubmit: false);
+            Assert(scriptAuto.Contains("return 'captcha'", StringComparison.Ordinal)
+                   && scriptAuto.Contains("return 'submitted'", StringComparison.Ordinal),
+                "教务直登脚本必须含验证码检测保护与条件自动提交");
+            Assert(!scriptFillOnly.Contains("return 'submitted'", StringComparison.Ordinal)
+                   && scriptFillOnly.Contains("return 'filled'", StringComparison.Ordinal),
+                "仅填表模式不应包含自动提交逻辑");
+        });
+
         await Task.CompletedTask.ConfigureAwait(false);
 
         Console.WriteLine();

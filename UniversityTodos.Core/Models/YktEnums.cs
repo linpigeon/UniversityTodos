@@ -33,6 +33,9 @@ public enum TodoKind
 
     /// <summary>用户自建事项（不来自任何平台）。</summary>
     Custom,
+
+    /// <summary>教务考试安排（由考试缓存实时投影，追加在末尾以保持既有 JSON 枚举值不变）。</summary>
+    Exam,
 }
 
 /// <summary>事项来源。</summary>
@@ -52,6 +55,9 @@ public enum TodoSource
 
     /// <summary>课表展开出的上课安排。</summary>
     Class,
+
+    /// <summary>教务考试（含考试页手动补录）。</summary>
+    Exam,
 }
 
 /// <summary>事项优先级。自建事项使用低 / 普通 / 高；紧急仅用于平台作业的自动优先级。</summary>

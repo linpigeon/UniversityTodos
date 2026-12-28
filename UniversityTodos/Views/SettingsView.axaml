@@ -1068,17 +1068,29 @@
 
             <!-- 教务系统 -->
             <Border Classes="settings-card" IsVisible="{Binding EnableJwAcademic}">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                  <Border Grid.Column="0" Classes="sc-icon">
-                    <TextBlock Classes="icon" Text="&#xF19C;" />
-                  </Border>
-                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="教务系统（课表 / 考试 / 成绩）" FontSize="14" FontWeight="SemiBold"
-                               Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="仅配置登录网址，导入时手动登录，不保存账密" FontSize="11.5"
-                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
-                  </StackPanel>
+              <StackPanel Spacing="12">
+                <Grid x:Name="JwHeaderGrid" ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto"
+                      ColumnSpacing="12" RowSpacing="10">
+                  <Grid Grid.Row="0" Grid.Column="0" ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                    <Border Grid.Column="0" Classes="sc-icon">
+                      <TextBlock Classes="icon" Text="&#xF19C;" />
+                    </Border>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                      <TextBlock Text="教务系统（课表 / 考试 / 成绩）" FontSize="14" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}" />
+                      <TextBlock Text="{Binding JwSessionStatus}" FontSize="11.5"
+                                 Foreground="{DynamicResource TodoTextSecondary}" TextWrapping="Wrap" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel x:Name="JwHeaderActions" Grid.Row="0" Grid.Column="1"
+                             Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                             VerticalAlignment="Center">
+                    <Button Classes="primary" Content="网页登录" Padding="12,5" FontSize="12"
+                            Command="{Binding OpenJwLoginCommand}" />
+                    <Button Classes="tool" Content="清除凭据" Padding="10,5" FontSize="12"
+                            Command="{Binding ClearJwCredentialsCommand}"
+                            IsVisible="{Binding JwCredential.HasCredential}" />
+                  </WrapPanel>
                 </Grid>
 
                 <StackPanel Spacing="4">
@@ -1098,6 +1110,35 @@
                              Foreground="{DynamicResource TodoTextTertiary}"
                              IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
                 </StackPanel>
+
+                <Border Classes="account-subpanel">
+                  <StackPanel Spacing="10">
+                    <TextBlock Text="教务账号凭据（可选加密保存，无验证码时可自动登录）" FontSize="12" FontWeight="SemiBold"
+                               TextWrapping="Wrap" Foreground="{DynamicResource TodoTextPrimary}" />
+                    <Grid x:Name="JwCredGrid" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto"
+                          ColumnSpacing="12" RowSpacing="8">
+                      <StackPanel x:Name="JwAccountField" Grid.Row="0" Grid.Column="0" Spacing="4">
+                        <TextBlock Text="学号 / 账号" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding JwCredential.AccountInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入教务学号" />
+                      </StackPanel>
+                      <StackPanel x:Name="JwPasswordField" Grid.Row="0" Grid.Column="1" Spacing="4">
+                        <TextBlock Text="密码" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                        <TextBox Text="{Binding JwCredential.PasswordInput, Mode=TwoWay}"
+                                 HorizontalAlignment="Stretch" PlaceholderText="输入教务密码"
+                                 PasswordChar="&#x2022;" />
+                      </StackPanel>
+                    </Grid>
+                    <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                      <Button Classes="primary" Content="用凭据登录" Padding="12,5" FontSize="12"
+                              Command="{Binding OpenJwCredentialLoginCommand}" />
+                      <Button Classes="outline" Content="仅保存凭据" Padding="11,5" FontSize="12"
+                              Command="{Binding SaveJwCredentialsCommand}" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding JwCredential.Status}" FontSize="11" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
+                </Border>
               </StackPanel>
             </Border>
 

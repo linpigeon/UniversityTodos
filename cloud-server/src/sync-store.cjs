@@ -129,6 +129,11 @@ class SyncStore {
           updatedAtMs,
           termStartDate: typeof payload.termStartDate === 'string' ? payload.termStartDate : '',
           periods: Array.isArray(payload.periods) ? payload.periods : [],
+          items: Array.isArray(payload.items) ? payload.items : [],
+          overrides: Array.isArray(payload.overrides) ? payload.overrides : [],
+          totalWeeks: Number.isInteger(payload.totalWeeks) ? payload.totalWeeks : 20,
+          activeTimetableId: typeof payload.activeTimetableId === 'string' ? payload.activeTimetableId : '',
+          timetables: Array.isArray(payload.timetables) ? payload.timetables : [],
         };
       }
     }
@@ -536,7 +541,64 @@ function validateAppConfigPayload(raw) {
   numField('electricityLowThreshold', 0, 100000);
   strField('updateSource', 16);
 
+  const examCache = validateExamCachePayload(raw.examCache);
+  if (examCache) {
+    cfg.examCache = examCache;
+  }
+
   return Object.keys(cfg).length > 0 ? cfg : null;
+}
+
+function validateExamCachePayload(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rawItems = Array.isArray(raw.items) ? raw.items : (Array.isArray(raw.Items) ? raw.Items : null);
+  if (!rawItems) return null;
+
+  const pickStr = (obj, k1, k2, maxLen) => {
+    const v = typeof obj[k1] === 'string' ? obj[k1] : (typeof obj[k2] === 'string' ? obj[k2] : '');
+    return v.trim().slice(0, maxLen);
+  };
+  const pickInt = (obj, k1, k2, min, max, fallback) => {
+    const v = Number.isInteger(obj[k1]) ? obj[k1] : (Number.isInteger(obj[k2]) ? obj[k2] : fallback);
+    return Number.isInteger(v) ? Math.min(max, Math.max(min, v)) : fallback;
+  };
+
+  const items = [];
+  for (let i = 0; i < Math.min(rawItems.length, 200); i++) {
+    const it = rawItems[i];
+    if (!it || typeof it !== 'object' || Array.isArray(it)) continue;
+    const courseName = pickStr(it, 'courseName', 'CourseName', 160);
+    const startAt = pickStr(it, 'startAt', 'StartAt', 64);
+    if (!courseName || !startAt) continue;
+    items.push({
+      academicYear: pickInt(it, 'academicYear', 'AcademicYear', 2000, 2100, 2026),
+      semester: pickInt(it, 'semester', 'Semester', 1, 3, 1),
+      courseName,
+      courseCode: pickStr(it, 'courseCode', 'CourseCode', 64),
+      examName: pickStr(it, 'examName', 'ExamName', 160),
+      examMethod: pickStr(it, 'examMethod', 'ExamMethod', 64),
+      location: pickStr(it, 'location', 'Location', 160),
+      campus: pickStr(it, 'campus', 'Campus', 64),
+      seatNumber: pickStr(it, 'seatNumber', 'SeatNumber', 32),
+      teachingClass: pickStr(it, 'teachingClass', 'TeachingClass', 120),
+      college: pickStr(it, 'college', 'College', 120),
+      retakeFlag: pickStr(it, 'retakeFlag', 'RetakeFlag', 16),
+      remark: pickStr(it, 'remark', 'Remark', 400),
+      startAt,
+      endAt: pickStr(it, 'endAt', 'EndAt', 64),
+    });
+  }
+
+  const out = { items };
+  const lastYear = pickInt(raw, 'lastAcademicYear', 'LastAcademicYear', 2000, 2100, null);
+  if (lastYear !== null) out.lastAcademicYear = lastYear;
+  const lastSem = pickInt(raw, 'lastSemester', 'LastSemester', 1, 3, null);
+  if (lastSem !== null) out.lastSemester = lastSem;
+  const syncedAt = pickStr(raw, 'syncedAt', 'SyncedAt', 64);
+  if (syncedAt) out.syncedAt = syncedAt;
+  const schemaVer = pickInt(raw, 'schemaVersion', 'SchemaVersion', 1, 100, null);
+  if (schemaVer !== null) out.schemaVersion = schemaVer;
+  return out;
 }
 
 function validateOverviewCardsPayload(payload) {

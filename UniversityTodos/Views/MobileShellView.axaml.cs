@@ -697,7 +697,8 @@ public partial class MobileShellView : UserControl
         if ((provider == "ykt" && LoginContentHost.Content is LoginView)
             || (provider == "chaoxing" && LoginContentHost.Content is ChaoxingLoginView)
             || (provider == "pigai" && LoginContentHost.Content is PigaiLoginView)
-            || (provider == "water" && LoginContentHost.Content is WaterLoginView))
+            || (provider == "water" && LoginContentHost.Content is WaterLoginView)
+            || (provider == "jw" && LoginContentHost.Content is JwLoginView))
         {
             return;
         }
@@ -708,6 +709,7 @@ public partial class MobileShellView : UserControl
             "chaoxing" => new ChaoxingLoginView(),
             "pigai" => new PigaiLoginView(),
             "water" => new WaterLoginView(),
+            "jw" => new JwLoginView(),
             _ => null,
         };
     }

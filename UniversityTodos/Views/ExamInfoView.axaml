@@ -49,10 +49,10 @@
             <Border Classes="settings-card" Padding="10,8">
               <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
                 <NumericUpDown Grid.Column="0" Minimum="2000" Maximum="2100" Increment="1" FormatString="0"
-                               Width="108" VerticalAlignment="Center"
+                               Width="136" VerticalAlignment="Center"
                                Value="{Binding ExamInfo.AcademicYear, Mode=TwoWay}"
                                IsEnabled="{Binding !ExamInfo.IsLoading}" />
-                <ComboBox Grid.Column="1" MinWidth="92" HorizontalAlignment="Stretch" VerticalAlignment="Center"
+                <ComboBox Grid.Column="1" MinWidth="106" MaxWidth="160" HorizontalAlignment="Left" VerticalAlignment="Center"
                           SelectedIndex="{Binding ExamInfo.SemesterIndex, Mode=TwoWay}"
                           IsEnabled="{Binding !ExamInfo.IsLoading}">
                   <ComboBoxItem Content="第 1 学期" />

@@ -130,6 +130,8 @@ public partial class MainViewModel
         RefreshCloudSyncStatusIndicators();
     }
 
+    private void TriggerCloudAppConfigSync() => OnAppSettingsSavedForCloudSync();
+
     private void OnAppSettingsSavedForCloudSync()
     {
         if (_suppressCloudSyncHooks || !CloudSyncEnabled || _cloudSyncToken.Length < 32) return;
@@ -1147,6 +1149,7 @@ public partial class MainViewModel
             ElectricityRoomLabel = s.NotifyElectricityLowBalance ? "1" : "0",
             ElectricityLowThreshold = s.ElectricityLowBalanceThreshold,
             UpdateSource = UpdateService.NormalizeSourcePreference(s.UpdateSource),
+            ExamCache = ExamInfo.AllItems.Count > 0 ? ExamInfo.ExportCacheSnapshot() : null,
         };
     }
 
@@ -1215,6 +1218,11 @@ public partial class MainViewModel
                     JwLoginUrlInput = _jwProfile.LoginUrl;
                     await _jwProfileStore.SaveAsync(_jwProfile).ConfigureAwait(true);
                     OnPropertyChanged(nameof(HasJwProfile));
+                }
+
+                if (remote.ExamCache is not null)
+                {
+                    await ExamInfo.ApplyCloudSnapshotAsync(remote.ExamCache).ConfigureAwait(true);
                 }
             }
 

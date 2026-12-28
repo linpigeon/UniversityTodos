@@ -1,0 +1,47 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:controls="using:Avalonia.Controls"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="d" d:DesignWidth="520" d:DesignHeight="720"
+             x:Class="UniversityTodos.Views.JwLoginView"
+             x:DataType="vm:MainViewModel"
+             Background="Transparent">
+  <Grid RowDefinitions="Auto,*,Auto">
+    <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="20,12,20,6">
+      <StackPanel Grid.Column="0" Spacing="2">
+        <TextBlock Text="教务系统登录" FontSize="19" FontWeight="SemiBold"
+                   Foreground="{DynamicResource TodoTextPrimary}" />
+        <TextBlock Text="{Binding JwEffectiveLoginUrl}" FontSize="11.5"
+                   TextTrimming="CharacterEllipsis"
+                   Foreground="{DynamicResource TodoTextTertiary}" />
+      </StackPanel>
+      <WrapPanel Grid.Column="1" Orientation="Horizontal" ItemSpacing="6" LineSpacing="6"
+                 VerticalAlignment="Center">
+        <Button Classes="outline" Content="填充凭据" Padding="10,5" FontSize="12"
+                IsVisible="{Binding JwCredential.HasCredential}"
+                Click="OnFillCredentialsClick" />
+        <Button Classes="primary" Content="确认已登录" Padding="10,5" FontSize="12"
+                Click="OnConfirmLoggedInClick" />
+      </WrapPanel>
+    </Grid>
+
+    <Panel Grid.Row="1" Margin="16,4,16,8">
+      <controls:NativeWebView Name="JwWebView" IsVisible="False" />
+      <StackPanel Name="WebViewPlaceholder" VerticalAlignment="Center" Spacing="10"
+                  HorizontalAlignment="Center">
+        <TextBlock Classes="icon" Text="&#xF19C;" FontSize="34"
+                   HorizontalAlignment="Center"
+                   Foreground="{DynamicResource TodoTextTertiary}" />
+        <TextBlock Text="正在打开教务登录页…" FontSize="13" HorizontalAlignment="Center"
+                   Foreground="{DynamicResource TodoTextTertiary}" />
+      </StackPanel>
+    </Panel>
+
+    <TextBlock Grid.Row="2" Text="{Binding JwLoginStatusMessage}" FontSize="12"
+               Margin="20,0,20,14" TextWrapping="Wrap" TextAlignment="Center"
+               IsVisible="{Binding JwLoginStatusMessage, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
+               Foreground="{DynamicResource TodoTextSecondary}" />
+  </Grid>
+</UserControl>

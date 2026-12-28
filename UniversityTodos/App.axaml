@@ -61,6 +61,8 @@
                     <SolidColorBrush x:Key="TodoSourcePigaiBackground" Color="#180E7C66" />
                     <SolidColorBrush x:Key="TodoSourceManualForeground" Color="#5C5C5C" />
                     <SolidColorBrush x:Key="TodoSourceManualBackground" Color="#12000000" />
+                    <SolidColorBrush x:Key="TodoSourceExamForeground" Color="#C2410C" />
+                    <SolidColorBrush x:Key="TodoSourceExamBackground" Color="#1AEA580C" />
                     <SolidColorBrush x:Key="TodoInputBottomRest" Color="#59000000" />
                     <SolidColorBrush x:Key="TodoToastBackground" Color="#F01F242D" />
                     <SolidColorBrush x:Key="TodoToastForeground" Color="#FFFFFF" />
@@ -133,6 +135,8 @@
                     <SolidColorBrush x:Key="TodoSourcePigaiBackground" Color="#245CE0C0" />
                     <SolidColorBrush x:Key="TodoSourceManualForeground" Color="#C0C5CE" />
                     <SolidColorBrush x:Key="TodoSourceManualBackground" Color="#18FFFFFF" />
+                    <SolidColorBrush x:Key="TodoSourceExamForeground" Color="#FDBA74" />
+                    <SolidColorBrush x:Key="TodoSourceExamBackground" Color="#28FB923C" />
                     <SolidColorBrush x:Key="TodoInputBottomRest" Color="#75FFFFFF" />
                     <SolidColorBrush x:Key="TodoToastBackground" Color="#F2353B46" />
                     <SolidColorBrush x:Key="TodoToastForeground" Color="#F5F6F8" />

@@ -117,11 +117,11 @@ public static class ReminderRules
                && now - target <= TimeSpan.FromMinutes(CatchUpMinutes);
     }
 
-    /// <summary>已逾期的待办（不含公告、不含已完成）。</summary>
+    /// <summary>已逾期的待办（不含公告、不含已完成、不含教务考试——考试开考后为进行中/已结束）。</summary>
     public static List<TodoItem> Overdue(IEnumerable<TodoItem> items, DateTimeOffset now) =>
         items
             .Where(IsActionable)
-            .Where(i => i.EffectiveDueAt is { } due && due < now)
+            .Where(i => i.Kind != TodoKind.Exam && i.EffectiveDueAt is { } due && due < now)
             .OrderBy(i => i.EffectiveDueAt)
             .ThenBy(i => i.Id, StringComparer.Ordinal)
             .ToList();
@@ -154,6 +154,18 @@ public static class ReminderRules
                 hit.Item.Title,
                 hit.Item.EffectiveDueAt is { } due ? $"截止 {due:MM-dd HH:mm}" : "自建待办",
                 hit.Item.SourceUrl);
+        }
+
+        if (hit.Item.Kind == TodoKind.Exam)
+        {
+            var course = string.IsNullOrWhiteSpace(hit.Item.CourseName) ? hit.Item.Title : hit.Item.CourseName;
+            var body = !string.IsNullOrWhiteSpace(hit.Item.Location)
+                ? $"{hit.Item.Title} · {hit.Item.Location}"
+                : hit.Item.Title;
+            var examAttr = hit.MinutesUntil <= 0
+                ? "即将开考，请带好证件"
+                : $"还有 {hit.MinutesUntil} 分钟开考";
+            return new AppNotification($"即将开考 · {course}", body, examAttr, null);
         }
 
         var title = string.IsNullOrWhiteSpace(hit.Item.CourseName) ? "即将截止" : hit.Item.CourseName;

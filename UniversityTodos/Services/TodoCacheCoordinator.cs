@@ -15,14 +15,19 @@ internal static class TodoCacheCoordinator
         IReadOnlyList<TodoItemViewModel> current,
         SyncResult result,
         IReadOnlyList<TodoItem> manualTodos,
-        LocalState localState)
+        LocalState localState,
+        IReadOnlyList<ExamInfo>? examItems = null)
     {
         var existing = current
             .GroupBy(i => i.Id)
             .ToDictionary(g => g.Key, g => g.First());
+        var projectedExams = examItems is { Count: > 0 }
+            ? ExamTodoProjector.Project(examItems, System.DateTimeOffset.Now)
+            : [];
         var models = result.Homework
             .Concat(result.Announcements)
-            .Concat(manualTodos);
+            .Concat(manualTodos)
+            .Concat(projectedExams);
         var items = new List<TodoItemViewModel>();
         var reused = 0;
 
@@ -69,7 +74,10 @@ internal static class TodoCacheCoordinator
         && left.DeadlineAnchor == right.DeadlineAnchor
         && left.RemainingAtSync == right.RemainingAtSync
         && left.PublishedAt == right.PublishedAt
+        && left.EndAt == right.EndAt
+        && left.Location == right.Location
         && left.Status == right.Status
+        && left.PlatformStatusText == right.PlatformStatusText
         && left.Done == right.Done
         && left.Total == right.Total
         && left.Score == right.Score

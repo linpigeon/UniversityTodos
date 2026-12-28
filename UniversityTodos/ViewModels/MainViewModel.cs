@@ -229,6 +229,7 @@ public sealed partial class MainViewModel : ViewModelBase
                 or nameof(ExamInfoViewModel.HasItems))
                 RefreshOverviewCards();
         };
+        ExamInfo.ExamsChanged += OnExamsChanged;
         InitializeOverviewCards();
     }
 
@@ -552,6 +553,13 @@ public sealed partial class MainViewModel : ViewModelBase
 
     public PlatformCredentialViewModel ChaoxingCredential { get; } = new("chaoxing-credentials.json");
     public PlatformCredentialViewModel PigaiCredential { get; } = new("pigai-credentials.json");
+    public PlatformCredentialViewModel JwCredential { get; } = new("jw-credentials.json");
+
+    /// <summary>打开教务登录页时是否允许在无验证码/滑块的情况下自动提交凭据。</summary>
+    public bool JwAutoSubmitCredentials { get; set; }
+
+    [ObservableProperty]
+    private string _jwLoginStatusMessage = string.Empty;
 
     private readonly CredentialStore _waterCredentialStore = new("water-credentials.json");
     private readonly WaterSessionStore _waterSessionStore = new();
@@ -1256,7 +1264,82 @@ public sealed partial class MainViewModel : ViewModelBase
             case "chaoxing": ChaoxingStatusText = message; break;
             case "pigai": PigaiStatusText = message; break;
             case "water": Water.StatusMessage = message; break;
+            case "jw": JwLoginStatusMessage = message; break;
         }
+    }
+
+    [RelayCommand]
+    private Task SaveJwCredentialsAsync() => JwCredential.SaveAsync();
+
+    [RelayCommand]
+    private async Task ClearJwCredentialsAsync()
+    {
+        JwKeepAlive.Stop();
+        await JwCredential.ClearAsync().ConfigureAwait(true);
+        await new JwSessionStore().ClearAsync().ConfigureAwait(true);
+        JwSessionStatus = "教务系统：未保存登录状态";
+        ShowToast("已清除教务凭据与登录状态");
+    }
+
+    private async Task<bool> EnsureJwUrlReadyForLoginAsync()
+    {
+        var input = (JwLoginUrlInput ?? string.Empty).Trim();
+        if (input.Length > 0 && !string.Equals(input, _jwProfile.LoginUrl, StringComparison.Ordinal))
+            await SaveJwLoginUrlAsync().ConfigureAwait(true);
+        if (PlatformUrlValidator.TryGetSafeWebUri(JwEffectiveLoginUrl, out _))
+            return true;
+        TimetableStatus = "请先填写并保存有效的教务系统登录页网址（https://…）。";
+        ShowToast("请先填写教务系统登录页网址");
+        return false;
+    }
+
+    [RelayCommand]
+    private async Task OpenJwLoginAsync()
+    {
+        if (!await EnsureJwUrlReadyForLoginAsync().ConfigureAwait(true)) return;
+        JwAutoSubmitCredentials = false;
+        JwLoginStatusMessage = JwCredential.HasCredential
+            ? "已保存教务凭据，加载完成后将自动填充学号与密码。"
+            : "请在下方页面登录教务系统，成功后将自动保存会话并保活。";
+        OpenLogin("jw", background: false);
+    }
+
+    [RelayCommand]
+    private async Task OpenJwCredentialLoginAsync()
+    {
+        if (!await EnsureJwUrlReadyForLoginAsync().ConfigureAwait(true)) return;
+        if (!await JwCredential.SaveAsync().ConfigureAwait(true)) return;
+        JwAutoSubmitCredentials = true;
+        JwLoginStatusMessage = "正在打开教务登录页并尝试凭据自动登录…";
+        OpenLogin("jw", background: false);
+    }
+
+    /// <summary>教务登录 WebView 确认已登录后回写会话状态、启动保活并关闭登录层。</summary>
+    public async Task CompleteJwLoginAsync(Uri? currentUri, bool sessionSaved)
+    {
+        var targetUrl = JwEffectiveLoginUrl;
+        if (!string.IsNullOrWhiteSpace(targetUrl))
+            await RememberVerifiedJwUrlAsync(targetUrl).ConfigureAwait(true);
+
+        if (sessionSaved)
+        {
+            JwSessionStatus = "教务系统：登录状态有效（已加密保存并保活）";
+            JwKeepAlive.Start(targetUrl, probeImmediately: false);
+        }
+        else if (OperatingSystem.IsAndroid())
+        {
+            JwSessionStatus = "教务系统：已在应用内 WebView 登录";
+        }
+        else
+        {
+            JwSessionStatus = currentUri is not null
+                ? "教务系统：已确认登录（未检测到 JSESSIONID，请按需在导入页复核）"
+                : "教务系统：已确认登录";
+        }
+
+        if (LoginPageOpen == "jw")
+            CloseLoginPage();
+        ShowToast("教务系统登录成功");
     }
 
     [RelayCommand]
@@ -1915,6 +1998,7 @@ public sealed partial class MainViewModel : ViewModelBase
         }
         await ChaoxingCredential.LoadAsync().ConfigureAwait(true);
         await PigaiCredential.LoadAsync().ConfigureAwait(true);
+        await JwCredential.LoadAsync().ConfigureAwait(true);
         OnPropertyChanged(nameof(HasWaterCredentials));
     }
 
@@ -2560,14 +2644,30 @@ public sealed partial class MainViewModel : ViewModelBase
         // 通常只差量更新实际变动的文本，不重建集合；跨过 3/5/7 天边界时还要重排优先级视图。
         var priorityChanged = false;
         var anyDynamicChanged = false;
+        var now = DateTimeOffset.Now;
+        var examStatusTransitioned = false;
         foreach (var item in _cache)
         {
+            if (item.Kind == TodoKind.Exam && !item.IsEffectivelyCompleted)
+            {
+                if ((item.Model.Status == TodoStatus.NotStarted && item.Model.EffectiveDueAt is { } start && now >= start)
+                    || (item.Model.EndAt is { } end && now >= end))
+                {
+                    examStatusTransitioned = true;
+                }
+            }
             if (item.IsEffectivelyCompleted || item.Model.EffectiveDueAt is null) continue;
             var previousPriority = item.Model.EffectivePriority;
             var previousMeta = item.CardMetaLine;
             item.Refresh();
             priorityChanged |= previousPriority != item.Model.EffectivePriority;
             anyDynamicChanged |= !string.Equals(previousMeta, item.CardMetaLine, StringComparison.Ordinal);
+        }
+
+        if (examStatusTransitioned)
+        {
+            OnExamsChanged(fromCloudOrLoad: true);
+            return;
         }
 
         var today = DateOnly.FromDateTime(DateTimeOffset.Now.Date);
@@ -5035,7 +5135,7 @@ public sealed partial class MainViewModel : ViewModelBase
         _lastResult = result;
         var selectedId = SelectedItem?.Id;
         var reconciled = TodoCacheCoordinator.Reconcile(
-            _cache, result, _manualTodoCoordinator.Items, _localState);
+            _cache, result, _manualTodoCoordinator.Items, _localState, ExamInfo.AllItems);
         _cache.Clear();
         _cache.AddRange(reconciled.Items);
 
@@ -5516,7 +5616,7 @@ public sealed partial class MainViewModel : ViewModelBase
             if (item.InMyDay || item.IsOverdue || (due is { } d && d.Date <= today))
                 myDay++;
 
-            if (due is not null && (kind == TodoKind.Homework || kind == TodoKind.Custom))
+            if (due is not null && (kind == TodoKind.Homework || kind == TodoKind.Custom || kind == TodoKind.Exam))
                 planned++;
 
             if (kind == TodoKind.Homework)
@@ -5707,6 +5807,28 @@ public sealed partial class MainViewModel : ViewModelBase
             SelectedItem = _cache.FirstOrDefault(i => i.Id == selectId);
         NotifyHomeWidgetsDirty();
         Synced?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>考试缓存变更（本地加载 / 教务获取 / 手动增删 / 云端拉取 / 跨开考或结束时刻）后同步重建待办投影、提醒与小组件。</summary>
+    private void OnExamsChanged(bool fromCloudOrLoad)
+    {
+        BuildCache(_lastResult ?? new SyncResult());
+        ApplyFilter();
+        RefreshNavState();
+        RefreshOverviewCards(force: true);
+        NotifyHomeWidgetsDirty();
+        Synced?.Invoke(this, EventArgs.Empty);
+        if (!fromCloudOrLoad)
+            TriggerCloudAppConfigSync();
+    }
+
+    /// <summary>从待办详情页一键跳转至「考试与成绩」页查看完整考场与学期安排。</summary>
+    public void OpenExamInfoFromTodoDetail()
+    {
+        SelectedItem = null;
+        List.ClearCourseSelection();
+        ExamSectionIndex = 0;
+        OpenExamInfo();
     }
 
     /// <summary>切换星标（本地标记，不影响平台数据；实时置顶并刷新星标筛选）。</summary>

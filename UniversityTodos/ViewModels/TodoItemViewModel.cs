@@ -44,6 +44,8 @@ public partial class TodoItemViewModel : ViewModelBase
             srcPgFg: "#0E7C66",
             srcManualBg: "#12000000",
             srcManualFg: "#5C5C5C",
+            srcExamBg: "#1AEA580C",
+            srcExamFg: "#C2410C",
             mobileCardNormal: "#FFFFFF",
             mobileCardCompleted: "#E9EDF6",
             mobileCardSelected: "#DCE7FD",
@@ -76,6 +78,8 @@ public partial class TodoItemViewModel : ViewModelBase
             srcPgFg: "#5CE0C0",
             srcManualBg: "#18FFFFFF",
             srcManualFg: "#C0C5CE",
+            srcExamBg: "#28FB923C",
+            srcExamFg: "#FDBA74",
             mobileCardNormal: "#1D1F27",
             mobileCardCompleted: "#181A22",
             mobileCardSelected: "#1E3758",
@@ -107,6 +111,8 @@ public partial class TodoItemViewModel : ViewModelBase
         public IBrush SrcPgFg { get; }
         public IBrush SrcManualBg { get; }
         public IBrush SrcManualFg { get; }
+        public IBrush SrcExamBg { get; }
+        public IBrush SrcExamFg { get; }
         public IBrush MobileCardNormal { get; }
         public IBrush MobileCardCompleted { get; }
         public IBrush MobileCardSelected { get; }
@@ -141,6 +147,8 @@ public partial class TodoItemViewModel : ViewModelBase
             string srcPgFg,
             string srcManualBg,
             string srcManualFg,
+            string srcExamBg,
+            string srcExamFg,
             string mobileCardNormal,
             string mobileCardCompleted,
             string mobileCardSelected,
@@ -172,6 +180,8 @@ public partial class TodoItemViewModel : ViewModelBase
             SrcPgFg = Frozen(srcPgFg);
             SrcManualBg = Frozen(srcManualBg);
             SrcManualFg = Frozen(srcManualFg);
+            SrcExamBg = Frozen(srcExamBg);
+            SrcExamFg = Frozen(srcExamFg);
             MobileCardNormal = Frozen(mobileCardNormal);
             MobileCardCompleted = Frozen(mobileCardCompleted);
             MobileCardSelected = Frozen(mobileCardSelected);
@@ -259,7 +269,7 @@ public partial class TodoItemViewModel : ViewModelBase
             ? _displayTitle
             : (!string.IsNullOrWhiteSpace(_simplifiedSubject) ? _simplifiedSubject : "未命名待办");
 
-        if (IsManual)
+        if (IsManual || IsExam)
         {
             _fullCourseClassHint = string.Empty;
         }
@@ -287,9 +297,20 @@ public partial class TodoItemViewModel : ViewModelBase
 
     private void RebuildDynamicCache()
     {
-        _displayTimeText = Kind == TodoKind.Announcement && Model.PublishedAt is { } pub
-            ? pub.ToString("MM-dd HH:mm")
-            : Model.DueText;
+        if (Kind == TodoKind.Announcement && Model.PublishedAt is { } pub)
+        {
+            _displayTimeText = pub.ToString("MM-dd HH:mm");
+        }
+        else if (Kind == TodoKind.Exam && Model.EffectiveDueAt is { } examStart)
+        {
+            _displayTimeText = Model.EndAt is { } examEnd
+                ? $"{examStart:MM-dd HH:mm}–{examEnd:HH:mm}"
+                : examStart.ToString("MM-dd HH:mm");
+        }
+        else
+        {
+            _displayTimeText = Model.DueText;
+        }
         _isOverdue = Model.IsOverdue;
         _remainingText = Model.RemainingText;
         _priorityText = Model.PriorityText;
@@ -299,7 +320,10 @@ public partial class TodoItemViewModel : ViewModelBase
 
     private void RebuildCardMetaLine()
     {
-        var hasSubj = !string.IsNullOrWhiteSpace(_simplifiedSubject);
+        var lead = Kind == TodoKind.Exam
+            ? (Model.Location ?? string.Empty).Trim()
+            : _simplifiedSubject;
+        var hasLead = !string.IsNullOrWhiteSpace(lead);
         var time = _displayTimeText;
         string? tail = null;
         var overdueHighlight = false;
@@ -315,11 +339,11 @@ public partial class TodoItemViewModel : ViewModelBase
         }
 
         _isCardMetaOverdue = overdueHighlight;
-        if (hasSubj)
+        if (hasLead)
         {
             _cardMetaLine = !string.IsNullOrWhiteSpace(tail)
-                ? $"{_simplifiedSubject} · {time} · {tail}"
-                : $"{_simplifiedSubject} · {time}";
+                ? $"{lead} · {time} · {tail}"
+                : $"{lead} · {time}";
         }
         else
         {
@@ -397,19 +421,30 @@ public partial class TodoItemViewModel : ViewModelBase
             },
     };
 
-    /// <summary>详情页平台状态行标签：按来源区分学习通 / 批改网 / 雨课堂。</summary>
+    /// <summary>详情页平台状态行标签：按来源区分学习通 / 批改网 / 教务考试 / 雨课堂。</summary>
     public string PlatformStatusLabel => Model.Source switch
     {
         TodoSource.Chaoxing => "学习通状态",
         TodoSource.Pigai => "批改网状态",
+        TodoSource.Exam => "考试状态",
         _ => "雨课堂完成状态",
     };
 
-    /// <summary>详情页正文/备注卡标题：公告显示「公告内容」，其余显示「备注与要点」。</summary>
-    public string NoteHeaderText => Kind == TodoKind.Announcement ? "公告内容" : "备注与要点";
+    /// <summary>详情页正文/备注卡标题：公告显示「公告内容」，考试显示「考试详情」，其余显示「备注与要点」。</summary>
+    public string NoteHeaderText => Kind switch
+    {
+        TodoKind.Announcement => "公告内容",
+        TodoKind.Exam => "考试详情",
+        _ => "备注与要点",
+    };
 
-    /// <summary>详情页时间行标签：公告显示「发布时间」，作业/待办显示「截止时间」。</summary>
-    public string TimeFieldLabel => Kind == TodoKind.Announcement ? "发布时间" : "截止时间";
+    /// <summary>详情页时间行标签：公告显示「发布时间」，考试显示「考试时间」，其余显示「截止时间」。</summary>
+    public string TimeFieldLabel => Kind switch
+    {
+        TodoKind.Announcement => "发布时间",
+        TodoKind.Exam => "考试时间",
+        _ => "截止时间",
+    };
 
     /// <summary>列表与详情统一时间文本：公告优先显示发布时间，其余显示截止时间（已缓存）。</summary>
     public string DisplayTimeText => _displayTimeText;
@@ -443,6 +478,7 @@ public partial class TodoItemViewModel : ViewModelBase
         TodoSource.Chaoxing => Palette.SrcCxBg,
         TodoSource.Pigai => Palette.SrcPgBg,
         TodoSource.Manual => Palette.SrcManualBg,
+        TodoSource.Exam => Palette.SrcExamBg,
         _ => Palette.SrcYktBg,
     };
 
@@ -452,6 +488,7 @@ public partial class TodoItemViewModel : ViewModelBase
         TodoSource.Chaoxing => Palette.SrcCxFg,
         TodoSource.Pigai => Palette.SrcPgFg,
         TodoSource.Manual => Palette.SrcManualFg,
+        TodoSource.Exam => Palette.SrcExamFg,
         _ => Palette.SrcYktFg,
     };
 
@@ -610,13 +647,18 @@ public partial class TodoItemViewModel : ViewModelBase
         TodoSource.Chaoxing => "学习通",
         TodoSource.Pigai => "批改网",
         TodoSource.Manual => "自建",
+        TodoSource.Exam => "考试",
         _ => "雨课堂",
     };
 
-    public bool IsSourceYkt => Model.Source is not (TodoSource.Chaoxing or TodoSource.Pigai or TodoSource.Manual);
+    public bool IsSourceYkt => Model.Source is not (TodoSource.Chaoxing or TodoSource.Pigai or TodoSource.Manual or TodoSource.Exam);
     public bool IsSourceChaoxing => Model.Source == TodoSource.Chaoxing;
     public bool IsSourcePigai => Model.Source == TodoSource.Pigai;
     public bool IsSourceManual => Model.Source == TodoSource.Manual;
+    public bool IsSourceExam => Model.Source == TodoSource.Exam;
+    public bool IsExam => Model.IsExam;
+    public bool HasLocation => !string.IsNullOrWhiteSpace(Model.Location);
+    public string LocationText => Model.Location ?? string.Empty;
 
     /// <summary>公告语义分类（非公告条目忽略，已缓存）。</summary>
     public AnnouncementCategory AnnouncementCategory => _announcementCategory;
@@ -642,7 +684,7 @@ public partial class TodoItemViewModel : ViewModelBase
 
     public bool ShowPriority => IsManual
         ? Model.Priority != TodoPriority.Normal
-        : Kind == TodoKind.Homework && Model.EffectiveDueAt is not null;
+        : Kind is TodoKind.Homework or TodoKind.Exam && Model.EffectiveDueAt is not null;
 
     /// <summary>列表显示待办紧急度等级；已过期或已完成的事项不再叠「3 天内」等矛盾徽标。</summary>
     public bool ShowPriorityBadge => IsManual
@@ -721,7 +763,7 @@ public partial class TodoItemViewModel : ViewModelBase
     public string CheckBoxTooltip => Kind == TodoKind.Announcement
         ? (IsDone ? "取消已读标记" : "标记为已读")
         : IsCompletedOnServer
-            ? "平台已判定完成"
+            ? (Kind == TodoKind.Exam ? "考试已结束" : "平台已判定完成")
             : (IsDone ? "取消已完成标记" : "标记为已完成");
 
     /// <summary>统一状态展示文案：平台有细粒度状态（如「待批阅」「已完成 · 95 分」）时优先展示，本地勾选则显示「已完成」。</summary>
@@ -730,11 +772,13 @@ public partial class TodoItemViewModel : ViewModelBase
             ? Model.PlatformStatusText
             : IsEffectivelyCompleted ? "已完成" : StatusText;
 
-    /// <summary>右侧绿色完成徽标文案：待批阅显示「待批阅」，其余已完成显示「已完成」。</summary>
+    /// <summary>右侧绿色完成徽标文案：待批阅显示「待批阅」，已结束考试显示「已结束」，其余已完成显示「已完成」。</summary>
     public string CompletedBadgeText =>
-        IsCompletedOnServer && Model.PlatformStatusText is { Length: > 0 } s && s.StartsWith("待批阅", StringComparison.Ordinal)
-            ? "待批阅"
-            : "已完成";
+        IsCompletedOnServer && Kind == TodoKind.Exam
+            ? "已结束"
+            : IsCompletedOnServer && Model.PlatformStatusText is { Length: > 0 } s && s.StartsWith("待批阅", StringComparison.Ordinal)
+                ? "待批阅"
+                : "已完成";
 
     /// <summary>是否显示「已过期」徽标：已完成事项不再显示已过期。</summary>
     public bool ShowOverdueBadge => !IsEffectivelyCompleted && IsOverdue;
@@ -751,11 +795,15 @@ public partial class TodoItemViewModel : ViewModelBase
     {
         TodoKind.Announcement => "\uF0A1",
         TodoKind.Custom => "\uF304",
+        TodoKind.Exam => "\uF073",
         _ => "\uF19D",
     };
 
-    /// <summary>自建事项没有平台页面可打开。</summary>
-    public bool ShowOpenButton => !IsManual;
+    /// <summary>自建事项与教务考试没有第三方学习平台页面可打开。</summary>
+    public bool ShowOpenButton => !IsManual && !IsExam;
+
+    /// <summary>教务考试条目在详情页提供直达「考试与成绩」页的快捷按钮。</summary>
+    public bool ShowOpenExamInfoButton => IsExam;
 
     /// <summary>未开始 vs 进行中，用于列表里的进度徽标着色；已完成时不再叠加「15/15」与「已完成」双徽标。</summary>
     public bool ShowProgress => Kind == TodoKind.Homework && Model.Total is > 0 && !IsEffectivelyCompleted;

@@ -53,6 +53,8 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
 
     public string CurrentElectricitySummary => IsDailyMode ? ElectricityDailySummary : ElectricityMonthlySummary;
     public string CurrentWaterSummary => WaterMonthlySummary;
+    public string ElectricityHighlightLegend => IsDailyMode ? "今日" : "本月";
+    public string WaterHighlightLegend => "本月";
     public string PeriodSubtitle => IsDailyMode
         ? (_electricity.HasDirectDailyHistory
             ? "用电量支持按天 / 按月切换（完美水电每日抄表）；用水量按月抄表，固定按月统计"
@@ -70,6 +72,7 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsMonthlyMode));
         OnPropertyChanged(nameof(CurrentElectricitySummary));
         OnPropertyChanged(nameof(CurrentWaterSummary));
+        OnPropertyChanged(nameof(ElectricityHighlightLegend));
         OnPropertyChanged(nameof(PeriodSubtitle));
     }
 
@@ -86,6 +89,7 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
             .Select(date => (
                 Label: date.ToString("MM-dd"),
                 FullLabel: date.ToString("yyyy-MM-dd"),
+                IsCurrent: date == today,
                 Electricity: _electricity.GetDailyUsage(date),
                 Water: _water.GetDailyUsage(date)))
             .ToList();
@@ -97,7 +101,7 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
         foreach (var v in dailyValues)
         {
             WeeklyPoints.Add(new UtilityWeeklyUsagePoint(
-                v.Label, v.FullLabel, v.Electricity, v.Water, dailyElecMax, dailyWaterMax, isMonthly: false));
+                v.Label, v.FullLabel, v.Electricity, v.Water, dailyElecMax, dailyWaterMax, isMonthly: false, isCurrent: v.IsCurrent));
         }
 
         var dailyElecList = dailyValues.Where(v => v.Electricity.HasValue).Select(v => v.Electricity!.Value).ToList();
@@ -116,6 +120,7 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
             .Select(monthStart => (
                 Label: $"{monthStart.Month}月",
                 FullLabel: monthStart.ToString("yyyy年MM月"),
+                IsCurrent: monthStart == thisMonth,
                 Electricity: _electricity.GetMonthlyUsage(monthStart.Year, monthStart.Month, today),
                 Water: _water.GetMonthlyUsage(monthStart.Year, monthStart.Month, today)))
             .ToList();
@@ -127,7 +132,7 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
         foreach (var v in monthlyValues)
         {
             MonthlyPoints.Add(new UtilityWeeklyUsagePoint(
-                v.Label, v.FullLabel, v.Electricity, v.Water, monthlyElecMax, monthlyWaterMax, isMonthly: true));
+                v.Label, v.FullLabel, v.Electricity, v.Water, monthlyElecMax, monthlyWaterMax, isMonthly: true, isCurrent: v.IsCurrent));
         }
 
         var monthlyElecList = monthlyValues.Where(v => v.Electricity.HasValue).Select(v => v.Electricity!.Value).ToList();
@@ -141,6 +146,7 @@ public sealed partial class UtilityUsageViewModel : ViewModelBase
 
         OnPropertyChanged(nameof(CurrentElectricitySummary));
         OnPropertyChanged(nameof(CurrentWaterSummary));
+        OnPropertyChanged(nameof(ElectricityHighlightLegend));
         OnPropertyChanged(nameof(PeriodSubtitle));
         OnPropertyChanged(nameof(ChartFootnote));
     }
@@ -156,7 +162,15 @@ public sealed class UtilityWeeklyUsagePoint
 {
     public UtilityWeeklyUsagePoint(
         DateTime date, double? electricity, double? water, double electricityMax, double waterMax)
-        : this(date.ToString("MM-dd"), date.ToString("yyyy-MM-dd"), electricity, water, electricityMax, waterMax, isMonthly: false)
+        : this(
+            date.ToString("MM-dd"),
+            date.ToString("yyyy-MM-dd"),
+            electricity,
+            water,
+            electricityMax,
+            waterMax,
+            isMonthly: false,
+            isCurrent: date.Date == DateTimeOffset.Now.LocalDateTime.Date)
     {
     }
 
@@ -167,7 +181,8 @@ public sealed class UtilityWeeklyUsagePoint
         double? water,
         double electricityMax,
         double waterMax,
-        bool isMonthly)
+        bool isMonthly,
+        bool isCurrent = false)
     {
         DayLabel = label;
         FullLabel = fullLabel;
@@ -181,12 +196,14 @@ public sealed class UtilityWeeklyUsagePoint
         HasWater = water is > 0;
         IsElectricityPeak = electricity is { } ev && ev > 0 && electricityMax > 0 && Math.Abs(ev - electricityMax) < 0.0001;
         IsWaterPeak = water is { } wv && wv > 0 && waterMax > 0 && Math.Abs(wv - waterMax) < 0.0001;
+        IsCurrent = isCurrent;
         IsMonthly = isMonthly;
     }
 
     public string DayLabel { get; }
     public string FullLabel { get; }
     public bool IsMonthly { get; }
+    public bool IsCurrent { get; }
     public double? Electricity { get; }
     public double? Water { get; }
     public double ElectricityPercent { get; }
@@ -197,6 +214,8 @@ public sealed class UtilityWeeklyUsagePoint
     public bool HasWater { get; }
     public bool IsElectricityPeak { get; }
     public bool IsWaterPeak { get; }
+    public bool IsElectricityHighlighted => IsCurrent && HasElectricity;
+    public bool IsWaterHighlighted => IsCurrent && HasWater;
     public string ElectricityText => Electricity is { } value ? (value >= 100 ? value.ToString("0.#") : value.ToString("0.##")) : "—";
     public string WaterText => Water is { } value ? (value >= 100 ? value.ToString("0.#") : value.ToString("0.##")) : "—";
     public string ElectricityTip => Electricity is { } value

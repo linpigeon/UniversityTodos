@@ -8,6 +8,7 @@ const VALID_PLATFORMS = new Set([
   'windows',
   'android',
   'harmonyos',
+  'esp32',
   'ios',
   'macos',
   'linux',
@@ -19,6 +20,7 @@ const PLATFORM_PREFIX = {
   windows: 'win',
   android: 'android',
   harmonyos: 'harmony',
+  esp32: 'esp32',
   ios: 'ios',
   macos: 'mac',
   linux: 'linux',
@@ -30,6 +32,7 @@ const PLATFORM_LABELS = {
   windows: 'Windows 设备',
   android: 'Android 设备',
   harmonyos: 'HarmonyOS 设备',
+  esp32: 'ESP32 桌面屏',
   ios: 'iOS 设备',
   macos: 'macOS 设备',
   linux: 'Linux 设备',
@@ -59,6 +62,7 @@ function normalizePlatform(raw) {
   if (clean === 'win' || clean === 'win32' || clean === 'win64' || clean === 'windows') return 'windows';
   if (clean === 'android') return 'android';
   if (clean === 'harmony' || clean === 'harmonyos' || clean === 'openharmony' || clean === 'ohos') return 'harmonyos';
+  if (clean === 'esp32' || clean === 'esp32s3' || clean === 'rlcd' || clean === 'iot') return 'esp32';
   if (clean === 'ios' || clean === 'iphone' || clean === 'ipad' || clean === 'ipados') return 'ios';
   if (clean === 'mac' || clean === 'macos' || clean === 'osx' || clean === 'darwin') return 'macos';
   if (clean === 'linux') return 'linux';

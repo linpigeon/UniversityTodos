@@ -139,6 +139,11 @@ public partial class TodoDetailView : UserControl
         }
     }
 
+    private void OnOpenExamInfoClick(object? sender, RoutedEventArgs e)
+    {
+        Vm?.OpenExamInfoFromTodoDetail();
+    }
+
     private void OnOpenInNativeAppClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;

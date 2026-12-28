@@ -93,6 +93,7 @@ public sealed partial class MainViewModel
         "chaoxing" => item.IsSourceChaoxing,
         "pigai" => item.IsSourcePigai,
         "manual" => item.IsSourceManual,
+        "exam" => item.IsSourceExam,
         _ => true,
     };
 

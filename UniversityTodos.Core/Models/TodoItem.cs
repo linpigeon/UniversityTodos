@@ -55,6 +55,14 @@ public sealed class TodoItem
     /// <summary>发布时间（北京时间）。</summary>
     public DateTimeOffset? PublishedAt { get; init; }
 
+    /// <summary>结束时间（仅考试等带时间区间的事项有值，用于展示起止时间与自动判定考完归档）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? EndAt { get; set; }
+
+    /// <summary>地点摘要（如考场与座号：「博文楼阶梯E303 · 座号 31」）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Location { get; set; }
+
     // 增量同步会在「签名未变」的课程上就地把完成状态刷新为最新校验结果，因此是可写的。
     public TodoStatus Status { get; set; } = TodoStatus.Unknown;
 
@@ -97,7 +105,7 @@ public sealed class TodoItem
 
     internal TodoPriority GetEffectivePriority(DateTimeOffset now)
     {
-        if (Kind != TodoKind.Homework) return Priority;
+        if (Kind is not (TodoKind.Homework or TodoKind.Exam)) return Priority;
         if (EffectiveDueAt is not { } due) return TodoPriority.Normal;
 
         var remaining = due - now;
@@ -126,6 +134,7 @@ public sealed class TodoItem
     [JsonIgnore]
     public TodoSource Source =>
         Kind == TodoKind.Custom ? TodoSource.Manual
+        : Kind == TodoKind.Exam || Id.StartsWith("exam-jw-", StringComparison.Ordinal) ? TodoSource.Exam
         : Id.StartsWith("hw-cx-", StringComparison.Ordinal)
           || Id.StartsWith("ann-cx-", StringComparison.Ordinal) ? TodoSource.Chaoxing
         : Id.StartsWith("hw-pg-", StringComparison.Ordinal) ? TodoSource.Pigai
@@ -135,9 +144,13 @@ public sealed class TodoItem
     [JsonIgnore]
     public bool IsManual => Kind == TodoKind.Custom;
 
-    /// <summary>优先级的展示文本；平台作业直接显示对应的截止区间。</summary>
+    /// <summary>是否为教务/手动考试投影事项。</summary>
     [JsonIgnore]
-    public string PriorityText => !IsManual && Kind == TodoKind.Homework && EffectiveDueAt is not null
+    public bool IsExam => Kind == TodoKind.Exam;
+
+    /// <summary>优先级的展示文本；平台作业与考试直接显示对应的截止/开考区间。</summary>
+    [JsonIgnore]
+    public string PriorityText => !IsManual && Kind is TodoKind.Homework or TodoKind.Exam && EffectiveDueAt is not null
         ? EffectivePriority switch
         {
             TodoPriority.Urgent => "3 天内",
@@ -159,8 +172,8 @@ public sealed class TodoItem
     /// <summary>已完成的作业不算待办。</summary>
     public bool IsActionable => Status != TodoStatus.Completed;
 
-    /// <summary>是否已过截止时间但尚未完成。</summary>
-    public bool IsOverdue => IsActionable && EffectiveDueAt is { } d && d < DateTimeOffset.Now;
+    /// <summary>是否已过截止时间但尚未完成（考试开考后为「进行中/已结束」，不按作业逾期标红）。</summary>
+    public bool IsOverdue => IsActionable && Kind != TodoKind.Exam && EffectiveDueAt is { } d && d < DateTimeOffset.Now;
 
     /// <summary>距离截止的剩余时间，无期限时为 null。</summary>
     public TimeSpan? Remaining => EffectiveDueAt is { } d ? d - DateTimeOffset.Now : null;
@@ -181,6 +194,9 @@ public sealed class TodoItem
             var left = due - DateTimeOffset.Now;
             if (left < TimeSpan.Zero)
             {
+                if (Kind == TodoKind.Exam)
+                    return EndAt is { } end && DateTimeOffset.Now < end ? "正在考试" : "已结束";
+
                 var overdue = -left;
                 var oDays = (int)overdue.TotalDays;
                 if (oDays >= 1)

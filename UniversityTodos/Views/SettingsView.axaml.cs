@@ -86,6 +86,7 @@ public partial class SettingsView : UserControl
             SetHeaderLayout(FindInTab<Grid>(1, "YktHeaderGrid"), FindInTab<Control>(1, "YktHeaderActions"), wide);
             SetHeaderLayout(FindInTab<Grid>(1, "CxHeaderGrid"), FindInTab<Control>(1, "CxHeaderActions"), wide);
             SetHeaderLayout(FindInTab<Grid>(1, "PgHeaderGrid"), FindInTab<Control>(1, "PgHeaderActions"), wide);
+            SetHeaderLayout(FindInTab<Grid>(1, "JwHeaderGrid"), FindInTab<Control>(1, "JwHeaderActions"), wide);
             SetHeaderLayout(FindInTab<Grid>(1, "WaterHeaderGrid"), FindInTab<Control>(1, "WaterHeaderActions"), wide);
 
             SetTwoFieldGrid(FindInTab<Grid>(1, "CloudLoginCredGrid"), FindInTab<Control>(1, "CloudLoginPasswordField"), wide);
@@ -94,6 +95,7 @@ public partial class SettingsView : UserControl
 
             SetTwoFieldGrid(FindInTab<Grid>(1, "CxCredGrid"), FindInTab<Control>(1, "CxPasswordField"), wide);
             SetTwoFieldGrid(FindInTab<Grid>(1, "PgCredGrid"), FindInTab<Control>(1, "PgPasswordField"), wide);
+            SetTwoFieldGrid(FindInTab<Grid>(1, "JwCredGrid"), FindInTab<Control>(1, "JwPasswordField"), wide);
             SetTwoFieldGrid(FindInTab<Grid>(1, "WaterCredGrid"), FindInTab<Control>(1, "WaterPasswordField"), wide);
 
             if (FindInTab<Grid>(1, "JwUrlGrid") is { } jwUrlGrid
