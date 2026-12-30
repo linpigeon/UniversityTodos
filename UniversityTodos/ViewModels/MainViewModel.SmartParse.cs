@@ -96,7 +96,7 @@ public partial class MainViewModel
         }
         _lastSeenClipboardHash = hash;
 
-        var ctx = BuildSmartParseContext();
+        var ctx = BuildSmartParseContext(includePersonalContext: false);
         if (!LocalMessageParser.LooksLikeActionableMessage(clean, ctx))
             return;
 
@@ -146,6 +146,9 @@ public partial class MainViewModel
     private string _aiParserApiKeyInput = string.Empty;
 
     [ObservableProperty]
+    private string _aiParserPersonalContext = string.Empty;
+
+    [ObservableProperty]
     private bool _hasSavedAiParserKey;
 
     [ObservableProperty]
@@ -172,6 +175,11 @@ public partial class MainViewModel
     public string AiParserKeyBadgeText => HasSavedAiParserKey
         ? "已在本机加密保存 API Key（仅存本机，不参与云同步）"
         : "未配置 API Key（内置离线神经引擎始终免费可用）";
+
+    public bool HasAiParserPersonalContext => !string.IsNullOrWhiteSpace(AiParserPersonalContext);
+
+    public string AiParserPersonalContextCountText =>
+        $"{AppSettings.NormalizeAiParserPersonalContext(AiParserPersonalContext).Length} / {AppSettings.MaxAiParserPersonalContextLength}";
 
     public string SettingsSmartParseSummary
     {
@@ -209,6 +217,7 @@ public partial class MainViewModel
             AiParserModel = string.IsNullOrWhiteSpace(s.AiParserModel)
                 ? "deepseek-chat"
                 : s.AiParserModel;
+            AiParserPersonalContext = AppSettings.NormalizeAiParserPersonalContext(s.AiParserPersonalContext);
             HasSavedAiParserKey = _aiParserKeyStore.HasSavedKey;
         }
         finally
@@ -253,6 +262,11 @@ public partial class MainViewModel
         OnPropertyChanged(nameof(SettingsSmartParseSummary));
     }
     partial void OnAiParserApiKeyInputChanged(string value) => OnPropertyChanged(nameof(CanUseAiParser));
+    partial void OnAiParserPersonalContextChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasAiParserPersonalContext));
+        OnPropertyChanged(nameof(AiParserPersonalContextCountText));
+    }
     partial void OnHasSavedAiParserKeyChanged(bool value)
     {
         OnPropertyChanged(nameof(CanUseAiParser));
@@ -287,6 +301,7 @@ public partial class MainViewModel
         var baseUrl = (AiParserBaseUrl ?? string.Empty).Trim();
         var model = (AiParserModel ?? string.Empty).Trim();
         var keyInput = (AiParserApiKeyInput ?? string.Empty).Trim();
+        var personalContext = AppSettings.NormalizeAiParserPersonalContext(AiParserPersonalContext);
 
         if (!string.IsNullOrEmpty(baseUrl))
         {
@@ -302,9 +317,14 @@ public partial class MainViewModel
             }
         }
 
+        AiParserBaseUrl = baseUrl;
+        AiParserModel = model;
+        AiParserPersonalContext = personalContext;
+
         AppSettings.Current.AiParserProvider = AiParserProvider;
         AppSettings.Current.AiParserBaseUrl = baseUrl;
         AppSettings.Current.AiParserModel = model;
+        AppSettings.Current.AiParserPersonalContext = personalContext;
 
         try
         {
@@ -316,10 +336,10 @@ public partial class MainViewModel
                 if (!SmartParseUseAi && baseUrl.Length > 0 && model.Length > 0)
                     SmartParseUseAi = true;
             }
-            else
-            {
-                AppSettings.Current.Save();
-            }
+
+            // 无论本次是否输入了新 API Key，均统一落盘 provider / baseUrl / model / personalContext，
+            // 防止首次填写自定义地址、模型与 Key 点保存后只存了 Key、重启回退旧配置（Issue #4）。
+            AppSettings.Current.Save();
 
             AiParserStatusIsError = false;
             AiParserStatusText = HasSavedAiParserKey
@@ -383,9 +403,20 @@ public partial class MainViewModel
         ShowToast("已清除 AI API Key");
     }
 
+    [RelayCommand]
+    private void ClearAiParserPersonalContext()
+    {
+        AiParserPersonalContext = string.Empty;
+        AppSettings.Current.AiParserPersonalContext = string.Empty;
+        AppSettings.Current.Save();
+        AiParserStatusIsError = false;
+        AiParserStatusText = "已清空个人情景描述（API Key 与接口配置保留）";
+        ShowToast("已清空个人情景描述");
+    }
+
     // ==================== 解析与批量导入 ====================
 
-    public SmartParseContext BuildSmartParseContext()
+    public SmartParseContext BuildSmartParseContext(bool includePersonalContext = true)
     {
         DateOnly? termStart = null;
         var rawStart = AppSettings.Current.TermStartDate;
@@ -405,24 +436,29 @@ public partial class MainViewModel
             }
         }
 
+        var personalContext = includePersonalContext
+            ? AppSettings.NormalizeAiParserPersonalContext(AppSettings.Current.AiParserPersonalContext)
+            : string.Empty;
+
         return new SmartParseContext
         {
             ReferenceNow = DateTimeOffset.Now,
             TermStartDate = termStart,
             Periods = _scheduleFile?.Periods,
             KnownCourses = courses.Take(40).ToList(),
+            PersonalContext = personalContext.Length > 0 ? personalContext : null,
         };
     }
 
     public SmartParseResult ParseSmartMessageLocal(string rawText) =>
-        LocalMessageParser.Parse(rawText, BuildSmartParseContext());
+        LocalMessageParser.Parse(rawText, BuildSmartParseContext(includePersonalContext: false));
 
     public async Task<SmartParseResult> ParseSmartMessageAsync(
         string rawText,
         bool preferAi,
         CancellationToken ct = default)
     {
-        var ctx = BuildSmartParseContext();
+        var ctx = BuildSmartParseContext(includePersonalContext: preferAi);
         if (!preferAi)
             return LocalMessageParser.Parse(rawText, ctx);
 

@@ -615,6 +615,51 @@
                   </StackPanel>
                 </Grid>
 
+                <Expander IsExpanded="False"
+                          HorizontalAlignment="Stretch"
+                          Padding="10,8"
+                          CornerRadius="8"
+                          BorderThickness="1"
+                          BorderBrush="{DynamicResource TodoBorderSubtle}"
+                          Background="{DynamicResource TodoCardBackground}">
+                  <Expander.Header>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0"
+                                 Text="个人情景描述（可选，仅用于 AI 理解背景）"
+                                 FontSize="12.5" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding AiParserPersonalContextCountText}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource TodoTextTertiary}"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Expander.Header>
+                  <StackPanel Spacing="8" Margin="0,8,0,0">
+                    <TextBox Text="{Binding AiParserPersonalContext, Mode=TwoWay}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="84"
+                             MaxHeight="160"
+                             MaxLength="1000"
+                             FontSize="12.5"
+                             PlaceholderText="例如：我是珠海校区电子信息专业大二学生，担任班级团支书；周三下午有校外兼职。通知里的“我们班”一般指本班，材料常交给学习委员；近期在准备六级，不参加考研。" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                      <TextBlock Grid.Column="0"
+                                 FontSize="11.5" TextWrapping="Wrap"
+                                 Foreground="{DynamicResource TodoTextTertiary}"
+                                 Text="留空时不发送。填写后仅在调用 AI 深度识别时随提示词发给你配置的 AI 服务商，不参与离线解析与连接测试；仅保存本机，不写入日志、不参与云同步与配置备份导出。修改后请点下方「保存配置」。" />
+                      <Button Grid.Column="1" Classes="outline"
+                              Content="清空情景"
+                              Padding="10,5" FontSize="12"
+                              VerticalAlignment="Top"
+                              IsVisible="{Binding HasAiParserPersonalContext}"
+                              Command="{Binding ClearAiParserPersonalContextCommand}" />
+                    </Grid>
+                  </StackPanel>
+                </Expander>
+
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                   <Button Classes="primary" Content="保存配置"
                           Padding="14,7" FontSize="12.5"

@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Text;
+using System.Text.Json;
 
 namespace UniversityTodos.Services;
 
@@ -66,11 +68,46 @@ public static class DataBackupService
             {
                 var source = Path.Combine(dir, name);
                 if (!File.Exists(source)) continue;
-                zip.CreateEntryFromFile(source, name, CompressionLevel.Optimal);
+                if (string.Equals(name, "settings.json", StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteSanitizedSettingsEntry(zip, source, name);
+                }
+                else
+                {
+                    zip.CreateEntryFromFile(source, name, CompressionLevel.Optimal);
+                }
                 count++;
             }
         }
         return count;
+    }
+
+    /// <summary>
+    /// 备份导出 <c>settings.json</c> 时剥离纯本机隐私字段（如 <see cref="AppSettings.AiParserPersonalContext"/>），
+    /// 避免含个人身份与固定安排的背景说明随配置备份文件外泄。
+    /// </summary>
+    private static void WriteSanitizedSettingsEntry(ZipArchive zip, string sourcePath, string entryName)
+    {
+        try
+        {
+            var raw = File.ReadAllText(sourcePath, Encoding.UTF8);
+            var parsed = JsonSerializer.Deserialize(raw, AppJsonContext.Default.AppSettings);
+            if (parsed is not null && !string.IsNullOrEmpty(parsed.AiParserPersonalContext))
+            {
+                parsed.AiParserPersonalContext = string.Empty;
+                var sanitized = JsonSerializer.Serialize(parsed, AppJsonContext.Default.AppSettings);
+                var entry = zip.CreateEntry(entryName, CompressionLevel.Optimal);
+                using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                writer.Write(sanitized);
+                return;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        {
+            // 若原 settings.json 异常不可解析，退回原样打包以免阻断紧急备份。
+        }
+
+        zip.CreateEntryFromFile(sourcePath, entryName, CompressionLevel.Optimal);
     }
 
     /// <summary>

@@ -17,6 +17,12 @@ public sealed class SmartParseContext
 
     /// <summary>用户当前课表或网课中的已知课程名称，用于自动补齐标签。</summary>
     public IReadOnlyList<string>? KnownCourses { get; init; }
+
+    /// <summary>
+    /// 用户可选填写的个人情景/背景说明（身份、校区、固定安排、近期目标等）；
+    /// 仅在调用 AI 深度识别时作为参考上下文拼入 system prompt，不参与离线规则引擎。
+    /// </summary>
+    public string? PersonalContext { get; init; }
 }
 
 /// <summary>单条从群消息/通知文本中识别出的待办候选。</summary>

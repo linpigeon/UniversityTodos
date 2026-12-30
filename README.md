@@ -1,6 +1,6 @@
 # 大学事项综合待办 · UniversityTodos
 
-基于 Avalonia（.NET 10）构建的 **Windows / Android** 跨平台校园待办与工具应用：自动聚合 **长江雨课堂**、**学习通（超星）**、**批改网（句酷）** 的作业、考试与公告，整合课程表、成绩/考试查询、宿舍水电费与自建事项。
+基于 Avalonia（.NET 10）构建的 **Windows / Linux / Android** 跨平台校园待办与工具应用：自动聚合 **长江雨课堂**、**学习通（超星）**、**批改网（句酷）** 的作业、考试与公告，整合课程表、成绩/考试查询、宿舍水电费与自建事项。
 
 桌面端采用 **Windows 11 Fluent 2 × Bento** 半透明界面，移动端采用 **Android Material 3 Expressive** 风格。
 
@@ -57,6 +57,7 @@
 |---|---|---|
 | **Windows（首次安装）** | `UniversityTodos-<tag>-Setup.exe` | 按用户安装（无需管理员权限），默认装到 `%LOCALAPPDATA%\Programs\大学事项综合待办`，自动建快捷方式并可迁移旧版数据 |
 | **Windows（绿色/更新）** | `UniversityTodos-<tag>-win-x64.zip` | 单文件免安装版本，也是应用内自动更新使用的包 |
+| **Linux（x64）** | `UniversityTodos-<tag>-linux-x64.tar.gz` | .NET 10 自包含单文件发行包（解压后 `chmod +x ./UniversityTodos.Desktop` 即可运行） |
 | **Android** | `UniversityTodos-<tag>-android.apk` | 直接安装；后续可在应用内 **设置 → 关于** 一键检查并覆盖更新 |
 
 > 安装包目前未做商业代码签名，Windows SmartScreen 提示时选择「更多信息 → 仍要运行」即可。已在用旧版时，可在 **设置 → 关于 → 下载安装版…** 自动下载，下载后先退出再运行安装向导。

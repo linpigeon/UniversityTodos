@@ -327,8 +327,36 @@ public sealed class AppSettings
     /// <summary>OpenAI 兼容接口 Base URL（例如 https://api.deepseek.com/v1）。</summary>
     public string AiParserBaseUrl { get; set; } = "https://api.deepseek.com/v1";
 
+    /// <summary>AI 个人情景描述最大字数上限（避免提示词无限膨胀）。</summary>
+    public const int MaxAiParserPersonalContextLength = 1000;
+
     /// <summary>模型名称（例如 deepseek-chat / qwen-plus / gpt-4o-mini）。</summary>
     public string AiParserModel { get; set; } = "deepseek-chat";
+
+    /// <summary>
+    /// 可选的个人情景/背景说明（例如身份、校区、固定安排、近期目标等）。
+    /// 仅保存在本机 settings.json，不参与云同步、不写入日志、不随配置备份导出，
+    /// 仅在真正调用 AI 深度识别时拼入 system prompt，留空时完全不发送。
+    /// </summary>
+    public string AiParserPersonalContext { get; set; } = string.Empty;
+
+    /// <summary>归一化个人情景描述：规范换行、剔除非法控制字符并限制最大长度。</summary>
+    public static string NormalizeAiParserPersonalContext(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return string.Empty;
+        var normalized = raw.Replace("\r\n", "\n", StringComparison.Ordinal)
+                            .Replace('\r', '\n');
+        var sb = new System.Text.StringBuilder(Math.Min(normalized.Length, MaxAiParserPersonalContextLength));
+        foreach (var ch in normalized)
+        {
+            if (char.IsControl(ch) && ch != '\n' && ch != '\t') continue;
+            sb.Append(ch);
+        }
+        var trimmed = sb.ToString().Trim();
+        if (trimmed.Length > MaxAiParserPersonalContextLength)
+            trimmed = trimmed[..MaxAiParserPersonalContextLength].TrimEnd();
+        return trimmed;
+    }
 
     /// <summary>小组件位置。null = 使用默认位置（主屏右下角）。</summary>
     public int? WidgetX { get; set; }
@@ -455,6 +483,7 @@ public sealed class AppSettings
     {
         settings.YktBaseUrl = YktUrls.NormalizeBaseUrl(settings.YktBaseUrl);
         settings.CompletedAutoArchiveDays = NormalizeCompletedAutoArchiveDays(settings.CompletedAutoArchiveDays);
+        settings.AiParserPersonalContext = NormalizeAiParserPersonalContext(settings.AiParserPersonalContext);
 
         var hasProfileField = rawJson.Contains("\"CampusProfile\"", StringComparison.OrdinalIgnoreCase);
         if (!hasProfileField)

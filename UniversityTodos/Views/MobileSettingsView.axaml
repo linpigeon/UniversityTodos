@@ -1260,6 +1260,46 @@
                            PlaceholderText="sk-…（留空则保持已保存密钥）" />
                 </StackPanel>
 
+                <Expander IsExpanded="False"
+                          HorizontalAlignment="Stretch"
+                          Padding="10,8"
+                          CornerRadius="10"
+                          BorderThickness="1"
+                          BorderBrush="{DynamicResource TodoBorderSubtle}"
+                          Background="{DynamicResource TodoCardBackground}">
+                  <Expander.Header>
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                      <TextBlock Grid.Column="0"
+                                 Text="个人情景描述（可选，仅用于 AI）"
+                                 FontSize="13" FontWeight="SemiBold"
+                                 Foreground="{DynamicResource TodoTextPrimary}"
+                                 VerticalAlignment="Center" />
+                      <TextBlock Grid.Column="1"
+                                 Text="{Binding AiParserPersonalContextCountText}"
+                                 FontSize="11.5"
+                                 Foreground="{DynamicResource TodoTextTertiary}"
+                                 VerticalAlignment="Center" />
+                    </Grid>
+                  </Expander.Header>
+                  <StackPanel Spacing="8" Margin="0,8,0,0">
+                    <TextBox Classes="m3-form-input"
+                             Text="{Binding AiParserPersonalContext, Mode=TwoWay}"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             MinHeight="92"
+                             MaxHeight="180"
+                             MaxLength="1000"
+                             PlaceholderText="例如：我是珠海校区电子信息专业大二学生，担任班级团支书；周三下午有校外兼职；近期在准备六级，不参加考研。" />
+                    <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                               Foreground="{DynamicResource TodoTextTertiary}"
+                               Text="留空时不发送。仅在调用 AI 深度识别时随提示词发给你配置的 AI 服务商，不参与离线解析与连接测试；仅存本机，不进日志、云同步和备份导出。修改后点「保存配置」生效。" />
+                    <Button Classes="m3-subtle-btn" Content="清空情景"
+                            HorizontalAlignment="Left"
+                            IsVisible="{Binding HasAiParserPersonalContext}"
+                            Command="{Binding ClearAiParserPersonalContextCommand}" />
+                  </StackPanel>
+                </Expander>
+
                 <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
                   <Button Classes="primary" Content="保存配置"
                           Command="{Binding SaveAiParserSettingsCommand}" />
