@@ -110,6 +110,7 @@ public partial class App : Application
         var items = new TrayMenuItem[]
         {
             new("打开主界面", ShowMainWindow),
+            new("从剪贴板识别待办", () => MainWindow?.OpenSmartImportFromClipboard()),
             TrayMenuItem.CreateSeparator(),
             new("显示桌面小组件", () => vm.SetWidgetEnabled(!settings.WidgetVisible),
                 isChecked: settings.WidgetVisible),

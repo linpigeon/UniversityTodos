@@ -23,13 +23,12 @@
         <ColumnDefinition Width="*" />
       </Grid.ColumnDefinitions>
 
-      <!-- 标题栏底色分列衔接：左列延续侧边栏材质，右列延续主工作区材质（零圆角、无顶边线） -->
-      <Border Grid.Row="0" Grid.Column="0" Background="{Binding SidebarBrush}"
-              IsVisible="{Binding !SidebarCollapsed}" />
+      <!-- 标题栏底色分列衔接：左列延续侧边栏材质（宽度随侧栏同步平滑伸缩），右列延续主工作区材质（零圆角、无顶边线） -->
+      <Border x:Name="SidebarTitleBg" Grid.Row="0" Grid.Column="0" Background="{Binding SidebarBrush}" />
       <Border Grid.Row="0" Grid.Column="2" Classes="main-layer" Background="{Binding ListBrush}" />
       <Border Grid.Row="0" Grid.Column="2" Classes="main-layer"
               Background="{DynamicResource TodoDialogBackground}"
-              IsVisible="{Binding !ShowTodoPane}" />
+              IsVisible="{Binding ShowOpaqueTitleBarRight}" />
 
       <!-- ============ 48px 一体化无边框标题栏内容层（跨全宽，三列对称使搜索栏严格水平居中） ============ -->
       <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Background="Transparent"
@@ -105,7 +104,7 @@
       </Border>
 
       <!-- ============ 主体：左侧 Mica 导航 + 右侧无圆角主工作区（与上方标题栏一体相连） ============ -->
-      <views:SidebarView Grid.Row="1" Grid.Column="0" ClipToBounds="True" />
+      <views:SidebarView x:Name="DesktopSidebar" Grid.Row="1" Grid.Column="0" ClipToBounds="True" />
       <GridSplitter Grid.Row="1" Grid.Column="1" Classes="colsplit"
                     Width="6" Margin="-3,0,-3,0" ZIndex="20"
                     HorizontalAlignment="Center"

@@ -95,25 +95,25 @@
       宿主只在首次打开时创建 TimetableView，关闭后保留实例复用；
       启动时不为不可见课表创建控件、执行文字排版。
     -->
-    <Border Grid.Row="0" Classes="m3-page-bg"
+    <Border Name="TimetablePageContainer" Grid.Row="0" Classes="m3-page-bg"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding TimetableOpen}">
       <ContentControl Name="TimetableContentHost" />
     </Border>
 
-    <Border Grid.Row="0" Classes="m3-page-bg"
+    <Border Name="ElectricityPageContainer" Grid.Row="0" Classes="m3-page-bg"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding ElectricityOpen}">
       <ContentControl Name="ElectricityContentHost" />
     </Border>
 
-    <Border Grid.Row="0" Classes="m3-page-bg" ClipToBounds="True"
+    <Border Name="ExamInfoPageContainer" Grid.Row="0" Classes="m3-page-bg" ClipToBounds="True"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding ExamInfoOpen}">
       <ContentControl Name="ExamInfoContentHost" />
     </Border>
 
-    <Border Grid.Row="0" Classes="m3-page-bg" ClipToBounds="True"
+    <Border Name="YktPptPageContainer" Grid.Row="0" Classes="m3-page-bg" ClipToBounds="True"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding YktPptOpen}">
       <ContentControl Name="YktPptContentHost" />
@@ -121,7 +121,7 @@
 
     <!-- 详情二级页：选中事项或学习通课程后全屏覆盖，左上角返回。
          严格与设置/课表/电费等页面互斥（ShowMobileDetailOverlay），绝不与设置页叠放盖住底栏。 -->
-    <Border Grid.RowSpan="2"
+    <Border Name="DetailPageContainer" Grid.RowSpan="2"
             Classes="m3-page-bg"
             IsVisible="{Binding ShowMobileDetailOverlay}">
       <Grid Name="DetailOverlayGrid" RowDefinitions="Auto,*">
@@ -138,7 +138,7 @@
     </Border>
 
     <!-- 设置页占内容区，底部导航保持可见；内部自带 M3 分组主页与二级子页返回栏。首次进入再加载设置页以缩短 Android 冷启动。 -->
-    <Border Grid.Row="0"
+    <Border Name="SettingsPageContainer" Grid.Row="0"
             Classes="m3-page-bg"
             Classes.has-wallpaper="{Binding HasWallpaper}"
             IsVisible="{Binding SettingsOpen}">
@@ -146,7 +146,7 @@
     </Border>
 
     <!-- 教务导入页：覆盖设置页、课表与底部导航（必须叠在 SettingsContentHost 之上，避免从设置页跳转被遮挡）。 -->
-    <Border Grid.RowSpan="2" Classes="m3-page-bg"
+    <Border Name="JwImportPageContainer" Grid.RowSpan="2" Classes="m3-page-bg"
             IsVisible="{Binding JwImportOpen}">
       <ContentControl Name="JwImportContentHost" />
     </Border>
@@ -196,13 +196,13 @@
       </Grid>
     </Border>
 
-    <!-- 抽屉遮罩（点遮罩收起） -->
-    <Border Grid.RowSpan="2" Background="#66000000"
-            IsVisible="{Binding DrawerOpen}"
+    <!-- 抽屉遮罩（点遮罩收起，由代码后置控制平滑淡入淡出） -->
+    <Border Name="DrawerScrim" Grid.RowSpan="2" Background="#66000000"
+            IsVisible="False" Opacity="0"
             PointerPressed="OnDrawerScrimPressed" />
 
-    <!-- 覆盖式抽屉（不透明底，用 1dp 细边+全屏暗色遮罩替代整高 BoxShadow，消除滑出抽屉时的离屏高斯模糊开销；首次展开再挂载 SidebarView） -->
-    <Border Name="DrawerPanel" Grid.RowSpan="2" IsVisible="{Binding DrawerOpen}"
+    <!-- 覆盖式抽屉（不透明底，用 1dp 细边+全屏暗色遮罩替代整高 BoxShadow，消除滑出抽屉时的离屏高斯模糊开销；首次展开再挂载 SidebarView，呼入呼出走合成位移动画） -->
+    <Border Name="DrawerPanel" Grid.RowSpan="2" IsVisible="False"
             HorizontalAlignment="Left" Width="316"
             Background="{DynamicResource TodoDialogBackground}"
             BorderBrush="{DynamicResource TodoBorder}"

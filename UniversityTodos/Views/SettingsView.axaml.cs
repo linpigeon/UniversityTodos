@@ -22,6 +22,7 @@ public partial class SettingsView : UserControl
     private bool? _timetableWideLayout;
     private MainViewModel? _attachedVm;
     private readonly Dictionary<int, ScrollViewer> _builtTabs = new();
+    private int _lastTabIndex = -1;
 
     public SettingsView()
     {
@@ -151,13 +152,31 @@ public partial class SettingsView : UserControl
         vm.ScrollToUtilitySettingsRequested += OnScrollToUtilitySettingsRequested;
         vm.ScrollToSyncSettingsRequested += OnScrollToSyncSettingsRequested;
         _attachedVm = vm;
+        _lastTabIndex = vm.SettingsTabIndex;
         EnsureTabLoaded(vm.SettingsTabIndex);
     }
 
     private void OnVmPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainViewModel.SettingsTabIndex) && Vm is { } vm)
-            EnsureTabLoaded(vm.SettingsTabIndex);
+        {
+            var prev = _lastTabIndex;
+            var next = vm.SettingsTabIndex;
+            _lastTabIndex = next;
+            var scroller = EnsureTabLoaded(next);
+            if (scroller is not null && IsLoaded && prev >= 0 && prev != next)
+            {
+                var offsetX = next > prev ? 20.0 : -20.0;
+                ViewMotionHelper.PlayEntrance(scroller, offsetX: offsetX, offsetY: 0, durationMs: 195);
+            }
+        }
+    }
+
+    private void OnArchiveDaysPresetClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { Tag: string raw } && int.TryParse(raw, out var days))
+            vm.SetCompletedAutoArchiveDays(days);
     }
 
     private void OnScrollToSyncSettingsRequested()

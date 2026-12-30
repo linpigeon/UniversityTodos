@@ -36,6 +36,16 @@ namespace UniversityTodos.Android;
     LaunchMode = LaunchMode.SingleTop,
     WindowSoftInputMode = SoftInput.AdjustResize,
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize | ConfigChanges.ScreenLayout | ConfigChanges.UiMode)]
+[IntentFilter(
+    [Intent.ActionSend],
+    Categories = [Intent.CategoryDefault],
+    DataMimeType = "text/plain",
+    Label = "识别为大学待办")]
+[IntentFilter(
+    [Intent.ActionProcessText],
+    Categories = [Intent.CategoryDefault],
+    DataMimeType = "text/plain",
+    Label = "识别为待办")]
 public class MainActivity : AvaloniaMainActivity
 {
     private static WeakReference<Activity>? _currentActivity;
@@ -89,7 +99,29 @@ public class MainActivity : AvaloniaMainActivity
 
     private static void HandleWidgetLaunchIntent(Intent? intent)
     {
-        var target = intent?.GetStringExtra(AndroidWidgetUpdater.ExtraLaunchTarget);
+        if (intent is null) return;
+
+        var action = intent.Action;
+        if (string.Equals(action, Intent.ActionSend, StringComparison.Ordinal))
+        {
+            var shared = intent.GetStringExtra(Intent.ExtraText);
+            if (!string.IsNullOrWhiteSpace(shared))
+            {
+                global::UniversityTodos.ViewModels.MainViewModel.RequestSmartImportText(shared);
+                return;
+            }
+        }
+        else if (string.Equals(action, Intent.ActionProcessText, StringComparison.Ordinal))
+        {
+            var selected = intent.GetCharSequenceExtra(Intent.ExtraProcessText)?.ToString();
+            if (!string.IsNullOrWhiteSpace(selected))
+            {
+                global::UniversityTodos.ViewModels.MainViewModel.RequestSmartImportText(selected);
+                return;
+            }
+        }
+
+        var target = intent.GetStringExtra(AndroidWidgetUpdater.ExtraLaunchTarget);
         if (!string.IsNullOrWhiteSpace(target))
         {
             global::UniversityTodos.ViewModels.MainViewModel.RequestMobileLaunchTarget(target);
@@ -102,6 +134,41 @@ public class MainActivity : AvaloniaMainActivity
         _currentActivity = new WeakReference<Activity>(this);
         SyncSystemBarAppearance();
         global::UniversityTodos.ViewModels.MainViewModel.NotifyPlatformResumed();
+        ScheduleClipboardAutoCheck();
+    }
+
+    /// <summary>
+    /// Android 10+ 仅在窗口获得焦点后才允许读剪贴板；先通过 <c>PrimaryClipDescription</c> 判断是否为纯文本，
+    /// 避免不必要的读取触发系统提示。
+    /// </summary>
+    private void ScheduleClipboardAutoCheck()
+    {
+        if (!global::UniversityTodos.Services.AppSettings.Current.SmartParseAutoDetectClipboard)
+            return;
+
+        Window?.DecorView?.PostDelayed(() =>
+        {
+            try
+            {
+                if (IsFinishing || IsDestroyed || !HasWindowFocus) return;
+                if (!global::UniversityTodos.Services.AppSettings.Current.SmartParseAutoDetectClipboard) return;
+                if (GetSystemService(ClipboardService) is not ClipboardManager cm) return;
+                if (!cm.HasPrimaryClip) return;
+                var desc = cm.PrimaryClipDescription;
+                if (desc is null || (!desc.HasMimeType(ClipDescription.MimetypeTextPlain) && !desc.HasMimeType(ClipDescription.MimetypeTextHtml)))
+                    return;
+
+                var clip = cm.PrimaryClip;
+                var item = clip is { ItemCount: > 0 } ? clip.GetItemAt(0) : null;
+                var text = item?.CoerceToText(this)?.ToString();
+                if (!string.IsNullOrWhiteSpace(text))
+                    global::UniversityTodos.ViewModels.MainViewModel.NotifyClipboardTextForSmartParse(text);
+            }
+            catch
+            {
+                // 剪贴板不可访问时静默忽略
+            }
+        }, 350);
     }
 
     protected override void OnStop()

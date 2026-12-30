@@ -36,7 +36,10 @@ param(
     # Windows 安装包路径（可选）。不参与应用内更新链路（客户端仍用 zip），
     # 只作为 release 里的「首次安装」入口；按 `UniversityTodos-<tag>-Setup.exe` 归档并上传。
     [string]$Installer = '',
-    # 一键并行构建全平台产物：先预编共享库，再并行打包桌面端（trim+R2R）与 Android APK，随后生成 NSIS 安装包。
+    # Linux x64 压缩包路径（可选）。指定后会按 `UniversityTodos-<tag>-linux-x64.tar.gz` 归档、
+    # 登记进更新清单的 linux 字段，并随 -Upload 一起上传到两个源。
+    [string]$LinuxTarGz = '',
+    # 一键并行构建全平台产物：先预编共享库，再并行打包桌面端（win-x64 trim+R2R）与 Android APK，随后生成 NSIS 安装包与 Linux x64 tar.gz。
     [switch]$BuildAll,
     # 允许在工作区存在未提交改动时执行 -Upload（默认拦住脏工作区避免把未跟踪/半成品打进公开发版）。
     [switch]$AllowDirty
@@ -105,10 +108,10 @@ $zipPath = Join-Path $root "publish\$zipName"
 if (-not $SkipBuild) {
     if ($BuildAll) {
         Write-Host ''
-        Write-Host "== 并行构建全平台产物（Desktop $Mode/$Runtime + Android arm64 / $cleanTag）==" -ForegroundColor Cyan
+        Write-Host "== 并行构建全平台产物（Desktop $Mode/$Runtime + Android arm64 + Linux x64 / $cleanTag）==" -ForegroundColor Cyan
 
         # ① 先统一还原并预编共享库（UniversityTodos.Core + UniversityTodos），避免并行发布时争抢同一份 obj\Release。
-        Write-Host '   [1/3] 还原并预编共享库（Core + UI）…' -ForegroundColor DarkCyan
+        Write-Host '   [1/4] 还原并预编共享库（Core + UI）…' -ForegroundColor DarkCyan
         $deskRestoreArgs = @('restore', 'UniversityTodos.Desktop\UniversityTodos.Desktop.csproj', '-r', $Runtime, '-p:Configuration=Release', '-v', 'minimal')
         if ($Mode -eq 'trim') {
             $deskRestoreArgs += @('-p:PublishTrimmed=true', '-p:PublishReadyToRun=true', '-p:PublishSingleFile=true')
@@ -121,7 +124,7 @@ if (-not $SkipBuild) {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
         # ② 并行启动桌面端发布与 Android APK 发布（两者均跳过重复编译共享项目引用）。
-        Write-Host '   [2/3] 并行构建桌面单文件（trim+R2R）与 Android APK…' -ForegroundColor DarkCyan
+        Write-Host '   [2/4] 并行构建桌面单文件（trim+R2R）与 Android APK…' -ForegroundColor DarkCyan
         $deskLog = Join-Path $env:TEMP "utodo-release-desk-$cleanTag.log"
         $andLog  = Join-Path $env:TEMP "utodo-release-android-$cleanTag.log"
         $publishScript = Join-Path $PSScriptRoot 'publish.ps1'
@@ -159,7 +162,7 @@ if (-not $SkipBuild) {
         # ③ 清理可能的 WebView2 缓存并构建 NSIS 安装包
         $src = Join-Path $root (Join-Path 'publish' $Mode)
         Get-ChildItem $src -Directory -Filter '*.WebView2' -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force
-        Write-Host '   [3/3] 生成 Windows NSIS 安装包…' -ForegroundColor DarkCyan
+        Write-Host '   [3/4] 生成 Windows NSIS 安装包…' -ForegroundColor DarkCyan
         & (Join-Path $PSScriptRoot 'build-installer.ps1') -Version $cleanTag
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -168,6 +171,76 @@ if (-not $SkipBuild) {
         }
         if (-not $AndroidApk) {
             $AndroidApk = Join-Path $root 'UniversityTodos.Android\bin\Release\net10.0-android\publish\com.CompanyName.UniversityTodos-Signed.apk'
+        }
+
+        # ④ 交叉构建 Linux x64 单文件并打包为 .tar.gz（内含可执行文件 + 图标 + .desktop 快捷方式模板 + 使用说明）
+        if (-not $LinuxTarGz) {
+            Write-Host '   [4/4] 交叉构建 Linux x64 单文件并生成 tar.gz…' -ForegroundColor DarkCyan
+            & (Join-Path $PSScriptRoot 'publish.ps1') -Mode $Mode -Runtime 'linux-x64' -Configuration Release -Version $cleanTag -NoPdb -OnlineRestore
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            $linuxSrc = Join-Path $root "publish\$Mode-linux-x64"
+            $linuxBin = Join-Path $linuxSrc 'UniversityTodos.Desktop'
+            if (-not (Test-Path $linuxBin)) {
+                Write-Host "== Linux 发布目录里找不到可执行文件：$linuxBin ==" -ForegroundColor Red
+                exit 1
+            }
+
+            $linuxPkgDirName = "UniversityTodos-$Tag-linux-x64"
+            $linuxPkgDir = Join-Path $root "publish\$linuxPkgDirName"
+            if (Test-Path $linuxPkgDir) { Remove-Item $linuxPkgDir -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $linuxPkgDir | Out-Null
+
+            Copy-Item $linuxBin (Join-Path $linuxPkgDir 'UniversityTodos.Desktop') -Force
+            foreach ($soFile in (Get-ChildItem $linuxSrc -File -Filter '*.so*' -ErrorAction SilentlyContinue)) {
+                Copy-Item $soFile.FullName (Join-Path $linuxPkgDir $soFile.Name) -Force
+            }
+            $iconPng = Join-Path $root 'UniversityTodos\Assets\app.png'
+            if (Test-Path $iconPng) {
+                Copy-Item $iconPng (Join-Path $linuxPkgDir 'app.png') -Force
+            }
+
+            $desktopEntry = @(
+                '[Desktop Entry]',
+                'Type=Application',
+                'Name=大学事项综合待办',
+                'Name[en]=UniversityTodos',
+                'Comment=高校作业、课表、考试与公告一站式待办工具',
+                'Exec=./UniversityTodos.Desktop',
+                'Icon=./app.png',
+                'Terminal=false',
+                'Categories=Education;Utility;'
+            ) -join "`n"
+            [System.IO.File]::WriteAllText((Join-Path $linuxPkgDir 'university-todos.desktop'), $desktopEntry + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+            $linuxReadme = @(
+                "UniversityTodos $Tag (Linux x64)",
+                '',
+                '运行方式：',
+                '  1. 解压压缩包并进入目录：',
+                "     tar -xzf UniversityTodos-$Tag-linux-x64.tar.gz && cd $linuxPkgDirName",
+                '  2. 赋予可执行权限并启动：',
+                '     chmod +x ./UniversityTodos.Desktop',
+                '     ./UniversityTodos.Desktop',
+                '',
+                '说明：',
+                '  - 本包为 .NET 10 自包含单文件构建，无需预装 .NET 运行时。',
+                '  - 如使用应用内登录 WebView，桌面环境需安装 webkit2gtk（如 Ubuntu/Debian: sudo apt install libwebkit2gtk-4.1-0）。',
+                '  - 数据默认保存在 ~/.local/share/UniversityTodos/，在程序旁新建空文件 portable.flag 可切换为便携模式。'
+            ) -join "`n"
+            [System.IO.File]::WriteAllText((Join-Path $linuxPkgDir 'README-Linux.txt'), $linuxReadme + "`n", (New-Object System.Text.UTF8Encoding($false)))
+
+            $builtLinuxTar = Join-Path $root "publish\UniversityTodos-$Tag-linux-x64.tar.gz"
+            if (Test-Path $builtLinuxTar) { Remove-Item $builtLinuxTar -Force }
+            Push-Location (Join-Path $root 'publish')
+            try {
+                & tar -czf "UniversityTodos-$Tag-linux-x64.tar.gz" $linuxPkgDirName
+                if ($LASTEXITCODE -ne 0) { throw "tar 打包失败，退出码 $LASTEXITCODE" }
+            } finally {
+                Pop-Location
+            }
+            $LinuxTarGz = $builtLinuxTar
+            Write-Host "   Linux x64 打包完成 ✓" -ForegroundColor Green
         }
     } else {
         Write-Host ''
@@ -206,6 +279,10 @@ if (-not $SkipBuild) {
     if (-not $AndroidApk) {
         $candApk = Join-Path $root "publish\UniversityTodos-$Tag-android.apk"
         if (Test-Path $candApk) { $AndroidApk = $candApk }
+    }
+    if (-not $LinuxTarGz) {
+        $candLinux = Join-Path $root "publish\UniversityTodos-$Tag-linux-x64.tar.gz"
+        if (Test-Path $candLinux) { $LinuxTarGz = $candLinux }
     }
 }
 
@@ -277,6 +354,26 @@ if ($AndroidApk) {
     }
 }
 
+# Linux x64（可选）：按统一命名归档并登记进清单的 linux 字段。
+$linuxPath = $null
+$linuxName = $null
+if ($LinuxTarGz) {
+    if (-not (Test-Path $LinuxTarGz)) {
+        Write-Host "== 指定的 Linux 压缩包不存在：$LinuxTarGz ==" -ForegroundColor Red
+        exit 1
+    }
+    $linuxName = "UniversityTodos-$Tag-linux-x64.tar.gz"
+    $linuxPath = Join-Path $root "publish\$linuxName"
+    if ([System.IO.Path]::GetFullPath($LinuxTarGz) -ne [System.IO.Path]::GetFullPath($linuxPath)) {
+        Copy-Item $LinuxTarGz $linuxPath -Force
+    }
+    $manifest['linux'] = [ordered]@{
+        file   = $linuxName
+        sha256 = (Get-FileHash $linuxPath -Algorithm SHA256).Hash
+        size   = (Get-Item $linuxPath).Length
+    }
+}
+
 $manifestPath = Join-Path $root 'publish\update-manifest.json'
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
 
@@ -314,12 +411,16 @@ if ($installerPath) {
 if ($apkPath) {
     Write-Host "   Android  : $apkPath ($([math]::Round((Get-Item $apkPath).Length/1MB,1)) MB)"
 }
+if ($linuxPath) {
+    Write-Host "   Linux    : $linuxPath ($([math]::Round((Get-Item $linuxPath).Length/1MB,1)) MB)"
+}
 Write-Host "   更新清单 : $manifestPath"
 Write-Host ''
 Write-Host '   请把下面这些文件作为同一个 release 的资产上传：' -ForegroundColor Yellow
 Write-Host "     - $zipName"
 if ($installerName) { Write-Host "     - $installerName" }
 if ($apkName) { Write-Host "     - $apkName" }
+if ($linuxName) { Write-Host "     - $linuxName" }
 Write-Host "     - update-manifest.json"
 
 # ---- ④ 上传（可选）----
@@ -387,6 +488,9 @@ if ($installerPath) {
 if ($apkPath) {
     $dl.Add("| Android（API 23+）| ``UniversityTodos-$Tag-android.apk`` | 使用 Android Debug 证书签名（$([math]::Round((Get-Item $apkPath).Length / 1MB, 2)) MB）；切换正式签名需先卸载 |")
 }
+if ($linuxPath) {
+    $dl.Add("| Linux x64 | ``UniversityTodos-$Tag-linux-x64.tar.gz`` | 自包含单文件构建（$([math]::Round((Get-Item $linuxPath).Length / 1MB, 2)) MB），解压后 ``chmod +x ./UniversityTodos.Desktop`` 即可运行，无需安装 .NET 运行时 |")
+}
 $dl.Add('')
 $dl.Add('| 校验 | 值 |')
 $dl.Add('|---|---|')
@@ -396,6 +500,9 @@ if ($installerPath) {
 }
 if ($apkPath) {
     $dl.Add("| apk SHA256 | ``$((Get-FileHash $apkPath -Algorithm SHA256).Hash)`` |")
+}
+if ($linuxPath) {
+    $dl.Add("| linux tar.gz SHA256 | ``$((Get-FileHash $linuxPath -Algorithm SHA256).Hash)`` |")
 }
 $dl.Add('')
 $dl.Add('> 客户端「设置 → 关于 → 检查更新」依赖同一 release 里的 `update-manifest.json`，请勿单独删除该资产。')
@@ -456,7 +563,7 @@ if ($env:GITHUB_TOKEN) {
         }
 
         # 始终最后上传 update-manifest.json，确保所有二进制资产传完再发布清单
-        foreach ($asset in (@($zipPath, $installerPath, $apkPath, $manifestPath) | Where-Object { $_ })) {
+        foreach ($asset in (@($zipPath, $installerPath, $apkPath, $linuxPath, $manifestPath) | Where-Object { $_ })) {
             $name = Split-Path $asset -Leaf
             $encodedName = [Uri]::EscapeDataString($name)
             $existing = $ghRelease.assets | Where-Object { $_.name -eq $name }
@@ -545,7 +652,7 @@ if ($env:GITEA_TOKEN) {
         }
 
         # 始终最后上传 update-manifest.json
-        foreach ($asset in (@($zipPath, $installerPath, $apkPath, $manifestPath) | Where-Object { $_ })) {
+        foreach ($asset in (@($zipPath, $installerPath, $apkPath, $linuxPath, $manifestPath) | Where-Object { $_ })) {
             $name = Split-Path $asset -Leaf
             $encodedName = [Uri]::EscapeDataString($name)
             $existing = $gtRelease.assets | Where-Object { $_.name -eq $name }

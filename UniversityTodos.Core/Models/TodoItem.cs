@@ -118,8 +118,20 @@ public sealed class TodoItem
     /// <summary>自建事项的标签（平台事项为空）。</summary>
     public List<string> Tags { get; set; } = [];
 
-    /// <summary>自建事项的备注（平台事项为空）。</summary>
+    /// <summary>自建事项的备注或公告正文内容。</summary>
     public string? Note { get; set; }
+
+    /// <summary>公告携带的文件或图片附件列表（雨课堂 / 学习通公告支持）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TodoAttachment>? Attachments { get; set; }
+
+    /// <summary>
+    /// 公告正文与附件是否已完成详情拉取。
+    /// 学习通通知在列表同步时即已完整解析；雨课堂公告在首次点开详情时按需加载并置为 true，
+    /// 避免无附件公告每次点开重复打接口。
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool DetailLoaded { get; set; }
 
     /// <summary>
     /// 自建事项的显式提醒时间；命中后不再按「提前量」重复提醒。
@@ -276,4 +288,91 @@ public sealed class TodoItem
         RemainingAtSync = relativeOrigin + left - newAnchor;
         DeadlineAnchor = newAnchor;
     }
+}
+
+/// <summary>
+/// 公告携带的文件或图片附件元数据。
+/// </summary>
+public sealed class TodoAttachment
+{
+    /// <summary>展示与保存使用的原始文件名（含扩展名，尽量由接口提供）。</summary>
+    public required string Name { get; set; }
+
+    /// <summary>附件直链或下载地址（可能需附带平台 Cookie / Referer）。</summary>
+    public required string Url { get; set; }
+
+    /// <summary>字节大小（接口未返回时为 null）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? SizeBytes { get; set; }
+
+    /// <summary>接口直接给出的可读大小文案（如 "1.2 MB"，缺失时由 <see cref="SizeBytes"/> 格式化）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SizeText { get; set; }
+
+    /// <summary>小写扩展名（不含点号，如 pdf / docx / png）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? FileExt { get; set; }
+
+    /// <summary>是否为公告内嵌配图。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsImage { get; set; }
+
+    /// <summary>超星云盘 / ananas 文件对象 ID（备用下载标识）。</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? ObjectId { get; set; }
+
+    /// <summary>用于详情页显示的大小文案。</summary>
+    [JsonIgnore]
+    public string DisplaySizeText
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(SizeText)) return SizeText.Trim();
+            if (SizeBytes is not { } bytes || bytes <= 0) return IsImage ? "图片" : "文件";
+            return FormatSize(bytes);
+        }
+    }
+
+    /// <summary>用于详情页左侧胶囊的简短格式标签（如 PDF / DOCX / 图片）。</summary>
+    [JsonIgnore]
+    public string FormatBadgeText
+    {
+        get
+        {
+            var ext = ResolveExtension();
+            if (string.IsNullOrEmpty(ext)) return IsImage ? "图片" : "附件";
+            return ext.Length <= 5 ? ext.ToUpperInvariant() : ext[..5].ToUpperInvariant();
+        }
+    }
+
+    public string ResolveExtension()
+    {
+        if (!string.IsNullOrWhiteSpace(FileExt))
+            return FileExt.Trim().TrimStart('.').ToLowerInvariant();
+        var dot = Name.LastIndexOf('.');
+        if (dot > 0 && dot < Name.Length - 1)
+        {
+            var candidate = Name[(dot + 1)..].Trim().ToLowerInvariant();
+            if (candidate.Length is >= 1 and <= 8) return candidate;
+        }
+        return IsImage ? "png" : string.Empty;
+    }
+
+    public static string FormatSize(long bytes)
+    {
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024 * 1024) return $"{bytes / 1024.0:0.#} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024.0):0.##} MB";
+        return $"{bytes / (1024.0 * 1024.0 * 1024.0):0.##} GB";
+    }
+
+    public bool ValueEquals(TodoAttachment? other) =>
+        other is not null
+        && string.Equals(Name, other.Name, StringComparison.Ordinal)
+        && string.Equals(Url, other.Url, StringComparison.Ordinal)
+        && SizeBytes == other.SizeBytes
+        && string.Equals(SizeText, other.SizeText, StringComparison.Ordinal)
+        && string.Equals(FileExt, other.FileExt, StringComparison.Ordinal)
+        && IsImage == other.IsImage
+        && string.Equals(ObjectId, other.ObjectId, StringComparison.Ordinal);
 }

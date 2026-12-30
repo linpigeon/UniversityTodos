@@ -284,7 +284,8 @@ public sealed partial class ChaoxingApiClient : IDisposable
         long ClazzId,
         DateTimeOffset? TaskStartAt,
         DateTimeOffset? TaskEndAt,
-        string? SourceUrl);
+        string? SourceUrl,
+        IReadOnlyList<TodoAttachment>? Attachments = null);
 
     // ---------------- 会话校验 & 课程列表（backclazzdata） ----------------
 
@@ -646,6 +647,8 @@ public sealed partial class ChaoxingApiClient : IDisposable
                     }
                 }
 
+                var attachments = ExtractNoticeAttachments(attRaw, rawContent);
+
                 // 兜底识别纯文本型作业/考试系统提醒（如「作业结束提醒」「考试通知」）
                 if (!isWorkOrExam && (title.StartsWith("作业:", StringComparison.Ordinal)
                                       || title.StartsWith("作业：", StringComparison.Ordinal)
@@ -674,12 +677,364 @@ public sealed partial class ChaoxingApiClient : IDisposable
                     ClazzId: clazzId,
                     TaskStartAt: taskStart,
                     TaskEndAt: taskEnd,
-                    SourceUrl: attUrl ?? NoticeReferer));
+                    SourceUrl: attUrl ?? NoticeReferer,
+                    Attachments: attachments));
             }
 
             return (items, nextLastGetId, isLastPage);
         }
     }
+
+    /// <summary>
+    /// 解析学习通通知中心 <c>attachment</c> JSON 字段及正文内嵌附件链接，提取可下载文件与配图。
+    /// 兼容超星常见的 <c>att_clouddisk</c>、<c>att_file</c>、<c>att_pic</c>/<c>att_img</c>、
+    /// <c>att_voice</c>/<c>att_video</c> 及嵌套对象与直出 <c>objectId</c>/<c>downPath</c> 结构。
+    /// </summary>
+    internal static IReadOnlyList<TodoAttachment> ExtractNoticeAttachments(string? attRaw, string rawContent)
+    {
+        var results = new List<TodoAttachment>();
+        var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void TryAdd(TodoAttachment? candidate)
+        {
+            if (candidate is null) return;
+            if (string.IsNullOrWhiteSpace(candidate.Url)) return;
+            if (!PlatformUrlValidator.TryGetSafeWebUri(candidate.Url, out var safeUri)) return;
+            candidate.Url = safeUri.AbsoluteUri;
+            if (!seenUrls.Add(candidate.Url)) return;
+            results.Add(candidate);
+        }
+
+        if (!string.IsNullOrWhiteSpace(attRaw))
+        {
+            try
+            {
+                using var attDoc = JsonDocument.Parse(attRaw);
+                if (attDoc.RootElement.ValueKind == JsonValueKind.Array)
+                {
+                    foreach (var elem in attDoc.RootElement.EnumerateArray())
+                        CollectChaoxingAttachmentObject(elem, TryAdd, results.Count);
+                }
+                else if (attDoc.RootElement.ValueKind == JsonValueKind.Object)
+                {
+                    CollectChaoxingAttachmentObject(attDoc.RootElement, TryAdd, results.Count);
+                }
+            }
+            catch (JsonException)
+            {
+                // 附件字段非合法 JSON 时忽略，保留正文内嵌链接兜底。
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawContent))
+        {
+            foreach (Match m in ChaoxingInlineAttachmentUrlRegex().Matches(rawContent))
+            {
+                var url = NormalizeChaoxingAttachmentUrl(m.Value);
+                if (string.IsNullOrWhiteSpace(url)) continue;
+                var fileName = GuessFileNameFromUrl(url, isImage: false, fallbackIndex: results.Count + 1);
+                var ext = ExtractExt(fileName);
+                TryAdd(new TodoAttachment
+                {
+                    Name = fileName,
+                    Url = url,
+                    FileExt = string.IsNullOrEmpty(ext) ? null : ext,
+                    IsImage = IsImageExtension(ext),
+                });
+            }
+        }
+
+        return results;
+    }
+
+    private static void CollectChaoxingAttachmentObject(
+        JsonElement node,
+        Action<TodoAttachment?> add,
+        int existingCount)
+    {
+        if (node.ValueKind != JsonValueKind.Object) return;
+
+        // 1) 云盘/文件附件（兼容 att_file 内部再嵌套 att_clouddisk 的形态）
+        if (TryGetObject(node, "att_clouddisk", out var cloudDisk))
+            add(ParseChaoxingFileElement(cloudDisk, isImage: false, existingCount + 1));
+
+        if (TryGetObject(node, "att_file", out var attFile))
+        {
+            if (TryGetObject(attFile, "att_clouddisk", out var nestedDisk))
+                add(ParseChaoxingFileElement(nestedDisk, isImage: false, existingCount + 1));
+            else
+                add(ParseChaoxingFileElement(attFile, isImage: false, existingCount + 1));
+        }
+
+        foreach (var fileKey in new[] { "att_doc", "att_resource", "att_notice_file", "att_attachment", "file" })
+        {
+            if (TryGetObject(node, fileKey, out var obj))
+                add(ParseChaoxingFileElement(obj, isImage: false, existingCount + 1));
+        }
+
+        // 2) 图片附件
+        foreach (var imgKey in new[] { "att_pic", "att_img", "att_image" })
+        {
+            if (TryGetObject(node, imgKey, out var imgObj))
+                add(ParseChaoxingFileElement(imgObj, isImage: true, existingCount + 1));
+        }
+
+        // 3) 音频/视频附件
+        foreach (var mediaKey in new[] { "att_voice", "att_audio", "att_video" })
+        {
+            if (TryGetObject(node, mediaKey, out var mediaObj))
+                add(ParseChaoxingFileElement(mediaObj, isImage: false, existingCount + 1));
+        }
+
+        // 4) 无外层包装、直接给出 objectId / downPath / fileUrl 的扁平对象（排除作业/考试 att_web）
+        var hasWrappedKnownKey =
+            node.TryGetProperty("att_web", out _)
+            || node.TryGetProperty("att_chat_course", out _)
+            || node.TryGetProperty("att_clouddisk", out _)
+            || node.TryGetProperty("att_file", out _)
+            || node.TryGetProperty("att_pic", out _)
+            || node.TryGetProperty("att_img", out _)
+            || node.TryGetProperty("att_image", out _);
+        if (!hasWrappedKnownKey)
+            add(ParseChaoxingFileElement(node, isImage: false, existingCount + 1));
+    }
+
+    private static TodoAttachment? ParseChaoxingFileElement(JsonElement obj, bool isImage, int fallbackIndex)
+    {
+        if (obj.ValueKind != JsonValueKind.Object) return null;
+
+        var objectId = FirstNonEmpty(obj, "objectId", "objectid", "object_id");
+        var rawUrl = FirstNonEmpty(
+            obj,
+            "downPath", "downloadUrl", "download_url", "fileUrl", "file_url",
+            "originUrl", "imgUrl", "picUrl", "url", "src", "shareUrl");
+
+        var rawExt = FirstNonEmpty(obj, "suffix", "ext", "fileType", "file_type", "type")
+            ?.Trim().TrimStart('.').ToLowerInvariant();
+        if (rawExt is not null && (rawExt.Length > 8 || rawExt.Any(c => !char.IsLetterOrDigit(c))))
+            rawExt = null;
+
+        var url = NormalizeChaoxingAttachmentUrl(rawUrl);
+        if (string.IsNullOrWhiteSpace(url) && !string.IsNullOrWhiteSpace(objectId))
+        {
+            var cleanObjId = Uri.EscapeDataString(objectId.Trim());
+            url = isImage
+                ? $"https://p.ananas.chaoxing.com/star3/origin/{cleanObjId}.{(string.IsNullOrEmpty(rawExt) ? "png" : rawExt)}"
+                : $"https://d0.ananas.chaoxing.com/download/{cleanObjId}";
+        }
+
+        if (string.IsNullOrWhiteSpace(url)) return null;
+
+        var rawName = FirstNonEmpty(obj, "name", "fileName", "filename", "file_name", "originalName", "title");
+        var name = string.IsNullOrWhiteSpace(rawName)
+            ? GuessFileNameFromUrl(url, isImage, fallbackIndex)
+            : DecodeHtml(rawName).Trim();
+
+        var ext = !string.IsNullOrEmpty(rawExt) ? rawExt : ExtractExt(name);
+        if (!string.IsNullOrEmpty(ext) && !name.Contains('.', StringComparison.Ordinal))
+            name = $"{name}.{ext}";
+
+        var resolvedIsImage = isImage || IsImageExtension(ext);
+        var (sizeBytes, sizeText) = ReadAttachmentSize(obj, "size", "fileSize", "filesize", "file_size");
+
+        return new TodoAttachment
+        {
+            Name = name,
+            Url = url,
+            SizeBytes = sizeBytes,
+            SizeText = sizeText,
+            FileExt = string.IsNullOrEmpty(ext) ? null : ext,
+            IsImage = resolvedIsImage,
+            ObjectId = string.IsNullOrWhiteSpace(objectId) ? null : objectId.Trim(),
+        };
+    }
+
+    private static bool TryGetObject(JsonElement parent, string key, out JsonElement obj)
+    {
+        if (parent.TryGetProperty(key, out obj) && obj.ValueKind == JsonValueKind.Object)
+            return true;
+        obj = default;
+        return false;
+    }
+
+    private static string? FirstNonEmpty(JsonElement obj, params string[] keys)
+    {
+        foreach (var k in keys)
+        {
+            var text = ReadText(obj, k);
+            if (!string.IsNullOrWhiteSpace(text)) return text.Trim();
+        }
+        return null;
+    }
+
+    private static (long? Bytes, string? Text) ReadAttachmentSize(JsonElement obj, params string[] keys)
+    {
+        foreach (var k in keys)
+        {
+            if (!obj.TryGetProperty(k, out var v)) continue;
+            if (v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var n) && n > 0)
+                return (n, null);
+            if (v.ValueKind == JsonValueKind.String)
+            {
+                var s = v.GetString()?.Trim();
+                if (string.IsNullOrWhiteSpace(s)) continue;
+                if (long.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+                    return (parsed, null);
+                return (null, s);
+            }
+        }
+        return (null, null);
+    }
+
+    private static string? NormalizeChaoxingAttachmentUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl)) return null;
+        var u = DecodeHtml(rawUrl).Trim();
+        if (u.StartsWith("//", StringComparison.Ordinal))
+            u = "https:" + u;
+        else if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                 && Uri.TryCreate(u, UriKind.Absolute, out var parsed)
+                 && ChaoxingCookieHelper.IsChaoxingDomain(parsed.Host))
+            u = "https://" + u[7..];
+        return u;
+    }
+
+    private static string GuessFileNameFromUrl(string url, bool isImage, int fallbackIndex)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            var lastSegment = uri.Segments.LastOrDefault()?.Trim('/');
+            if (!string.IsNullOrWhiteSpace(lastSegment))
+            {
+                var decoded = Uri.UnescapeDataString(lastSegment);
+                if (decoded.Contains('.', StringComparison.Ordinal) && decoded.Length <= 120)
+                    return decoded;
+            }
+        }
+        return isImage ? $"公告图片_{fallbackIndex}.png" : $"公告附件_{fallbackIndex}";
+    }
+
+    private static string ExtractExt(string fileName)
+    {
+        var dot = fileName.LastIndexOf('.');
+        if (dot <= 0 || dot >= fileName.Length - 1) return string.Empty;
+        var ext = fileName[(dot + 1)..].Trim().ToLowerInvariant();
+        return ext.Length is >= 1 and <= 8 && ext.All(char.IsLetterOrDigit) ? ext : string.Empty;
+    }
+
+    private static bool IsImageExtension(string ext) =>
+        ext is "png" or "jpg" or "jpeg" or "gif" or "webp" or "bmp";
+
+    private const long MaxAttachmentBytes = 80L * 1024 * 1024;
+
+    /// <summary>
+    /// 下载学习通公告附件（自动携带当前会话 Cookie 与 Referer，避免直链 403/302 登录页）。
+    /// Cookie 仅发往 <c>*.chaoxing.com</c> 域，避免向外部域名泄露凭据。
+    /// </summary>
+    public async Task<(byte[] Bytes, string? SuggestedFileName)> DownloadAttachmentAsync(
+        TodoAttachment attachment,
+        CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(attachment);
+
+        var targetUrl = NormalizeChaoxingAttachmentUrl(attachment.Url);
+        if (string.IsNullOrWhiteSpace(targetUrl) && !string.IsNullOrWhiteSpace(attachment.ObjectId))
+            targetUrl = $"https://d0.ananas.chaoxing.com/download/{Uri.EscapeDataString(attachment.ObjectId)}";
+
+        if (string.IsNullOrWhiteSpace(targetUrl) || !PlatformUrlValidator.TryGetSafeWebUri(targetUrl, out var uri))
+            throw new ChaoxingApiException("附件下载地址无效");
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, uri);
+        req.Headers.TryAddWithoutValidation("User-Agent", DesktopUserAgent);
+        req.Headers.TryAddWithoutValidation("Referer", NoticeReferer);
+        if (ChaoxingCookieHelper.IsChaoxingDomain(uri.Host))
+            req.Headers.TryAddWithoutValidation("Cookie", _cookieHeader);
+
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new ChaoxingApiException("附件下载超时");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new ChaoxingApiException($"附件下载失败：{ex.Message}");
+        }
+
+        using (resp)
+        {
+            var finalUrl = resp.RequestMessage?.RequestUri?.AbsoluteUri;
+            if (!string.IsNullOrEmpty(finalUrl)
+                && finalUrl.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase))
+                throw new ChaoxingAuthExpiredException("学习通登录态已失效，无法下载附件");
+
+            if (!resp.IsSuccessStatusCode)
+                throw new ChaoxingApiException($"附件下载失败（HTTP {(int)resp.StatusCode}）");
+
+            if (resp.Content.Headers.ContentLength is { } len && len > MaxAttachmentBytes)
+                throw new ChaoxingApiException($"附件体积超过 80 MB（{TodoAttachment.FormatSize(len)}），请改用浏览器下载");
+
+            var suggested = TryExtractContentDispositionFileName(resp);
+            var bytes = await ReadBoundedBytesAsync(resp.Content, MaxAttachmentBytes, ct).ConfigureAwait(false);
+
+            // 若下载到的实际是超星登录 HTML 页面，按会话失效提示用户。
+            var mediaType = resp.Content.Headers.ContentType?.MediaType;
+            if (string.Equals(mediaType, "text/html", StringComparison.OrdinalIgnoreCase) && bytes.Length < 64 * 1024)
+            {
+                var head = System.Text.Encoding.UTF8.GetString(bytes);
+                if (head.Contains("passport2.chaoxing.com/login", StringComparison.OrdinalIgnoreCase)
+                    || head.Contains("<title>登录</title>", StringComparison.Ordinal))
+                    throw new ChaoxingAuthExpiredException("学习通登录态已失效，无法下载附件");
+            }
+
+            return (bytes, suggested);
+        }
+    }
+
+    internal static string? TryExtractContentDispositionFileName(HttpResponseMessage resp)
+    {
+        var cd = resp.Content.Headers.ContentDisposition;
+        var raw = cd?.FileNameStar ?? cd?.FileName;
+        if (!string.IsNullOrWhiteSpace(raw))
+            return raw.Trim().Trim('"');
+
+        if (resp.Content.Headers.TryGetValues("Content-Disposition", out var vals))
+        {
+            var header = string.Join("; ", vals);
+            var star = Regex.Match(header, @"filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;\r\n]+)", RegexOptions.IgnoreCase);
+            if (star.Success)
+                return Uri.UnescapeDataString(star.Groups[1].Value.Trim().Trim('"'));
+
+            var plain = Regex.Match(header, @"filename\s*=\s*""?([^"";\r\n]+)""?", RegexOptions.IgnoreCase);
+            if (plain.Success)
+                return plain.Groups[1].Value.Trim();
+        }
+        return null;
+    }
+
+    internal static async Task<byte[]> ReadBoundedBytesAsync(HttpContent content, long maxBytes, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        using var ms = new System.IO.MemoryStream();
+        var buffer = new byte[64 * 1024];
+        long total = 0;
+        while (true)
+        {
+            var read = await stream.ReadAsync(buffer, ct).ConfigureAwait(false);
+            if (read <= 0) break;
+            total += read;
+            if (total > maxBytes)
+                throw new ChaoxingApiException("附件体积超过 80 MB 上限，请改用浏览器下载");
+            ms.Write(buffer, 0, read);
+        }
+        return ms.ToArray();
+    }
+
+    [GeneratedRegex(@"https?://(?:d0\.ananas\.chaoxing\.com/download/[A-Za-z0-9_\-]+|noteyd\.chaoxing\.com/attachment/[^\s""'<>]+)", RegexOptions.IgnoreCase)]
+    private static partial Regex ChaoxingInlineAttachmentUrlRegex();
 
     private static string ExtractCourseNameFromNotice(string title, string content)
     {

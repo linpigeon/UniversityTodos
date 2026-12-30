@@ -89,7 +89,26 @@ public interface IYktApi : IDisposable
     /// <summary>下载幻灯片图片字节（用于预览或合成 PDF / 批量存图）。</summary>
     Task<byte[]> DownloadMediaBytesAsync(string imageUrl, CancellationToken ct = default)
         => Task.FromResult(Array.Empty<byte>());
+
+    /// <summary>
+    /// 拉取单条雨课堂公告的完整详情（正文、配图与文件附件列表）。
+    /// 优先新版 <c>/v/discussion/v2/topic/{noticeId}/</c>，失败时兜底旧版 <c>/v2/api/web/link/notice</c>。
+    /// </summary>
+    Task<YktAnnouncementDetail?> GetAnnouncementDetailAsync(long classroomId, long noticeId, CancellationToken ct = default)
+        => Task.FromResult<YktAnnouncementDetail?>(null);
+
+    /// <summary>下载雨课堂公告附件字节，并返回服务端建议文件名（如 Content-Disposition）。</summary>
+    Task<(byte[] Bytes, string? SuggestedFileName)> DownloadAttachmentAsync(
+        string url, string? fileName = null, CancellationToken ct = default)
+        => Task.FromResult<(byte[], string?)>((Array.Empty<byte>(), fileName));
 }
+
+/// <summary>单条雨课堂公告的完整正文与附件列表。</summary>
+public sealed record YktAnnouncementDetail(
+    string? Text,
+    string? PublisherName,
+    IReadOnlyList<TodoAttachment> Attachments,
+    bool IsLegacy = false);
 
 /// <inheritdoc />
 public sealed class YktApiClient : IYktApi, IDisposable
@@ -515,6 +534,403 @@ public sealed class YktApiClient : IYktApi, IDisposable
                 throw new YktApiException($"图片下载失败（HTTP {(int)resp.StatusCode}）", (int)resp.StatusCode);
 
             return await resp.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task<YktAnnouncementDetail?> GetAnnouncementDetailAsync(
+        long classroomId, long noticeId, CancellationToken ct = default)
+    {
+        if (classroomId <= 0 || noticeId <= 0) return null;
+
+        var referer = YktUrls.Notice(classroomId, noticeId, BaseUrl);
+        var headers = new Dictionary<string, string>
+        {
+            ["classroom-id"] = classroomId.ToString(),
+            ["Referer"] = referer,
+        };
+
+        // 1) 新版公告（type=9）：/v/discussion/v2/topic/{noticeId}/?classroom_id={classroomId}
+        try
+        {
+            var url = $"/v/discussion/v2/topic/{noticeId}/?classroom_id={classroomId}";
+            var data = await GetDataAsync(url, ct, headers).ConfigureAwait(false);
+            var parsed = ParseAnnouncementDetailTopic(data);
+            if (parsed is not null) return parsed;
+        }
+        catch (YktAuthExpiredException)
+        {
+            throw;
+        }
+        catch (YktApiException)
+        {
+            // 部分历史公告为旧版 type=6，自动回落旧版端点。
+        }
+
+        // 2) 旧版公告（type=6 兜底）：/v2/api/web/link/notice?classroom_id=...&notice_id=...&is_teacher=0
+        try
+        {
+            var legacyUrl = $"/v2/api/web/link/notice?classroom_id={classroomId}&notice_id={noticeId}&is_teacher=0";
+            var legacyData = await GetDataAsync(legacyUrl, ct, headers).ConfigureAwait(false);
+            return ParseAnnouncementDetailLegacy(legacyData);
+        }
+        catch (YktAuthExpiredException)
+        {
+            throw;
+        }
+        catch (YktApiException)
+        {
+            return null;
+        }
+    }
+
+    internal static YktAnnouncementDetail? ParseAnnouncementDetailTopic(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+
+        // 兼容 SendAsync 解壳一层 data 后仍存在 data.topic 或直接 topic 的两种嵌套形态。
+        JsonElement topic;
+        if (data.TryGetProperty("topic", out var directTopic) && directTopic.ValueKind == JsonValueKind.Object)
+        {
+            topic = directTopic;
+        }
+        else if (data.TryGetProperty("data", out var innerData)
+                 && innerData.ValueKind == JsonValueKind.Object
+                 && innerData.TryGetProperty("topic", out var nestedTopic)
+                 && nestedTopic.ValueKind == JsonValueKind.Object)
+        {
+            topic = nestedTopic;
+        }
+        else
+        {
+            return null;
+        }
+
+        var publisher = ReadString(topic, "publisher_name");
+        if (string.IsNullOrWhiteSpace(publisher)
+            && topic.TryGetProperty("user_info", out var userInfo)
+            && userInfo.ValueKind == JsonValueKind.Object)
+        {
+            publisher = ReadString(userInfo, "name");
+        }
+
+        string? text = null;
+        var attachments = new List<TodoAttachment>();
+        var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (topic.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.Object)
+        {
+            text = CleanAnnouncementHtmlText(ReadString(content, "text"));
+
+            if (content.TryGetProperty("accessory_list", out var accessories)
+                && accessories.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var acc in accessories.EnumerateArray())
+                    TryCollectYktAttachment(acc, isImage: false, attachments, seenUrls);
+            }
+
+            if (content.TryGetProperty("upload_images", out var images)
+                && images.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var img in images.EnumerateArray())
+                    TryCollectYktImage(img, attachments, seenUrls);
+            }
+        }
+        else if (topic.TryGetProperty("content", out var contentStr) && contentStr.ValueKind == JsonValueKind.String)
+        {
+            text = CleanAnnouncementHtmlText(contentStr.GetString());
+        }
+
+        return new YktAnnouncementDetail(
+            Text: string.IsNullOrWhiteSpace(text) ? null : text,
+            PublisherName: string.IsNullOrWhiteSpace(publisher) ? null : publisher.Trim(),
+            Attachments: attachments,
+            IsLegacy: false);
+    }
+
+    internal static YktAnnouncementDetail? ParseAnnouncementDetailLegacy(JsonElement data)
+    {
+        if (data.ValueKind != JsonValueKind.Object) return null;
+
+        var hasContent = data.TryGetProperty("content", out _)
+                         || data.TryGetProperty("attachment", out _)
+                         || data.TryGetProperty("title", out _);
+        if (!hasContent) return null;
+
+        var text = CleanAnnouncementHtmlText(ReadString(data, "content"));
+        string? publisher = null;
+        if (data.TryGetProperty("user", out var user) && user.ValueKind == JsonValueKind.Object)
+            publisher = ReadString(user, "name");
+
+        var attachments = new List<TodoAttachment>();
+        var seenUrls = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (data.TryGetProperty("attachment", out var att))
+        {
+            if (att.ValueKind == JsonValueKind.Object
+                && att.TryGetProperty("filelist", out var fileList)
+                && fileList.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var f in fileList.EnumerateArray())
+                    TryCollectYktAttachment(f, isImage: false, attachments, seenUrls);
+            }
+            else if (att.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var f in att.EnumerateArray())
+                    TryCollectYktAttachment(f, isImage: false, attachments, seenUrls);
+            }
+        }
+
+        if (data.TryGetProperty("pics", out var pics))
+        {
+            if (pics.ValueKind == JsonValueKind.Object
+                && pics.TryGetProperty("pics", out var picArr)
+                && picArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var p in picArr.EnumerateArray())
+                    TryCollectYktImage(p, attachments, seenUrls);
+            }
+            else if (pics.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var p in pics.EnumerateArray())
+                    TryCollectYktImage(p, attachments, seenUrls);
+            }
+        }
+
+        return new YktAnnouncementDetail(
+            Text: string.IsNullOrWhiteSpace(text) ? null : text,
+            PublisherName: string.IsNullOrWhiteSpace(publisher) ? null : publisher.Trim(),
+            Attachments: attachments,
+            IsLegacy: true);
+    }
+
+    private static void TryCollectYktAttachment(
+        JsonElement item,
+        bool isImage,
+        List<TodoAttachment> target,
+        HashSet<string> seenUrls)
+    {
+        if (item.ValueKind != JsonValueKind.Object) return;
+
+        var rawUrl = ReadString(item, "file_url")
+                     ?? ReadString(item, "fileUrl")
+                     ?? ReadString(item, "url")
+                     ?? ReadString(item, "download_url");
+        var normalizedUrl = NormalizeYktAttachmentUrl(rawUrl);
+        if (string.IsNullOrWhiteSpace(normalizedUrl) || !PlatformUrlValidator.TryGetSafeWebUri(normalizedUrl, out var safeUri))
+            return;
+
+        var url = safeUri.AbsoluteUri;
+        if (!seenUrls.Add(url)) return;
+
+        var rawName = ReadString(item, "file_name")
+                      ?? ReadString(item, "fileName")
+                      ?? ReadString(item, "name");
+        var name = string.IsNullOrWhiteSpace(rawName)
+            ? GuessYktFileName(url, isImage, target.Count + 1)
+            : WebUtility.HtmlDecode(rawName).Trim();
+
+        long? sizeBytes = null;
+        string? sizeText = null;
+        foreach (var sizeKey in new[] { "file_size", "fileSize", "size" })
+        {
+            if (!item.TryGetProperty(sizeKey, out var sv)) continue;
+            if (sv.ValueKind == JsonValueKind.Number && sv.TryGetInt64(out var n) && n > 0)
+            {
+                sizeBytes = n;
+                break;
+            }
+            if (sv.ValueKind == JsonValueKind.String)
+            {
+                var st = sv.GetString()?.Trim();
+                if (string.IsNullOrWhiteSpace(st)) continue;
+                if (long.TryParse(st, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var parsed) && parsed > 0)
+                {
+                    sizeBytes = parsed;
+                    break;
+                }
+                sizeText = st;
+                break;
+            }
+        }
+
+        var ext = ExtractYktExt(name);
+        var resolvedImage = isImage || ext is "png" or "jpg" or "jpeg" or "gif" or "webp" or "bmp";
+
+        target.Add(new TodoAttachment
+        {
+            Name = name,
+            Url = url,
+            SizeBytes = sizeBytes,
+            SizeText = sizeText,
+            FileExt = string.IsNullOrEmpty(ext) ? null : ext,
+            IsImage = resolvedImage,
+        });
+    }
+
+    private static void TryCollectYktImage(
+        JsonElement item,
+        List<TodoAttachment> target,
+        HashSet<string> seenUrls)
+    {
+        if (item.ValueKind == JsonValueKind.String)
+        {
+            var normalized = NormalizeYktAttachmentUrl(item.GetString());
+            if (string.IsNullOrWhiteSpace(normalized) || !PlatformUrlValidator.TryGetSafeWebUri(normalized, out var safeUri))
+                return;
+            var url = safeUri.AbsoluteUri;
+            if (!seenUrls.Add(url)) return;
+
+            var name = GuessYktFileName(url, isImage: true, target.Count + 1);
+            var ext = ExtractYktExt(name);
+            target.Add(new TodoAttachment
+            {
+                Name = name,
+                Url = url,
+                FileExt = string.IsNullOrEmpty(ext) ? "png" : ext,
+                IsImage = true,
+            });
+            return;
+        }
+
+        if (item.ValueKind == JsonValueKind.Object)
+        {
+            var rawUrl = ReadString(item, "pic")
+                         ?? ReadString(item, "url")
+                         ?? ReadString(item, "file_url")
+                         ?? ReadString(item, "src")
+                         ?? ReadString(item, "thumb");
+            var normalized = NormalizeYktAttachmentUrl(rawUrl);
+            if (string.IsNullOrWhiteSpace(normalized) || !PlatformUrlValidator.TryGetSafeWebUri(normalized, out var safeUri))
+                return;
+            var url = safeUri.AbsoluteUri;
+            if (!seenUrls.Add(url)) return;
+
+            var rawName = ReadString(item, "name") ?? ReadString(item, "file_name");
+            var name = string.IsNullOrWhiteSpace(rawName)
+                ? GuessYktFileName(url, isImage: true, target.Count + 1)
+                : rawName.Trim();
+            var ext = ExtractYktExt(name);
+            target.Add(new TodoAttachment
+            {
+                Name = name,
+                Url = url,
+                FileExt = string.IsNullOrEmpty(ext) ? "png" : ext,
+                IsImage = true,
+            });
+        }
+    }
+
+    private static string? NormalizeYktAttachmentUrl(string? rawUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawUrl)) return null;
+        var u = rawUrl.Trim().Replace("#", "%23", StringComparison.Ordinal);
+        if (u.StartsWith("//", StringComparison.Ordinal))
+            u = "https:" + u;
+        else if (u.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            u = "https://" + u[7..];
+        return u;
+    }
+
+    private static string GuessYktFileName(string url, bool isImage, int index)
+    {
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            var seg = uri.Segments.LastOrDefault()?.Trim('/');
+            if (!string.IsNullOrWhiteSpace(seg))
+            {
+                var decoded = Uri.UnescapeDataString(seg);
+                if (decoded.Contains('.', StringComparison.Ordinal) && decoded.Length <= 120)
+                    return decoded;
+            }
+        }
+        return isImage ? $"公告图片_{index}.png" : $"公告附件_{index}";
+    }
+
+    private static string ExtractYktExt(string fileName)
+    {
+        var dot = fileName.LastIndexOf('.');
+        if (dot <= 0 || dot >= fileName.Length - 1) return string.Empty;
+        var ext = fileName[(dot + 1)..].Trim().ToLowerInvariant();
+        return ext.Length is >= 1 and <= 8 && ext.All(char.IsLetterOrDigit) ? ext : string.Empty;
+    }
+
+    internal static string? CleanAnnouncementHtmlText(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        var s = raw.Replace("\r\n", "\n").Replace('\r', '\n');
+        // 常见富文本块级标签转换为换行，避免剥标签后文字粘连。
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<br\s*/?>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"</(?:p|div|li|tr|h[1-6])>", "\n", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"<[^>]+>", string.Empty);
+        s = WebUtility.HtmlDecode(s).Replace('\u00A0', ' ');
+        s = System.Text.RegularExpressions.Regex.Replace(s, @"\n{3,}", "\n\n").Trim();
+        return string.IsNullOrWhiteSpace(s) ? null : s;
+    }
+
+    private const long MaxAttachmentBytes = 80L * 1024 * 1024;
+
+    public async Task<(byte[] Bytes, string? SuggestedFileName)> DownloadAttachmentAsync(
+        string url, string? fileName = null, CancellationToken ct = default)
+    {
+        var normalized = NormalizeYktAttachmentUrl(url);
+        if (string.IsNullOrWhiteSpace(normalized) || !PlatformUrlValidator.TryGetSafeWebUri(normalized, out var uri))
+            throw new YktApiException("附件下载地址无效");
+
+        // 与雨课堂前端 getDownloadURL filter 保持一致：无 query 的 CDN 直链可附加 ?attname= 获取原始文件名。
+        var requestUri = uri;
+        if (!string.IsNullOrWhiteSpace(fileName)
+            && string.IsNullOrEmpty(uri.Query)
+            && (uri.Host.EndsWith("yuketang.cn", StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith("xuetangx.com", StringComparison.OrdinalIgnoreCase)))
+        {
+            var withAttName = $"{uri.AbsoluteUri}?attname={Uri.EscapeDataString(fileName)}";
+            if (Uri.TryCreate(withAttName, UriKind.Absolute, out var built))
+                requestUri = built;
+        }
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, requestUri);
+        req.Headers.TryAddWithoutValidation(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        req.Headers.TryAddWithoutValidation("Referer", BaseUrl + "/");
+        if (YktUrls.IsYuketangHost(requestUri.Host))
+            req.Headers.TryAddWithoutValidation("Cookie", Session.CookieHeader);
+
+        HttpResponseMessage resp;
+        try
+        {
+            resp = await _http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new YktApiException("附件下载超时");
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new YktApiException($"附件下载失败：{ex.Message}", inner: ex);
+        }
+
+        using (resp)
+        {
+            if (resp.StatusCode == HttpStatusCode.Unauthorized)
+                throw BuildAuthExpiredException(string.Empty, 401, 401, requestUri.AbsolutePath);
+
+            if (!resp.IsSuccessStatusCode)
+                throw new YktApiException($"附件下载失败（HTTP {(int)resp.StatusCode}）", (int)resp.StatusCode);
+
+            if (resp.Content.Headers.ContentLength is { } len && len > MaxAttachmentBytes)
+                throw new YktApiException($"附件体积超过 80 MB（{TodoAttachment.FormatSize(len)}），请改用浏览器下载");
+
+            var suggested = ChaoxingApiClient.TryExtractContentDispositionFileName(resp);
+            try
+            {
+                var bytes = await ChaoxingApiClient.ReadBoundedBytesAsync(resp.Content, MaxAttachmentBytes, ct).ConfigureAwait(false);
+                return (bytes, suggested);
+            }
+            catch (ChaoxingApiException ex)
+            {
+                throw new YktApiException(ex.Message);
+            }
         }
     }
 

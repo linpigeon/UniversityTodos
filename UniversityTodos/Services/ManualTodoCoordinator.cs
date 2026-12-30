@@ -35,6 +35,8 @@ internal sealed class ManualTodoCoordinator(IManualTodoStore? store = null)
             CourseName = string.Empty,
             Status = TodoStatus.NotStarted,
             DueAt = draft.DueAt,
+            EndAt = draft.EndAt,
+            Location = string.IsNullOrWhiteSpace(draft.Location) ? null : draft.Location.Trim(),
             Priority = draft.Priority,
             Tags = ManualTodoStore.NormalizeTags(draft.Tags),
             Note = string.IsNullOrWhiteSpace(draft.Note) ? null : draft.Note.Trim(),
@@ -54,6 +56,8 @@ internal sealed class ManualTodoCoordinator(IManualTodoStore? store = null)
 
         target.Title = title;
         target.DueAt = draft.DueAt;
+        target.EndAt = draft.EndAt;
+        target.Location = string.IsNullOrWhiteSpace(draft.Location) ? null : draft.Location.Trim();
         target.Priority = draft.Priority;
         target.Tags = ManualTodoStore.NormalizeTags(draft.Tags);
         target.Note = string.IsNullOrWhiteSpace(draft.Note) ? null : draft.Note.Trim();

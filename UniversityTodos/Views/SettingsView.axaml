@@ -13,7 +13,6 @@
     <views:StatusBrushConverter x:Key="ErrorToBrush" />
     <DataTemplate x:Key="SettingsTabTemplate_0" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SettingsTabScroller" IsVisible="{Binding SettingsTab0Active}"
-                      Classes.pagefadein="{Binding SettingsTab0Active}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SettingsTabScroller}">
@@ -135,7 +134,7 @@
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                     <TextBlock Text="外观与材质" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="主题、Mica 材质与自定义壁纸" FontSize="11.5"
+                    <TextBlock Text="主题、半透明玻璃与自定义壁纸（同步覆盖待办、月历、课表、考试与水电）" FontSize="11.5"
                                Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
@@ -191,9 +190,9 @@
                     <TextBlock Classes="icon" Text="&#xF021;" />
                   </Border>
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
-                    <TextBlock Text="同步与上课提醒" FontSize="14" FontWeight="SemiBold"
+                    <TextBlock Text="同步、提醒与自动归档" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="定时拉取作业并发送课前提醒" FontSize="11.5"
+                    <TextBlock Text="定时拉取作业、课前提醒与已完成自动归档" FontSize="11.5"
                                Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
@@ -205,7 +204,7 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                   <NumericUpDown Minimum="0" Maximum="1440" FormatString="0" Width="130"
                                  Value="{Binding AutoRefreshMinutes, Mode=TwoWay}" />
-                  <TextBlock Text="分钟一次" FontSize="12" VerticalAlignment="Center"
+                  <TextBlock Text="分钟一次（0 = 仅手动同步）" FontSize="12" VerticalAlignment="Center"
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </Grid>
@@ -216,7 +215,7 @@
                 <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                   <NumericUpDown Minimum="0" Maximum="120" FormatString="0" Width="130"
                                  Value="{Binding ClassReminderMinutes, Mode=TwoWay}" />
-                  <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                  <TextBlock Text="分钟（0 = 关闭课前提醒）" FontSize="12" VerticalAlignment="Center"
                              Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </Grid>
@@ -224,6 +223,35 @@
                          IsVisible="{Binding HasClassReminderHint}"
                          Foreground="{DynamicResource TodoWarningBorder}"
                          Text="{Binding ClassReminderHint}" />
+
+              <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" Margin="0,2" />
+
+              <StackPanel Spacing="6">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                  <TextBlock Grid.Column="0" Text="已完成自动归档" FontSize="13" VerticalAlignment="Center"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <NumericUpDown Minimum="0" Maximum="3650" FormatString="0" Width="130"
+                                   Value="{Binding CompletedAutoArchiveDays, Mode=TwoWay}" />
+                    <TextBlock Text="天（0 = 关闭）" FontSize="12" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextTertiary}" />
+                  </StackPanel>
+                </Grid>
+                <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                  <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays7}"
+                          Content="7 天" Padding="10,4" FontSize="11.5" Tag="7" Click="OnArchiveDaysPresetClick" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays14}"
+                          Content="14 天" Padding="10,4" FontSize="11.5" Tag="14" Click="OnArchiveDaysPresetClick" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays30}"
+                          Content="30 天" Padding="10,4" FontSize="11.5" Tag="30" Click="OnArchiveDaysPresetClick" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays60}"
+                          Content="60 天" Padding="10,4" FontSize="11.5" Tag="60" Click="OnArchiveDaysPresetClick" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDaysOff}"
+                          Content="关闭" Padding="10,4" FontSize="11.5" Tag="0" Click="OnArchiveDaysPresetClick" />
+                </WrapPanel>
+                <TextBlock Text="{Binding CompletedArchiveRuleHint}" FontSize="11" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
             </StackPanel>
             </Expander>
 
@@ -283,18 +311,22 @@
                   <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                     <TextBlock Text="窗口与链接行为" FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource TodoTextPrimary}" />
-                    <TextBlock Text="托盘常驻与内置浏览器设置" FontSize="11.5"
+                    <TextBlock Text="点关闭按钮动作与内置免登浏览器" FontSize="11.5"
                                Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
                   </StackPanel>
                 </Grid>
               </Expander.Header>
             <StackPanel Spacing="10">
-              <ComboBox SelectedIndex="{Binding CloseBehaviorIndex, Mode=TwoWay}"
-                        HorizontalAlignment="Left" MinWidth="240">
-                <ComboBoxItem>最小化到托盘，后台继续同步</ComboBoxItem>
-                <ComboBoxItem>直接退出程序</ComboBoxItem>
-              </ComboBox>
-              <CheckBox Content="在应用内窗口打开学习平台（免重复登录）"
+              <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <TextBlock Grid.Column="0" Text="点关闭按钮时" FontSize="13" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextSecondary}" />
+                <ComboBox Grid.Column="1" SelectedIndex="{Binding CloseBehaviorIndex, Mode=TwoWay}"
+                          HorizontalAlignment="Left" MinWidth="240">
+                  <ComboBoxItem>最小化到托盘，后台继续同步</ComboBoxItem>
+                  <ComboBoxItem>直接退出程序</ComboBoxItem>
+                </ComboBox>
+              </Grid>
+              <CheckBox Content="优先在应用内打开学习平台（自动带入登录态，免重复登录）"
                         IsChecked="{Binding OpenLinksInApp, Mode=TwoWay}" />
             </StackPanel>
             </Expander>
@@ -344,14 +376,14 @@
                 </Grid>
               </Expander.Header>
             <StackPanel Spacing="12">
-              <ToggleSwitch Content="发现新作业时发送系统通知"
+              <ToggleSwitch Content="发现新作业或考试时发送系统通知"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding NotifyOnNewHomework, Mode=TwoWay}"
                             FontSize="13"
                             Foreground="{DynamicResource TodoTextSecondary}" />
 
               <!-- 截止提醒：与「新作业」分开开关，不想被打扰的用户可以只留一种 -->
-              <ToggleSwitch Content="截止前提醒（临近截止）"
+              <ToggleSwitch Content="截止 / 开考前提醒"
                             OnContent="开" OffContent="关"
                             IsChecked="{Binding NotifyDueSoon, Mode=TwoWay}"
                             FontSize="13"
@@ -437,7 +469,7 @@
                 <StackPanel Spacing="8" Margin="0,2,0,0">
                   <TextBlock Text="外部推送通道（可选 · 应用被杀也能秒达）" FontSize="12" FontWeight="SemiBold"
                              Foreground="{DynamicResource TodoTextPrimary}" />
-                  <ComboBox HorizontalAlignment="Stretch" MaxWidth="360"
+                  <ComboBox HorizontalAlignment="Left" MinWidth="320" MaxWidth="360"
                             SelectedIndex="{Binding CloudPushChannelTypeIndex, Mode=TwoWay}">
                     <ComboBoxItem Content="不启用（仅内建 SSE + 离线收件箱）" />
                     <ComboBoxItem Content="ntfy（开源全平台，推荐）" />
@@ -506,6 +538,102 @@
                 </StackPanel>
               </StackPanel>
             </StackPanel>
+            </Expander>
+
+            <!-- 群消息智能识别与自定义 AI API（离线本地规则 + 可选 OpenAI 兼容接口） -->
+            <Expander x:Name="SmartParseCard" Classes="settings-expander" IsExpanded="False">
+              <Expander.Header>
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
+                  <Border Grid.Column="0" Classes="sc-icon">
+                    <TextBlock Classes="icon" Text="&#xF0EA;" />
+                  </Border>
+                  <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="群消息智能识别（离线神经引擎 + 可选 AI）" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TodoTextPrimary}" />
+                    <TextBlock Text="{Binding SettingsSmartParseSummary}" FontSize="11.5"
+                               Foreground="{DynamicResource TodoTextTertiary}" TextWrapping="Wrap" />
+                  </StackPanel>
+                </Grid>
+              </Expander.Header>
+              <StackPanel Spacing="12">
+                <ToggleSwitch Content="切回应用时自动检测剪贴板中的微信群通知"
+                              OnContent="开" OffContent="关"
+                              IsChecked="{Binding SmartParseAutoDetectClipboard, Mode=TwoWay}"
+                              FontSize="13"
+                              Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="复制含时间/地点的群消息后，切回应用顶部会弹出轻提示，确认后才写入待办；也可随时按 Ctrl+Shift+V 或点右下角「+」按钮选择「从群消息智能识别」。" />
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <ToggleSwitch Content="启用 AI 深度识别（OpenAI 兼容 API）"
+                              OnContent="开" OffContent="关"
+                              IsChecked="{Binding SmartParseUseAi, Mode=TwoWay}"
+                              FontSize="13"
+                              Foreground="{DynamicResource TodoTextSecondary}" />
+                <TextBlock FontSize="11.5" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="{Binding AiParserKeyBadgeText}" />
+
+                <StackPanel Spacing="8">
+                  <TextBlock Text="服务商预设" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderDeepSeek}"
+                            Content="DeepSeek" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="deepseek" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderQwen}"
+                            Content="通义千问" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="qwen" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderSiliconFlow}"
+                            Content="硅基流动" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="siliconflow" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderOpenAi}"
+                            Content="OpenAI" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="openai" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderCustom}"
+                            Content="自定义" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="custom" />
+                  </WrapPanel>
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="API Base URL" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Text="{Binding AiParserBaseUrl, Mode=TwoWay}"
+                           PlaceholderText="例如：https://api.deepseek.com/v1（本机 Ollama 支持 http://127.0.0.1:11434/v1）"
+                           FontSize="12.5" />
+                </StackPanel>
+
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                  <StackPanel Grid.Column="0" Spacing="4">
+                    <TextBlock Text="模型名称" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding AiParserModel, Mode=TwoWay}"
+                             PlaceholderText="例如：deepseek-chat"
+                             FontSize="12.5" />
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="4">
+                    <TextBlock Text="API Key（本地加密存储）" FontSize="12" Foreground="{DynamicResource TodoTextSecondary}" />
+                    <TextBox Text="{Binding AiParserApiKeyInput, Mode=TwoWay}"
+                             PasswordChar="●"
+                             PlaceholderText="sk-…（留空则保持已保存密钥）"
+                             FontSize="12.5" />
+                  </StackPanel>
+                </Grid>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Content="保存配置"
+                          Padding="14,7" FontSize="12.5"
+                          Command="{Binding SaveAiParserSettingsCommand}" />
+                  <Button Classes="outline m3-tonal-btn" Content="测试连接"
+                          Padding="14,7" FontSize="12.5"
+                          IsEnabled="{Binding !IsAiParserTesting}"
+                          Command="{Binding TestAiParserConnectionCommand}" />
+                  <Button Classes="outline" Content="清除密钥"
+                          Padding="12,7" FontSize="12.5"
+                          IsVisible="{Binding HasSavedAiParserKey}"
+                          Command="{Binding ClearAiParserKeyCommand}" />
+                </WrapPanel>
+
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Text="{Binding AiParserStatusText}"
+                           Foreground="{Binding AiParserStatusIsError, Converter={StaticResource ErrorToBrush}}"
+                           IsVisible="{Binding AiParserStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
             </Expander>
 
             <!-- 宿舍水电费配置（从水电费页面迁入；按模块开关显隐） -->
@@ -602,7 +730,6 @@
     </DataTemplate>
     <DataTemplate x:Key="SettingsTabTemplate_1" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="AccountTabScroller" IsVisible="{Binding SettingsTab1Active}"
-                      Classes.pagefadein="{Binding SettingsTab1Active}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=AccountTabScroller}">
@@ -800,7 +927,7 @@
                     <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
                       <TextBlock Text="配置云同步" FontSize="13.5" FontWeight="SemiBold"
                                  Foreground="{DynamicResource TodoTextPrimary}" />
-                      <TextBlock Text="自动同步自建待办、状态标记、课表作息与全部软件配置"
+                      <TextBlock Text="自动同步自建待办、已读/完成标记、课表作息与软件偏好（不含平台账密与 AI 密钥）"
                                  FontSize="11.5" TextWrapping="Wrap"
                                  Foreground="{DynamicResource TodoTextSecondary}" />
                     </StackPanel>
@@ -816,7 +943,7 @@
                       <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                         <NumericUpDown Minimum="0" Maximum="1440" Increment="1" FormatString="0" Width="130"
                                        Value="{Binding CloudSyncIntervalMinutes, Mode=TwoWay}" />
-                        <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                        <TextBlock Text="分钟（0 = 仅手动与变更时）" FontSize="12" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TodoTextTertiary}" />
                       </StackPanel>
                     </Grid>
@@ -1205,7 +1332,6 @@
     </DataTemplate>
     <DataTemplate x:Key="SettingsTabTemplate_2" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="TimetableTabScroller" IsVisible="{Binding SettingsTab2Active}"
-                      Classes.pagefadein="{Binding SettingsTab2Active}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=TimetableTabScroller}">
@@ -1217,7 +1343,7 @@
                          Foreground="{DynamicResource TodoTextPrimary}" />
               <TextBlock FontSize="11" TextWrapping="Wrap"
                          Foreground="{DynamicResource TodoTextTertiary}"
-                         Text="支持手动编辑、CSV / WakeUp / ICS 导入及全国高校教务一键抓取。" />
+                         Text="支持手动编辑、CSV 导入及全国高校教务一键抓取。" />
               <Button Classes="outline" Content="管理课程…" Padding="10,5" FontSize="12"
                       HorizontalAlignment="Left" Click="OnManageScheduleClick" />
             </StackPanel>
@@ -1578,7 +1704,6 @@
     </DataTemplate>
     <DataTemplate x:Key="SettingsTabTemplate_3" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="AboutTabScroller" IsVisible="{Binding SettingsTab3Active}"
-                      Classes.pagefadein="{Binding SettingsTab3Active}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel HorizontalAlignment="Stretch" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=AboutTabScroller}">

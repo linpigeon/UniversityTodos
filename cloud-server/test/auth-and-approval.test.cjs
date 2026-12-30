@@ -857,3 +857,179 @@ test('Admin user management APIs: create, view devices, reset password, role tog
     await instance.close();
   }
 });
+
+test('Web console logins are recorded only in webLoginRecords and excluded from client device management & SSE counts', async () => {
+  const config = loadConfig({ DB_PATH: ':memory:' });
+  const instance = bootstrapServer(config, { skipMigration: true });
+  await new Promise((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${instance.server.address().port}`;
+  const ac = new AbortController();
+
+  try {
+    // 1. 首位注册管理员（浏览器端）
+    const reg = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'lin',
+        password: 'LinPassword!1234',
+        deviceId: 'web-browser-01',
+        deviceName: 'Edge · Windows',
+        platform: 'web',
+      }),
+    }).then((r) => r.json());
+    assert.equal(reg.status, 'active');
+
+    // 2. 再用一台真实 Windows 客户端登录
+    const winLogin = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'lin',
+        password: 'LinPassword!1234',
+        deviceId: 'win-desktop-01',
+        deviceName: '台式机',
+        platform: 'windows',
+      }),
+    }).then((r) => r.json());
+    assert.equal(winLogin.ok, true);
+
+    // 3. 浏览器以观察者模式订阅 SSE，不应计入 onlineSseDevices
+    const sseResp = await fetch(`${baseUrl}/v1/events?observer=1&deviceId=web-browser-01`, {
+      headers: {
+        Authorization: `Bearer ${reg.token}`,
+        Accept: 'text/event-stream',
+      },
+      signal: ac.signal,
+    });
+    assert.equal(sseResp.status, 200);
+    const reader = sseResp.body.getReader();
+    await reader.read(); // connected
+
+    // 4. 校验 /v1/status、/v1/auth/devices、/v1/admin/users 的统计和列表
+    const status = await fetch(`${baseUrl}/v1/status`, {
+      headers: { Authorization: `Bearer ${reg.token}` },
+    }).then((r) => r.json());
+    assert.equal(status.sessions.length, 1);
+    assert.equal(status.sessions[0].deviceId, 'win-desktop-01');
+    assert.equal(status.sync.onlineSseDevices.length, 0);
+    assert.equal(status.webLoginRecords.length, 1);
+    assert.equal(status.webLoginRecords[0].deviceId, 'web-browser-01');
+    assert.equal(status.webLoginRecords[0].active, true);
+    assert.equal(status.webLoginRecords[0].isCurrent, true);
+
+    const devResp = await fetch(`${baseUrl}/v1/auth/devices`, {
+      headers: { Authorization: `Bearer ${reg.token}` },
+    }).then((r) => r.json());
+    assert.equal(devResp.devices.length, 1);
+    assert.equal(devResp.webLoginRecords.length, 1);
+
+    const usersResp = await fetch(`${baseUrl}/v1/admin/users`, {
+      headers: { Authorization: `Bearer ${reg.token}` },
+    }).then((r) => r.json());
+    assert.equal(usersResp.users[0].activeSessionCount, 1);
+  } finally {
+    ac.abort();
+    await instance.close();
+  }
+});
+
+test('Self-service account deletion blocks sole admin, rejects wrong password, and purges user data', async () => {
+  const config = loadConfig({ DB_PATH: ':memory:' });
+  const instance = bootstrapServer(config, { skipMigration: true });
+  await new Promise((resolve) => instance.server.listen(0, '127.0.0.1', resolve));
+  const baseUrl = `http://127.0.0.1:${instance.server.address().port}`;
+
+  try {
+    // 1. 首个注册用户成为唯一活跃管理员
+    const adminReg = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'admin1',
+        password: 'AdminPassword!123',
+        deviceId: 'admin-dev-1',
+        platform: 'harmonyos',
+      }),
+    }).then((r) => r.json());
+    assert.equal(adminReg.status, 'active');
+
+    // 2. 普通用户 bob 注册并由管理员批准
+    const bobReg = await fetch(`${baseUrl}/v1/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'bob',
+        password: 'BobPassword!123',
+        deviceId: 'bob-dev-1',
+        platform: 'harmonyos',
+      }),
+    }).then((r) => r.json());
+    assert.equal(bobReg.status, 'pending');
+
+    const approveBob = await fetch(`${baseUrl}/v1/admin/users/bob/approve`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminReg.token}` },
+      body: '{}',
+    });
+    assert.equal(approveBob.status, 200);
+
+    const bobClaim = await fetch(`${baseUrl}/v1/auth/register/claim`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ registrationTicket: bobReg.registrationTicket }),
+    }).then((r) => r.json());
+    assert.equal(bobClaim.status, 'active');
+    assert.ok(bobClaim.token);
+
+    // 3. 唯一活跃管理员在存在其他用户时不可直接注销 -> 400
+    const soleAdminDel = await fetch(`${baseUrl}/v1/auth/delete-account`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminReg.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ currentPassword: 'AdminPassword!123' }),
+    });
+    assert.equal(soleAdminDel.status, 400);
+
+    // 4. 普通用户输错密码注销 -> 401
+    const wrongPwdDel = await fetch(`${baseUrl}/v1/auth/delete-account`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${bobClaim.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ currentPassword: 'WrongPassword!' }),
+    });
+    assert.equal(wrongPwdDel.status, 401);
+
+    // 5. 普通用户提供正确密码注销 -> 200，且原 token 与原密码登录均失效
+    const bobDel = await fetch(`${baseUrl}/v1/auth/delete-account`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${bobClaim.token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ currentPassword: 'BobPassword!123' }),
+    });
+    assert.equal(bobDel.status, 200);
+    const bobDelJson = await bobDel.json();
+    assert.equal(bobDelJson.deleted, true);
+    assert.equal(bobDelJson.purgedData, true);
+
+    const meAfterDel = await fetch(`${baseUrl}/v1/auth/me`, {
+      headers: { Authorization: `Bearer ${bobClaim.token}` },
+    });
+    assert.equal(meAfterDel.status, 401);
+
+    const loginAfterDel = await fetch(`${baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'bob', password: 'BobPassword!123', deviceId: 'bob-dev-1' }),
+    });
+    assert.equal(loginAfterDel.status, 401);
+  } finally {
+    await instance.close();
+  }
+});

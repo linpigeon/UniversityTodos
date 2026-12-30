@@ -28,6 +28,7 @@
                     <SolidColorBrush x:Key="TodoLayerBackground" Color="#ECF9FAFC" />
                     <SolidColorBrush x:Key="TodoLayerBorder" Color="#16000000" />
                     <SolidColorBrush x:Key="TodoCardBackground" Color="#F2FFFFFF" />
+                    <SolidColorBrush x:Key="TodoCalendarCardBackground" Color="#C2FFFFFF" />
                     <SolidColorBrush x:Key="TodoCardHover" Color="#FFFFFFFF" />
                     <SolidColorBrush x:Key="TodoCardBorder" Color="#14000000" />
                     <LinearGradientBrush x:Key="TodoControlElevationBorder" StartPoint="0%,0%" EndPoint="0%,100%">
@@ -102,6 +103,7 @@
                     <SolidColorBrush x:Key="TodoLayerBackground" Color="#EB24272D" />
                     <SolidColorBrush x:Key="TodoLayerBorder" Color="#18FFFFFF" />
                     <SolidColorBrush x:Key="TodoCardBackground" Color="#EB2E323A" />
+                    <SolidColorBrush x:Key="TodoCalendarCardBackground" Color="#C2262A32" />
                     <SolidColorBrush x:Key="TodoCardHover" Color="#F5363B45" />
                     <SolidColorBrush x:Key="TodoCardBorder" Color="#18FFFFFF" />
                     <LinearGradientBrush x:Key="TodoControlElevationBorder" StartPoint="0%,0%" EndPoint="0%,100%">

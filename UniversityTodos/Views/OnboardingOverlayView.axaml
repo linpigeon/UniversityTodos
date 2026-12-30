@@ -9,7 +9,8 @@
              IsVisible="{Binding OnboardingOpen}">
 
   <Border Background="#6A000000">
-    <Border Classes="onboarding-card"
+    <Border x:Name="OnboardingCard"
+            Classes="onboarding-card"
             MaxWidth="520"
             Margin="16"
             HorizontalAlignment="Center"
@@ -43,7 +44,7 @@
         </StackPanel>
 
         <!-- 主标题与图标 -->
-        <Grid Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="14">
+        <Grid x:Name="OnboardingHeaderGrid" Grid.Row="1" ColumnDefinitions="Auto,*" ColumnSpacing="14">
           <Border Grid.Column="0" Width="46" Height="46" CornerRadius="12"
                   Background="{DynamicResource TodoAccentSoft}"
                   VerticalAlignment="Top">
@@ -65,7 +66,7 @@
         </Grid>
 
         <!-- 核心亮点卡片列表 / 第 2 步交互式校园环境快速配置 -->
-        <ScrollViewer Grid.Row="2" MaxHeight="320"
+        <ScrollViewer x:Name="OnboardingBodyScroller" Grid.Row="2" MaxHeight="320"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
           <StackPanel Spacing="10">

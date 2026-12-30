@@ -177,7 +177,7 @@ class UserStore {
     this.stmtListUsers = this.db.prepare(`
       SELECT u.user_id, u.role, u.status, u.display_name, u.note, u.created_at, u.updated_at, u.approved_at, u.approved_by,
              COALESCE(c.current_rev, 0) AS server_rev,
-             (SELECT COUNT(*) FROM device_sessions s WHERE s.user_id = u.user_id AND s.revoked_at = 0) AS active_session_count,
+             (SELECT COUNT(*) FROM device_sessions s WHERE s.user_id = u.user_id AND s.revoked_at = 0 AND s.platform != 'web') AS active_session_count,
              (SELECT COUNT(*) FROM push_devices p WHERE p.user_id = u.user_id) AS push_device_count
       FROM users u
       LEFT JOIN user_cursors c ON c.user_id = u.user_id
@@ -279,6 +279,19 @@ class UserStore {
       FROM device_sessions
       WHERE user_id = ? AND revoked_at = 0
       ORDER BY last_seen_at DESC, device_id ASC
+    `);
+    this.stmtListClientSessions = this.db.prepare(`
+      SELECT token_hash, user_id, device_id, device_name, platform, os_info, app_version, created_at, last_seen_at, last_ip
+      FROM device_sessions
+      WHERE user_id = ? AND revoked_at = 0 AND platform != 'web'
+      ORDER BY last_seen_at DESC, device_id ASC
+    `);
+    this.stmtListWebLoginRecords = this.db.prepare(`
+      SELECT token_hash, user_id, device_id, device_name, platform, os_info, app_version, created_at, last_seen_at, last_ip, revoked_at
+      FROM device_sessions
+      WHERE user_id = ? AND platform = 'web'
+      ORDER BY last_seen_at DESC, created_at DESC
+      LIMIT 20
     `);
 
     // 注册待审批票据
@@ -1042,8 +1055,9 @@ class UserStore {
     return Number(info.changes) > 0;
   }
 
-  listActiveSessions(userId, currentTokenHash = '') {
-    return this.stmtListActiveSessions.all(userId).map((row) => ({
+  listActiveSessions(userId, currentTokenHash = '', options = {}) {
+    const stmt = options && options.includeWeb ? this.stmtListActiveSessions : this.stmtListClientSessions;
+    return stmt.all(userId).map((row) => ({
       deviceId: String(row.device_id),
       deviceName: String(row.device_name || row.device_id),
       platform: String(row.platform || 'unknown'),
@@ -1052,6 +1066,23 @@ class UserStore {
       createdAt: Number(row.created_at) || 0,
       lastSeenAt: Number(row.last_seen_at) || 0,
       lastIp: String(row.last_ip || ''),
+      isCurrent: Boolean(currentTokenHash && String(row.token_hash) === currentTokenHash),
+    }));
+  }
+
+  /**
+   * 浏览器控制台登录记录（仅作审计记录展示，不计入客户端设备管理）。
+   */
+  listWebLoginRecords(userId, currentTokenHash = '') {
+    return this.stmtListWebLoginRecords.all(userId).map((row) => ({
+      deviceId: String(row.device_id),
+      deviceName: String(row.device_name || '浏览器控制台'),
+      osInfo: String(row.os_info || ''),
+      createdAt: Number(row.created_at) || 0,
+      lastSeenAt: Number(row.last_seen_at) || 0,
+      lastIp: String(row.last_ip || ''),
+      active: Number(row.revoked_at) === 0,
+      revokedAt: Number(row.revoked_at) || 0,
       isCurrent: Boolean(currentTokenHash && String(row.token_hash) === currentTokenHash),
     }));
   }
@@ -1285,6 +1316,53 @@ class UserStore {
     }
 
     return { userId: cleanTarget, deleted: true, purgedData: Boolean(purgeData) };
+  }
+
+  deleteSelfAccount(userId, currentPassword, { requirePassword = true } = {}) {
+    const cleanTarget = String(userId || '').trim().toLowerCase();
+    const user = this.getUser(cleanTarget);
+    if (!user) throw httpError(404, '账号不存在');
+    if (requirePassword && user.passwordHash) {
+      const ok = typeof currentPassword === 'string' && currentPassword.length > 0 &&
+        verifyPassword(currentPassword, user.passwordHash);
+      if (!ok) {
+        throw httpError(401, '当前密码错误');
+      }
+    }
+    if (user.role === 'admin') {
+      const otherUsersRow = this.db.prepare('SELECT COUNT(*) AS cnt FROM users WHERE user_id != ?').get(cleanTarget);
+      const otherActiveAdminsRow = this.db.prepare(
+        "SELECT COUNT(*) AS cnt FROM users WHERE user_id != ? AND role = 'admin' AND status = 'active'"
+      ).get(cleanTarget);
+      const otherUsers = Number(otherUsersRow?.cnt || 0);
+      const otherActiveAdmins = Number(otherActiveAdminsRow?.cnt || 0);
+      if (otherUsers > 0 && otherActiveAdmins === 0) {
+        throw httpError(400, '当前是唯一活跃管理员且存在其他用户，请先指定其他管理员后再注销');
+      }
+    }
+
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.stmtDeleteSessionsForUser.run(cleanTarget);
+      this.stmtDeleteRegTicketsForUser.run(cleanTarget);
+      this.stmtDeletePairCodesForUser.run(cleanTarget);
+      this.stmtDeleteAvatar.run(cleanTarget);
+      this.stmtDeleteSyncRecordsForUser.run(cleanTarget);
+      this.stmtDeleteUserCursor.run(cleanTarget);
+      this.stmtDeletePushDevicesForUser.run(cleanTarget);
+      try {
+        this.db.prepare('DELETE FROM notification_inbox WHERE user_id = ?').run(cleanTarget);
+      } catch (_) {
+        // 独立单测库未初始化 notification_inbox 表时忽略
+      }
+      this.stmtDeleteUser.run(cleanTarget);
+      this.db.exec('COMMIT');
+    } catch (err) {
+      try { this.db.exec('ROLLBACK'); } catch (_) {}
+      throw err;
+    }
+
+    return { userId: cleanTarget, deleted: true, purgedData: true };
   }
 }
 

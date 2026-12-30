@@ -10,6 +10,7 @@
     <EmbeddedResource Include="Assets\shiguang_school_index.pb" LogicalName="UniversityTodos.Assets.shiguang_school_index.pb" />
     <EmbeddedResource Include="Assets\extra_schools_directory.json" LogicalName="UniversityTodos.Assets.extra_schools_directory.json" />
     <EmbeddedResource Include="Assets\adapters\stu_med.js" LogicalName="UniversityTodos.Assets.adapters.stu_med.js" />
+    <EmbeddedResource Include="Assets\smart_ner_v1.utner" LogicalName="UniversityTodos.Assets.smart_ner_v1.utner" />
   </ItemGroup>
 
   <ItemGroup>

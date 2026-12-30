@@ -216,6 +216,7 @@ public sealed partial class WidgetViewModel : ViewModelBase
         OverviewCardConfig.KindPending,
         OverviewCardConfig.KindExams,
         OverviewCardConfig.KindAnnouncements,
+        OverviewCardConfig.KindCalendar,
         OverviewCardConfig.KindUtility,
     ];
 

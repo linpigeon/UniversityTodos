@@ -1,0 +1,7 @@
+.venv/
+data/
+pretrained/
+__pycache__/
+*.pyc
+*.pt
+

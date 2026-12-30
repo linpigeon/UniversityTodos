@@ -940,6 +940,8 @@ public static partial class ChaoxingSyncService
             IsRead = n.IsRead,
             Status = TodoStatus.Unknown,
             Note = BuildAnnouncementNote(n),
+            Attachments = n.Attachments is { Count: > 0 } ? [.. n.Attachments] : null,
+            DetailLoaded = true,
             SourceUrl = n.SourceUrl,
         };
     }

@@ -1787,5 +1787,9 @@
   <Style Selector="views|MobileShellView Border.m3-page-bg.has-wallpaper, views|MobileSettingsView Border.settings-root.has-wallpaper, views|TimetableView[CompactMode=True] Border.timetable-root.has-wallpaper, views|ElectricityView[CompactMode=True] Border.electricity-root.has-wallpaper, views|MobileShellView views|ExamInfoView Border.exam-root.has-wallpaper">
     <Setter Property="Background" Value="Transparent" />
   </Style>
+  <!-- 移动端开启壁纸时，课表、考试与成绩、水电费内部卡片同步改为通透玻璃表面 -->
+  <Style Selector="views|MobileShellView Border.exam-root.has-wallpaper Border.settings-card, views|MobileShellView Border.exam-root.has-wallpaper Border.grade-kpi-card, views|MobileShellView Border.exam-root.has-wallpaper Border.m3-seg-track, views|MobileShellView Border.electricity-root.has-wallpaper Border.settings-card, views|MobileShellView Border.electricity-root.has-wallpaper Border.m3-seg-track, views|MobileShellView Border.timetable-root.has-wallpaper Border.tt-period, views|MobileShellView Border.timetable-root.has-wallpaper Border.tt-empty-card">
+    <Setter Property="Background" Value="{DynamicResource TodoCalendarCardBackground}" />
+  </Style>
 
 </Styles>

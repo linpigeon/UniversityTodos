@@ -94,6 +94,10 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
     [ObservableProperty]
     private AcademicStats _stats = new();
 
+    private double? _termWeightedGradePoint;
+    private double? _termAverageScore;
+    private double _termEarnedCredits;
+
     public int Semester => SemesterIndex + 1;
     public bool HasItems => Items.Count > 0;
     public bool ShowEmpty => !IsLoading && !HasItems;
@@ -118,6 +122,18 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
     public string WeightedGradePointText => Stats.WeightedGradePoint.ToString("0.00");
     public string AverageScoreValueText => $"{Stats.AverageScore:0.##}";
     public string AverageScoreText => $"{Stats.AverageScore:0.##} 分";
+    public string TermWeightedGradePointText => _termWeightedGradePoint is { } gp ? gp.ToString("0.00") : "—";
+    public string TermAverageScoreValueText => _termAverageScore is { } sc ? $"{sc:0.##}" : "—";
+    public bool HasTermAverageScore => _termAverageScore.HasValue;
+    public string OverallWeightedGradePointSubText => Stats.WeightedGradePoint > 0
+        ? $"累计 {Stats.WeightedGradePoint:0.00}"
+        : string.Empty;
+    public string OverallAverageScoreSubText => Stats.AverageScore > 0
+        ? $"累计 {Stats.AverageScore:0.##} 分"
+        : string.Empty;
+    public string TermEarnedCreditsSubText => HasItems
+        ? $"本学期 {_termEarnedCredits:0.##} 学分"
+        : string.Empty;
     public string RemainingCreditsText => $"{Math.Max(0, Stats.MinimumGraduationCredits - Stats.EarnedCredits):0.##} 学分";
     public string LastUpdatedText => LastUpdated is { } time
         ? $"最近获取于 {time:MM-dd HH:mm}"
@@ -195,6 +211,8 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
         OnPropertyChanged(nameof(WeightedGradePointText));
         OnPropertyChanged(nameof(AverageScoreValueText));
         OnPropertyChanged(nameof(AverageScoreText));
+        OnPropertyChanged(nameof(OverallWeightedGradePointSubText));
+        OnPropertyChanged(nameof(OverallAverageScoreSubText));
         OnPropertyChanged(nameof(RemainingCreditsText));
     }
     partial void OnIsLoadingChanged(bool value) => OnPropertyChanged(nameof(ShowEmpty));
@@ -202,14 +220,34 @@ public sealed partial class GradeInfoViewModel : ViewModelBase
 
     private void ApplyFilter()
     {
-        Items = new ObservableCollection<GradeListItemViewModel>(_allGrades
+        var termGrades = _allGrades
             .Where(item => item.AcademicYear == AcademicYear && item.Semester == Semester)
             .OrderBy(item => item.CourseCode)
-            .Select(item => new GradeListItemViewModel(item)));
+            .ToList();
+
+        var valid = termGrades.Where(item => !item.IsVoid).ToList();
+        var creditTotal = valid.Where(item => item.Credits > 0).Sum(item => item.Credits);
+        var pointTotal = valid.Where(item => item.Credits > 0)
+            .Sum(item => item.CreditPoint > 0 ? item.CreditPoint : item.Credits * item.GradePoint);
+        var percentages = valid.Where(item => item.PercentScore.HasValue)
+            .Select(item => item.PercentScore!.Value)
+            .ToList();
+
+        _termWeightedGradePoint = creditTotal > 0 ? Math.Round(pointTotal / creditTotal, 2) : null;
+        _termAverageScore = percentages.Count > 0 ? Math.Round(percentages.Average(), 2) : null;
+        _termEarnedCredits = Math.Round(
+            valid.Where(item => item.GradePoint > 0 || item.PercentScore is >= 60).Sum(item => item.Credits), 2);
+
+        Items = new ObservableCollection<GradeListItemViewModel>(
+            termGrades.Select(item => new GradeListItemViewModel(item)));
         OnPropertyChanged(nameof(HasItems));
         OnPropertyChanged(nameof(ShowEmpty));
         OnPropertyChanged(nameof(TermText));
         OnPropertyChanged(nameof(CountText));
+        OnPropertyChanged(nameof(TermWeightedGradePointText));
+        OnPropertyChanged(nameof(TermAverageScoreValueText));
+        OnPropertyChanged(nameof(HasTermAverageScore));
+        OnPropertyChanged(nameof(TermEarnedCreditsSubText));
         if (!IsLoading)
         {
             StatusMessage = HasItems

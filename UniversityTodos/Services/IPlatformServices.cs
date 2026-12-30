@@ -84,6 +84,19 @@ public interface IPlatformServices
     void OpenFolder(string path) { }
 
     /// <summary>
+    /// 获取公告附件的默认本地保存目录（不存在时由调用方按需创建）。
+    /// 桌面端优先用户下载目录子文件夹，Android 端落在 FileProvider 授权的缓存子目录。
+    /// </summary>
+    string GetAttachmentSaveDirectory() =>
+        System.IO.Path.Combine(AppPaths.DataDirectory, "attachments");
+
+    /// <summary>
+    /// 使用系统默认应用打开已下载到本地的文件（如 PDF / Office 文档 / 图片 / 压缩包）。
+    /// 返回 null 表示已成功调起系统应用，否则返回给用户看的原因。
+    /// </summary>
+    string? OpenLocalFile(string filePath) => "当前平台不支持直接打开本地文件";
+
+    /// <summary>
     /// 用系统安装器打开已下载并校验的 APK。返回 null 表示已调起安装器，
     /// 否则是给用户看的原因；文件路径由平台实现转换为可授权读取的 URI。
     /// </summary>

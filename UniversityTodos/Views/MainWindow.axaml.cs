@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using UniversityTodos.Services;
 using UniversityTodos.ViewModels;
 
@@ -41,10 +42,54 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Opened += OnWindowOpened;
+        Activated += OnWindowActivated;
         Closing += OnWindowClosing;
         KeyDown += OnWindowKeyDown;
         DataContextChanged += (_, _) => Attach(DataContext as MainViewModel);
         Attach(DataContext as MainViewModel);
+    }
+
+    private async void OnWindowActivated(object? sender, EventArgs e)
+    {
+        if (_vm is not { } vm || !vm.SmartParseAutoDetectClipboard) return;
+        try
+        {
+            var clipboard = Clipboard;
+            if (clipboard is null) return;
+            var text = await clipboard.TryGetTextAsync();
+            vm.TryInspectClipboardText(text);
+        }
+        catch
+        {
+            // 其他程序短暂锁住 Windows 剪贴板时静默忽略
+        }
+    }
+
+    /// <summary>打开群消息智能识别弹窗，自动带入当前剪贴板文本（供快捷键与托盘菜单调用）。</summary>
+    public async void OpenSmartImportFromClipboard()
+    {
+        ShowFromTray();
+        if (_vm is not { } vm) return;
+        string? clipText = null;
+        try
+        {
+            if (Clipboard is { } cb)
+                clipText = await cb.TryGetTextAsync();
+        }
+        catch
+        {
+        }
+
+        try
+        {
+            var entries = await SmartImportWindow.ShowAsync(this, vm, clipText);
+            if (entries is { Count: > 0 })
+                await vm.ImportSmartParsedEntriesAsync(entries);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "群消息智能识别", ex);
+        }
     }
 
     private void OnWindowOpened(object? sender, EventArgs e)
@@ -86,6 +131,13 @@ public partial class MainWindow : Window
         if (e.Key == Key.K && e.KeyModifiers.HasFlag(KeyModifiers.Control))
         {
             DesktopShell.FocusSearchBox();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.V
+                 && e.KeyModifiers.HasFlag(KeyModifiers.Control)
+                 && e.KeyModifiers.HasFlag(KeyModifiers.Shift))
+        {
+            OpenSmartImportFromClipboard();
             e.Handled = true;
         }
         else if (e.Key == Key.Escape && _vm?.OnboardingOpen == true)

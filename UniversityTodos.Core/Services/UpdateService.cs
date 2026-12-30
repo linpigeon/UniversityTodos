@@ -83,6 +83,9 @@ public sealed class UpdateManifest
 
     /// <summary>Android APK 信息（可选），字段含义与 Windows 安装包条目相同。</summary>
     [JsonPropertyName("android")] public UpdateManifestInstaller? Android { get; set; }
+
+    /// <summary>Linux x64 压缩包信息（可选，.tar.gz 单文件包）。</summary>
+    [JsonPropertyName("linux")] public UpdateManifestInstaller? Linux { get; set; }
 }
 
 /// <summary>更新清单里的平台安装包条目。</summary>

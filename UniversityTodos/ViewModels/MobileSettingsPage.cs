@@ -19,4 +19,5 @@ public enum MobileSettingsPage
     Widgets = 8,
     UpdateAbout = 9,
     BackupStatus = 10,
+    SmartParse = 11,
 }

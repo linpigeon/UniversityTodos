@@ -212,7 +212,7 @@ test('Admin UI inline script executes cleanly in browser-like sandbox without ru
   };
 
   vm.runInNewContext(match[1], sandbox);
-  assert.equal(elements.get('loginDeviceName').value, 'Edge · Windows');
-  assert.equal(elements.get('regDeviceName').value, 'Edge · Windows');
-  assert.match(elements.get('browserDeviceIdLabel').textContent, /^web-[0-9a-f]{12}$/);
+  assert.match(store.get('utodo_cloud_web_device_id') || '', /^web-[0-9a-f]{12}$/);
+  assert.equal(html.includes('loginDeviceName'), false);
+  assert.equal(html.includes('authModuleBadges'), false);
 });

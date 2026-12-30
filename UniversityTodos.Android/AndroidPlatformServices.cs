@@ -393,6 +393,104 @@ internal sealed class AndroidPlatformServices : IPlatformServices
         return new Java.IO.File(destPath);
     }
 
+    public string GetAttachmentSaveDirectory()
+    {
+        var cacheDir = Ctx.CacheDir?.CanonicalPath ?? Ctx.CacheDir?.AbsolutePath;
+        if (!string.IsNullOrWhiteSpace(cacheDir))
+            return Path.Combine(cacheDir, "UniversityTodos", "attachments");
+        return Path.Combine(AppPaths.DataDirectory, "attachments");
+    }
+
+    public string? OpenLocalFile(string filePath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return "找不到已下载的附件文件";
+
+            var sharedFile = EnsureInAttachmentFileProviderCache(filePath);
+            var contentUri = global::AndroidX.Core.Content.FileProvider.GetUriForFile(
+                Ctx, $"{Ctx.PackageName}.fileprovider", sharedFile);
+            var mime = ResolveMimeType(sharedFile.Name);
+
+            var viewIntent = new Intent(Intent.ActionView);
+            viewIntent.SetDataAndType(contentUri, mime);
+            viewIntent.ClipData = ClipData.NewRawUri(sharedFile.Name, contentUri);
+            viewIntent.AddFlags(ActivityFlags.GrantReadUriPermission | ActivityFlags.NewTask);
+
+            var chooser = Intent.CreateChooser(viewIntent, $"打开 {sharedFile.Name}");
+            if (chooser is null)
+                return "系统中没有可打开此文件的应用";
+            chooser.AddFlags(ActivityFlags.NewTask);
+            Ctx.StartActivity(chooser);
+            return null;
+        }
+        catch (ActivityNotFoundException)
+        {
+            return "未找到可打开此类型文件的应用";
+        }
+        catch (Exception ex)
+        {
+            return $"无法打开附件：{ex.Message}";
+        }
+    }
+
+    private static Java.IO.File EnsureInAttachmentFileProviderCache(string filePath)
+    {
+        var cacheDir = Ctx.CacheDir?.CanonicalPath ?? Ctx.CacheDir?.AbsolutePath;
+        if (string.IsNullOrWhiteSpace(cacheDir))
+            return new Java.IO.File(filePath);
+
+        var targetDir = Path.Combine(cacheDir, "UniversityTodos", "attachments");
+        Directory.CreateDirectory(targetDir);
+
+        var srcJava = new Java.IO.File(filePath);
+        var srcCanonical = srcJava.CanonicalPath ?? filePath;
+        var targetPrefix = targetDir.EndsWith(Path.DirectorySeparatorChar)
+            ? targetDir
+            : targetDir + Path.DirectorySeparatorChar;
+        if (srcCanonical.StartsWith(targetPrefix, StringComparison.Ordinal))
+            return new Java.IO.File(srcCanonical);
+
+        var fileName = Path.GetFileName(filePath);
+        if (string.IsNullOrWhiteSpace(fileName)) fileName = "attachment";
+        var destPath = Path.Combine(targetDir, fileName);
+        File.Copy(filePath, destPath, overwrite: true);
+        return new Java.IO.File(destPath);
+    }
+
+    private static string ResolveMimeType(string fileName)
+    {
+        var ext = Path.GetExtension(fileName).TrimStart('.').ToLowerInvariant();
+        if (string.IsNullOrEmpty(ext)) return "*/*";
+
+        var known = ext switch
+        {
+            "pdf" => "application/pdf",
+            "doc" => "application/msword",
+            "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "xls" => "application/vnd.ms-excel",
+            "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "ppt" => "application/vnd.ms-powerpoint",
+            "pptx" => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "txt" or "md" or "csv" => "text/plain",
+            "jpg" or "jpeg" => "image/jpeg",
+            "png" => "image/png",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            "mp4" => "video/mp4",
+            "mp3" => "audio/mpeg",
+            "zip" => "application/zip",
+            "rar" => "application/vnd.rar",
+            "7z" => "application/x-7z-compressed",
+            _ => null,
+        };
+        if (known is not null) return known;
+
+        var fromSystem = global::Android.Webkit.MimeTypeMap.Singleton?.GetMimeTypeFromExtension(ext);
+        return string.IsNullOrWhiteSpace(fromSystem) ? "*/*" : fromSystem;
+    }
+
     public bool SupportsBackgroundPush => true;
 
     public bool IsBatteryOptimizationIgnored =>

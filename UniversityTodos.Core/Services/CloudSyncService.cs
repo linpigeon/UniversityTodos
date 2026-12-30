@@ -906,6 +906,8 @@ public sealed class CloudSyncEngine
         Priority = CloudSyncProtocol.PriorityToWire(item.Priority),
         Tags = ManualTodoStore.NormalizeTags(item.Tags),
         Note = (item.Note ?? string.Empty).Trim(),
+        Location = string.IsNullOrWhiteSpace(item.Location) ? null : item.Location.Trim(),
+        EndAtMs = item.EndAt?.ToUnixTimeMilliseconds(),
     };
 
     public static bool ApplyRemoteManualTodoDelta(List<TodoItem> manualTodos, CloudSyncRemoteChange remote)
@@ -930,29 +932,35 @@ public sealed class CloudSyncEngine
 
         var normalizedTitle = payload.Title.Trim();
         var dueAt = payload.DueAtMs is { } d ? DateTimeOffset.FromUnixTimeMilliseconds(d).ToLocalTime() : (DateTimeOffset?)null;
+        var endAt = payload.EndAtMs is { } e ? DateTimeOffset.FromUnixTimeMilliseconds(e).ToLocalTime() : (DateTimeOffset?)null;
         var remindAt = payload.RemindAtMs is { } r ? DateTimeOffset.FromUnixTimeMilliseconds(r).ToLocalTime() : (DateTimeOffset?)null;
         var priority = CloudSyncProtocol.PriorityFromWire(payload.Priority);
         if (priority == TodoPriority.Urgent) priority = TodoPriority.High;
         var tags = ManualTodoStore.NormalizeTags(payload.Tags);
         var note = string.IsNullOrWhiteSpace(payload.Note) ? null : payload.Note.Trim();
+        var location = string.IsNullOrWhiteSpace(payload.Location) ? null : payload.Location.Trim();
 
         if (idx >= 0)
         {
             var cur = manualTodos[idx];
             var same = cur.Title == normalizedTitle
                        && cur.DueAt?.ToUnixTimeMilliseconds() == payload.DueAtMs
+                       && cur.EndAt?.ToUnixTimeMilliseconds() == payload.EndAtMs
                        && cur.RemindAt?.ToUnixTimeMilliseconds() == payload.RemindAtMs
                        && cur.Priority == priority
                        && string.Equals(cur.Note ?? string.Empty, note ?? string.Empty, StringComparison.Ordinal)
+                       && string.Equals(cur.Location ?? string.Empty, location ?? string.Empty, StringComparison.Ordinal)
                        && cur.Tags.SequenceEqual(tags, StringComparer.Ordinal);
             if (same) return false;
 
             cur.Title = normalizedTitle;
             cur.DueAt = dueAt;
+            cur.EndAt = endAt;
             cur.RemindAt = remindAt;
             cur.Priority = priority;
             cur.Tags = tags;
             cur.Note = note;
+            cur.Location = location;
             return true;
         }
 
@@ -967,10 +975,12 @@ public sealed class CloudSyncEngine
             CourseName = string.Empty,
             Status = TodoStatus.NotStarted,
             DueAt = dueAt,
+            EndAt = endAt,
             RemindAt = remindAt,
             Priority = priority,
             Tags = tags,
             Note = note,
+            Location = location,
         });
         return true;
     }

@@ -21,6 +21,7 @@ public partial class MobileSettingsView : UserControl
 {
     private MainViewModel? _attachedVm;
     private readonly Dictionary<MobileSettingsPage, ScrollViewer> _builtSubpages = new();
+    private MobileSettingsPage _lastSettingsPage = MobileSettingsPage.Hub;
     private Flyout? _batchGenerateFlyout;
     private Flyout? _activeWeeksFlyout;
     private Flyout? _sharedTimePickerFlyout;
@@ -62,6 +63,7 @@ public partial class MobileSettingsView : UserControl
         if (Vm is not { } vm) return;
 
         _attachedVm = vm;
+        _lastSettingsPage = vm.CurrentMobileSettingsPage;
         vm.PeriodsEditor.CompactMode = true;
         vm.ConfirmUpdateRequested = (title, msg) => SettingsViewActions.ConfirmUpdateAsync(this, title, msg);
         vm.PropertyChanged += OnVmPropertyChanged;
@@ -79,18 +81,30 @@ public partial class MobileSettingsView : UserControl
         }
         else if (e.PropertyName == nameof(MainViewModel.CurrentMobileSettingsPage) && Vm is { } vm)
         {
-            if (vm.CurrentMobileSettingsPage == MobileSettingsPage.Hub)
+            var prev = _lastSettingsPage;
+            var next = vm.CurrentMobileSettingsPage;
+            _lastSettingsPage = next;
+
+            if (next == MobileSettingsPage.Hub)
             {
                 // 返回设置主页时释放重型二级子页视觉树，避免访问多个子页后托管堆持续累加。
                 ReleaseSubpages();
+                if (IsLoaded && prev != MobileSettingsPage.Hub)
+                    ViewMotionHelper.PlayEntrance(MobileSettingsHubScroller, offsetX: -22, offsetY: 0, durationMs: 190);
             }
             else
             {
-                ReleaseSubpages(keep: vm.CurrentMobileSettingsPage);
-                var scroller = EnsureSubpageLoaded(vm.CurrentMobileSettingsPage);
+                ReleaseSubpages(keep: next);
+                var scroller = EnsureSubpageLoaded(next);
                 if (scroller is not null) scroller.Offset = new Vector(0, 0);
-                if (vm.CurrentMobileSettingsPage == MobileSettingsPage.Timetable)
+                if (next == MobileSettingsPage.Timetable)
                     vm.PeriodsEditor.CompactMode = true;
+
+                if (IsLoaded && prev != next)
+                {
+                    ViewMotionHelper.PlayEntrance(MobileSubpageHeader, offsetX: 18, offsetY: 0, durationMs: 190);
+                    ViewMotionHelper.PlayEntrance(MobileSubpagesHost, offsetX: 34, offsetY: 0, durationMs: 210);
+                }
             }
         }
     }
@@ -178,6 +192,13 @@ public partial class MobileSettingsView : UserControl
 
     private void OnGoPlatformAccountsClick(object? sender, RoutedEventArgs e) =>
         Vm?.OpenMobileSettingsPage(MobileSettingsPage.PlatformAccounts);
+
+    private void OnArchiveDaysPresetClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { Tag: string raw } && int.TryParse(raw, out var days))
+            vm.SetCompletedAutoArchiveDays(days);
+    }
 
     private void OnOpenTimetableClick(object? sender, RoutedEventArgs e) => Vm?.OpenTimetable();
 

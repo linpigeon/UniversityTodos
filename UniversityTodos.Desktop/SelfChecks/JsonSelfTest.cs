@@ -941,10 +941,57 @@ public static class JsonSelfTest
                        && vm.EarnedCreditsText == "80 学分"
                        && vm.WeightedGradePointText == "3.50"
                        && vm.AverageScoreText == "85.5 分"
+                       && vm.TermWeightedGradePointText == "4.00"
+                       && vm.TermAverageScoreValueText == "92"
+                       && vm.HasTermAverageScore
+                       && vm.TermEarnedCreditsSubText == "本学期 2 学分"
+                       && vm.OverallWeightedGradePointSubText == "累计 3.50"
                        && vm.RemainingCreditsText == "85 学分",
-                    "毕业要求、计划课程、已获学分、绩点或平均分显示不符");
+                    "毕业要求、计划课程、已获学分、本学期/累计绩点或平均分显示不符");
                 vm.SemesterIndex = 0;
-                Assert(!vm.HasItems && vm.ShowEmpty, "切换到无成绩学期时应显示空状态");
+                Assert(!vm.HasItems && vm.ShowEmpty
+                       && vm.TermWeightedGradePointText == "—"
+                       && vm.TermAverageScoreValueText == "—"
+                       && !vm.HasTermAverageScore
+                       && vm.TermEarnedCreditsSubText == "",
+                    "切换到无成绩学期时应显示空状态且本学期绩点/平均分显示破折号");
+                // 再写入第 1 学期多门课程（含作废课），验证本学期加权绩点与第 2 学期独立计算
+                vm.SaveAsync([
+                    new GradeInfo
+                    {
+                        AcademicYear = 2025, Semester = 1, CourseCode = "A1",
+                        CourseName = "高数", Credits = 4, GradeText = "85",
+                        PercentScore = 85, GradePoint = 3.5, CreditPoint = 14,
+                    },
+                    new GradeInfo
+                    {
+                        AcademicYear = 2025, Semester = 1, CourseCode = "A2",
+                        CourseName = "大英", Credits = 2, GradeText = "75",
+                        PercentScore = 75, GradePoint = 2.5, CreditPoint = 5,
+                    },
+                    new GradeInfo
+                    {
+                        AcademicYear = 2025, Semester = 1, CourseCode = "A3",
+                        CourseName = "作废课", Credits = 3, GradeText = "40",
+                        PercentScore = 40, GradePoint = 0, CreditPoint = 0, IsVoid = true,
+                    },
+                ], stats).GetAwaiter().GetResult();
+                Assert(vm.TermWeightedGradePointText == "3.17"
+                       && vm.TermAverageScoreValueText == "80"
+                       && vm.TermEarnedCreditsSubText == "本学期 6 学分",
+                    $"第 1 学期加权绩点/平均分计算错误：{vm.TermWeightedGradePointText} / {vm.TermAverageScoreValueText} / {vm.TermEarnedCreditsSubText}");
+                vm.SemesterIndex = 1;
+                Assert(vm.TermWeightedGradePointText == "4.00" && vm.TermAverageScoreValueText == "92",
+                    "切回第 2 学期后本学期绩点/平均分应实时切换");
+                // 还原为第 2 学期以便后续 restored 检查 LastSemester==2
+                vm.SaveAsync([
+                    new GradeInfo
+                    {
+                        AcademicYear = 2025, Semester = 2, CourseCode = "C1",
+                        CourseName = "缓存课程", Credits = 2, GradeText = "92",
+                        PercentScore = 92, GradePoint = 4, CreditPoint = 8,
+                    },
+                ], stats).GetAwaiter().GetResult();
                 var restored = new GradeInfoViewModel(store)
                 {
                     AcademicYear = 2026,
@@ -5991,6 +6038,98 @@ public static class JsonSelfTest
                 Assert(classCard.PrimaryValue == "今日无课" && classCard.TagText == "今日空闲",
                     "当天无排课时卡片应提示今日无课");
 
+                // 节气与节假日日历卡片验证（精确 24 节气 + 农历/公历节假日）
+                var terms2026 = ChineseCalendarService.GetSolarTermsForYear(2026).ToDictionary(x => x.Name, x => x.Date);
+                Assert(terms2026["立春"] == new DateOnly(2026, 2, 4)
+                       && terms2026["清明"] == new DateOnly(2026, 4, 5)
+                       && terms2026["夏至"] == new DateOnly(2026, 6, 21)
+                       && terms2026["冬至"] == new DateOnly(2026, 12, 22),
+                    $"2026 关键节气日期偏差：立春={terms2026["立春"]}, 清明={terms2026["清明"]}, 夏至={terms2026["夏至"]}, 冬至={terms2026["冬至"]}");
+
+                var calCard = new OverviewCardViewModel(OverviewCardConfig.CreatePreset(OverviewCardConfig.KindCalendar));
+                MainViewModel.PopulateCalendarCardCore(calCard, new DateOnly(2026, 12, 30));
+                Assert(calCard.PrimaryValue == "元旦"
+                       && calCard.Unit.Contains("2 天后", StringComparison.Ordinal)
+                       && calCard.Subtitle.Contains("小寒", StringComparison.Ordinal)
+                       && (calCard.TagText.Contains("冬月廿二", StringComparison.Ordinal) || calCard.TagText.Contains("冬月廿一", StringComparison.Ordinal)),
+                    $"2026-12-30 节气节假日卡片不符：{calCard.PrimaryValue} / {calCard.Unit} / {calCard.TagText} / {calCard.Subtitle}");
+
+                MainViewModel.PopulateCalendarCardCore(calCard, new DateOnly(2027, 2, 6));
+                Assert(calCard.PrimaryValue == "春节"
+                       && calCard.Unit.StartsWith("今天", StringComparison.Ordinal)
+                       && calCard.IsSuccess
+                       && calCard.TagText.Contains("正月初一", StringComparison.Ordinal),
+                    $"2027-02-06 春节当日卡片不符：{calCard.PrimaryValue} / {calCard.Unit} / {calCard.TagText}");
+
+                Assert(vm.AddPresetOverviewCard(OverviewCardConfig.KindCalendar)
+                       && vm.OverviewCards.Any(c => c.Kind == OverviewCardConfig.KindCalendar),
+                    "应允许添加「节气与节假日」内置实时卡片");
+                Assert(!vm.AddPresetOverviewCard(OverviewCardConfig.KindCalendar),
+                    "已添加的「节气与节假日」卡片不应重复添加");
+
+                // 轻量月历视图回归：动态 5/6 行对齐、节假日/节气角标、日程聚合与点击节气卡片直达
+                var monthGridDec = ChineseCalendarService.GetMonthGridMetadata(2026, 12);
+                var monthGridNov = ChineseCalendarService.GetMonthGridMetadata(2026, 11);
+                Assert(monthGridDec.Count == 35
+                       && monthGridNov.Count == 42
+                       && monthGridDec[0].Date.DayOfWeek == DayOfWeek.Monday
+                       && monthGridDec.Any(m => m.Date == new DateOnly(2026, 12, 22) && m.MilestoneName == "冬至")
+                       && monthGridDec.Any(m => m.Date == new DateOnly(2027, 1, 1) && m.MilestoneName == "元旦"),
+                    $"月历动态行列不符：2026-12={monthGridDec.Count}格, 2026-11={monthGridNov.Count}格");
+
+                var calVm = new CalendarMonthViewModel(() => { });
+                calVm.DisplayYear = 2026;
+                calVm.DisplayMonth = 12;
+                calVm.SelectedDate = new DateOnly(2026, 12, 22);
+                var calItems = new[]
+                {
+                    new TodoItemViewModel(new TodoItem
+                    {
+                        Id = "exam-jw-cal", Title = "数据结构期末考试", Kind = TodoKind.Exam,
+                        DueAt = new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.FromHours(8)),
+                        Location = "明德楼B201",
+                    }),
+                    new TodoItemViewModel(new TodoItem
+                    {
+                        Id = "cal-hw", Title = "实验报告提交", Kind = TodoKind.Homework,
+                        DueAt = new DateTimeOffset(2026, 12, 22, 23, 0, 0, TimeSpan.FromHours(8)),
+                    }),
+                    new TodoItemViewModel(new TodoItem
+                    {
+                        Id = "cal-manual", Title = "社团面试", Kind = TodoKind.Custom,
+                        DueAt = new DateTimeOffset(2026, 12, 23, 19, 0, 0, TimeSpan.FromHours(8)),
+                    }),
+                };
+                calVm.Rebuild(
+                    calItems,
+                    (from, days) =>
+                    [
+                        new ClassSessionViewModel(new ClassSession
+                        {
+                            Id = "c1:2026-12-22", ScheduleItemId = "c1", Name = "操作系统", Location = "博文楼E306",
+                            Date = "2026-12-22", StartTime = "14:00", EndTime = "15:40",
+                        }),
+                    ],
+                    termStartDate: "2026-09-07",
+                    todayOverride: new DateOnly(2026, 12, 22));
+                var dec22 = calVm.Days.First(d => d.Date == new DateOnly(2026, 12, 22));
+                Assert(dec22.IsToday && dec22.IsSelected && dec22.HasExam && dec22.HasTask && dec22.IsSolarTerm
+                       && calVm.SelectedExams.Count == 1 && calVm.SelectedTodos.Count == 1 && calVm.SelectedClasses.Count == 1
+                       && calVm.SelectedMilestoneBadge == "冬至"
+                       && calVm.SelectedWeekBadge == "第 16 周",
+                    $"月历 2026-12-22 聚合不符：exams={calVm.SelectedExams.Count}, todos={calVm.SelectedTodos.Count}, classes={calVm.SelectedClasses.Count}, milestone={calVm.SelectedMilestoneBadge}, week={calVm.SelectedWeekBadge}");
+
+                calVm.SelectDate(new DateOnly(2026, 12, 23));
+                Assert(calVm.SelectedExams.Count == 0 && calVm.SelectedTodos.Count == 1 && calVm.SelectedTodos[0].CardTitle == "社团面试",
+                    "月历切换选中日期后应实时切换当日议程");
+
+                vm.InvokeOverviewCard(calCard);
+                Assert(vm.SelectedNav?.Key == "planned" && vm.ShowPlannedCalendar && !vm.ShowDesktopFilterBar && vm.ShowQuickAddBar,
+                    "点击「节气与节假日」卡片应直达计划内月历视图，隐藏列表筛选条并保留右下角新建/识别悬浮按钮");
+                vm.SetPlannedCalendarMode(false);
+                Assert(!vm.ShowPlannedCalendar && vm.IsPlannedListMode,
+                    "切回列表模式应退出月历视图");
+
                 Assert(!vm.HasDetailSelection, "未选中任何事项时按需详情面板应默认收起");
                 var sample = new TodoItemViewModel(new TodoItem
                 {
@@ -8679,6 +8818,493 @@ public static class JsonSelfTest
             Assert(!scriptFillOnly.Contains("return 'submitted'", StringComparison.Ordinal)
                    && scriptFillOnly.Contains("return 'filled'", StringComparison.Ordinal),
                 "仅填表模式不应包含自动提交逻辑");
+        });
+
+        Check("smart-wechat-message-local-parser-and-openai-client", () =>
+        {
+            var refNow = new DateTimeOffset(2026, 12, 29, 22, 0, 0, TimeSpan.FromHours(8)); // 周二
+            var ctx = new SmartParseContext
+            {
+                ReferenceNow = refNow,
+                TermStartDate = new DateOnly(2026, 8, 31), // 第 1 周周一
+                Periods = Timetable.DefaultPeriods,
+                KnownCourses = ["模拟电子技术", "概率论与数理统计B"],
+            };
+
+            // 1. 口语短句：明天下午两点半 + 校园教室 + 会议
+            var r1 = LocalMessageParser.Parse(
+                "@所有人 各位同学，明天下午两点半在博文楼阶梯E303开年级大会，请准时到场带学生证",
+                ctx);
+            Assert(r1.Items.Count == 1, $"应识别出 1 条事项，实际 {r1.Items.Count}");
+            Assert(r1.Items[0].DueAt == new DateTimeOffset(2026, 12, 30, 14, 30, 0, TimeSpan.FromHours(8)),
+                $"时间应为 2026-12-30 14:30，实际 {r1.Items[0].DueAt:O}");
+            Assert(r1.Items[0].Location == "博文楼阶梯E303",
+                $"地点应为博文楼阶梯E303，实际 {r1.Items[0].Location}");
+            Assert(r1.Items[0].Title.Contains("年级大会", StringComparison.Ordinal),
+                $"标题应含年级大会，实际 {r1.Items[0].Title}");
+
+            // 2. 结构化通知 + 跨年日期 + 时间区间 + 腾讯会议
+            var r2 = LocalMessageParser.Parse(
+                "【通知】\n主题：小组项目终期答辩\n时间：1月5日 19:00-21:00\n腾讯会议：123-456-789\n要求：提前上传 PPT",
+                ctx);
+            Assert(r2.Items.Count == 1, "结构化通知应识别 1 条");
+            Assert(r2.Items[0].Title == "小组项目终期答辩", $"标题不符：{r2.Items[0].Title}");
+            Assert(r2.Items[0].DueAt == new DateTimeOffset(2027, 1, 5, 19, 0, 0, TimeSpan.FromHours(8)),
+                $"跨年 1 月 5 日应落到 2027-01-05 19:00，实际 {r2.Items[0].DueAt:O}");
+            Assert(r2.Items[0].EndAt == new DateTimeOffset(2027, 1, 5, 21, 0, 0, TimeSpan.FromHours(8)),
+                $"结束时间应为 21:00，实际 {r2.Items[0].EndAt:O}");
+            Assert(r2.Items[0].Location?.Contains("123-456-789", StringComparison.Ordinal) == true,
+                $"地点应含腾讯会议号，实际 {r2.Items[0].Location}");
+
+            // 3. 学期周次 + 节次换算 + 课程标签关联
+            var r3 = LocalMessageParser.Parse(
+                "模拟电子技术第18周周三3-4节在实验楼B201上机实验",
+                ctx);
+            Assert(r3.Items.Count == 1, "周次节次消息应识别 1 条");
+            Assert(r3.Items[0].DueAt == new DateTimeOffset(2026, 12, 30, 10, 10, 0, TimeSpan.FromHours(8)),
+                $"第18周周三第3节应换算为 2026-12-30 10:10，实际 {r3.Items[0].DueAt:O}");
+            Assert(r3.Items[0].EndAt == new DateTimeOffset(2026, 12, 30, 11, 50, 0, TimeSpan.FromHours(8)),
+                $"第4节结束应为 11:50，实际 {r3.Items[0].EndAt:O}");
+            Assert(r3.Items[0].Location == "实验楼B201", $"地点应为实验楼B201，实际 {r3.Items[0].Location}");
+            Assert(r3.Items[0].Tags.Contains("模拟电子技术"), "应自动关联已知课程标签");
+
+            // 4. 多条编号通知拆分
+            var r4 = LocalMessageParser.Parse(
+                "各位同学注意：\n1. 本周三18:00前提交实验初稿\n2. 本周五下午2点在教学楼A301答辩",
+                ctx);
+            Assert(r4.Items.Count == 2, $"多条编号通知应拆出 2 条，实际 {r4.Items.Count}");
+            Assert(r4.Items[0].DueAt?.Day == 30 && r4.Items[0].DueAt?.Hour == 18, "第 1 条时间应为周三 18:00");
+            Assert(r4.Items[1].DueAt?.Month == 1 && r4.Items[1].DueAt?.Day == 1 && r4.Items[1].Location == "教学楼A301",
+                $"第 2 条应为周五(01-01) 14:00 教学楼A301，实际 {r4.Items[1].DueAt:O} / {r4.Items[1].Location}");
+
+            // 4b. 真实微信群样本回归（讲座时间/讲座地点、招募志愿者、逗号分隔多班次实验+日期继承）
+            var real1 = LocalMessageParser.Parse(
+                "以上是报名了11月24日 启程·以赛赋能·预见未来讲座名单，请提前 10 分钟入场并现场签到，遵守会场秩序；\n讲座时间：11月24日19：00\n讲座地点：博文楼E306",
+                ctx);
+            Assert(real1.Items.Count == 1
+                   && real1.Items[0].Title == "启程·以赛赋能·预见未来讲座"
+                   && real1.Items[0].Location == "博文楼E306"
+                   && real1.Items[0].DueAt?.Month == 11 && real1.Items[0].DueAt?.Day == 24 && real1.Items[0].DueAt?.Hour == 19,
+                $"真实样本1解析不符：{real1.Items.FirstOrDefault()?.Title} / {real1.Items.FirstOrDefault()?.Location} / {real1.Items.FirstOrDefault()?.DueAt:O}");
+
+            var real2 = LocalMessageParser.Parse(
+                "为保障转专业同学宿舍搬迁工作顺利进行，现招募搬宿舍志愿者。\n报名时间：1月8日上午\n服务内容：协助转专业同学搬运行李、整理物品，配合完成宿舍搬迁相关工作。",
+                ctx);
+            Assert(real2.Items.Count == 1
+                   && real2.Items[0].Title == "招募搬宿舍志愿者"
+                   && real2.Items[0].DueAt?.Year == 2027 && real2.Items[0].DueAt?.Month == 1 && real2.Items[0].DueAt?.Day == 8
+                   && real2.Items[0].Tags.Contains("志愿"),
+                $"真实样本2解析不符：{real2.Items.FirstOrDefault()?.Title} / {real2.Items.FirstOrDefault()?.DueAt:O}");
+
+            var real3 = LocalMessageParser.Parse(
+                "2班明天上午8点半去实验楼420补实验四，3班10点去实验楼420补实验四，做完实验的同学回到实验楼505继续实践教学活动[抱拳]",
+                ctx);
+            Assert(real3.Items.Count == 2, $"真实样本3应拆出 2 条班次实验，实际 {real3.Items.Count}");
+            Assert(real3.Items[0].Location == "实验楼420"
+                   && real3.Items[0].DueAt == new DateTimeOffset(2026, 12, 30, 8, 30, 0, TimeSpan.FromHours(8))
+                   && real3.Items[0].Title.Contains("2班", StringComparison.Ordinal)
+                   && real3.Items[0].Title.Contains("实验四", StringComparison.Ordinal),
+                $"真实样本3第1条不符：{real3.Items[0].Title} / {real3.Items[0].Location} / {real3.Items[0].DueAt:O}");
+            Assert(real3.Items[1].Location == "实验楼420"
+                   && real3.Items[1].DueAt == new DateTimeOffset(2026, 12, 30, 10, 0, 0, TimeSpan.FromHours(8))
+                   && real3.Items[1].Title.Contains("3班", StringComparison.Ordinal)
+                   && real3.Items[1].Title.Contains("实验四", StringComparison.Ordinal),
+                $"真实样本3第2条应继承明天 10:00 + 实验楼420，实际：{real3.Items[1].Title} / {real3.Items[1].Location} / {real3.Items[1].DueAt:O}");
+
+            // 4c. 第二批 4 条真实微信群样本回归（校外研学、Emoji 宣发讲座、大赛长通知、形式与政策笔记）
+            var real4 = LocalMessageParser.Parse(
+                "亲爱的同学们，中国近现代史教研室将于下周六11月28日8：00-18：00组织前往位于中山的中山市博物馆和孙中山故居进行实践研学。\n\n今年是孙中山先生诞辰160周年，习近平总书记在昨日刚刚前往中山市进行了考察调研。",
+                ctx);
+            Assert(real4.Items.Count == 1
+                   && real4.Items[0].Title.Contains("研学", StringComparison.Ordinal)
+                   && !real4.Items[0].Title.Contains("教研室", StringComparison.Ordinal)
+                   && real4.Items[0].Location == "中山市博物馆和孙中山故居"
+                   && real4.Items[0].DueAt?.Month == 11 && real4.Items[0].DueAt?.Day == 28 && real4.Items[0].DueAt?.Hour == 8
+                   && real4.Items[0].EndAt?.Hour == 18,
+                $"真实样本4解析不符：{real4.Items.FirstOrDefault()?.Title} / {real4.Items.FirstOrDefault()?.Location} / {real4.Items.FirstOrDefault()?.DueAt:O}");
+
+            var real5 = LocalMessageParser.Parse(
+                "🎓 【升学讲座】重磅来袭！一战成硕，从这场讲座开始！\n\n📅 时间：11月12日（周四）16:00\n📍 地点：博文楼D406\n🎯 主题：考研留学最新形势数据分析与名校规划",
+                ctx);
+            Assert(real5.Items.Count == 1
+                   && real5.Items[0].Title.Contains("考研留学", StringComparison.Ordinal)
+                   && real5.Items[0].Location == "博文楼D406"
+                   && real5.Items[0].DueAt?.Month == 11 && real5.Items[0].DueAt?.Day == 12 && real5.Items[0].DueAt?.Hour == 16,
+                $"真实样本5解析不符：{real5.Items.FirstOrDefault()?.Title} / {real5.Items.FirstOrDefault()?.Location} / {real5.Items.FirstOrDefault()?.DueAt:O}");
+
+            var real6 = LocalMessageParser.Parse(
+                "各位同学：\n现将第四届全国大学生职业规划大赛我院相关安排通知给大家，请认真阅读、按要求完成：\n一、全员线上报名，11月10日截止",
+                ctx);
+            Assert(real6.Items.Count == 1
+                   && real6.Items[0].Title == "第四届全国大学生职业规划大赛"
+                   && real6.Items[0].DueAt?.Month == 11 && real6.Items[0].DueAt?.Day == 10,
+                $"真实样本6解析不符：{real6.Items.FirstOrDefault()?.Title} / {real6.Items.FirstOrDefault()?.DueAt:O}");
+
+            var real7 = LocalMessageParser.Parse(
+                "@所有人 形式与政策笔记，大家以word的形式发给我，word文件以学号+姓名命名\n提交时间：9月25号（星期天）23点前",
+                ctx);
+            Assert(real7.Items.Count == 1
+                   && real7.Items[0].Title.Contains("形式与政策笔记", StringComparison.Ordinal)
+                   && !real7.Items[0].Title.Contains("命名", StringComparison.Ordinal)
+                   && real7.Items[0].DueAt?.Month == 9 && real7.Items[0].DueAt?.Day == 25 && real7.Items[0].DueAt?.Hour == 23,
+                $"真实样本7解析不符：{real7.Items.FirstOrDefault()?.Title} / {real7.Items.FirstOrDefault()?.DueAt:O}");
+
+            // 4d. 零样本高难真实样本8（欢乐跑：报名名单 + 找某老师领物 + 否定着装约束从句，未写入训练集任何硬编码）
+            var real8 = LocalMessageParser.Parse(
+                "以上是欢乐跑报名名单，请以上同学到实验楼325找李慈玲老师领取号码牌，跨年欢乐跑活动将于本周六（26日）上午开跑，本次欢乐跑不设置统一服装，报名师生可自行做服装搭配，也可以穿往年欢乐跑服装，需注意将号码牌粘贴在腹前醒目位置。",
+                ctx);
+            Assert(real8.Items.Count == 1
+                   && real8.Items[0].Title.Contains("欢乐跑", StringComparison.Ordinal)
+                   && !real8.Items[0].Title.Contains("不设置", StringComparison.Ordinal)
+                   && !real8.Items[0].Title.Contains("服装", StringComparison.Ordinal)
+                   && real8.Items[0].Location == "实验楼325"
+                   && real8.Items[0].DueAt is not null,
+                $"真实样本8（欢乐跑）解析不符：{real8.Items.FirstOrDefault()?.Title} / {real8.Items.FirstOrDefault()?.Location} / {real8.Items.FirstOrDefault()?.DueAt:O}");
+
+            // 5. 剪贴板误报过滤 + 端侧轻量神经引擎推理验证
+            Assert(NeuralMessageTagger.IsAvailable && NeuralMessageTagger.Default is not null,
+                "嵌入式端侧轻量神经网络权重 smart_ner_v1.utner 必须可正常加载");
+            var nerUnseen = NeuralMessageTagger.Default!.Predict(
+                "@所有人 各位同学，下周三下午3-4节在崇德楼B305进行数字信号处理随堂测验，请带好学生证和计算器");
+            Assert(nerUnseen.ActionableProbability > 0.8f
+                   && nerUnseen.PrimaryLocation == "崇德楼B305"
+                   && nerUnseen.PrimaryTitle?.Contains("随堂测验", StringComparison.Ordinal) == true
+                   && nerUnseen.TimeExpressions.Count > 0,
+                $"端侧神经推理未见样本不符：act={nerUnseen.ActionableProbability:F2}, title={nerUnseen.PrimaryTitle}, loc={nerUnseen.PrimaryLocation}");
+            var nerChat = NeuralMessageTagger.Default.Predict("周末有没有一起拼车去高铁站的");
+            Assert(nerChat.ActionableProbability < 0.25f,
+                $"端侧神经推理应将拼车闲聊判为非通知，实际 act={nerChat.ActionableProbability:F2}");
+            Assert(r1.Engine == "neural+local" && real1.Engine == "neural+local",
+                $"本地解析应启用端侧神经引擎（neural+local），实际 {r1.Engine} / {real1.Engine}");
+
+            Assert(LocalMessageParser.LooksLikeActionableMessage("明天晚上7点在明德楼B201开班会", ctx),
+                "正常群通知应通过过滤");
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("https://example.com/abc", ctx),
+                "纯 URL 不应触发通知提示");
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("SF1234567890123", ctx),
+                "纯单号不应触发通知提示");
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("好的收到", ctx),
+                "短闲聊不应触发通知提示");
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("周末有没有一起拼车去高铁站的", ctx),
+                "闲聊问句不应触发通知提示");
+
+            // 5b. 大模型蒸馏真实口语语料后端侧 BERT 语义理解回归（调课改期 / 随口交学习通 / 取消与回顾与提问拦截）
+            var reschedule = LocalMessageParser.Parse(
+                "通知一下，原定周三下午的模电实验改到本周五晚上7点在机电实验楼312补上，大家别跑空了",
+                ctx);
+            Assert(reschedule.Items.Count == 1
+                   && reschedule.Items[0].Title.Contains("模电实验", StringComparison.Ordinal)
+                   && reschedule.Items[0].Location == "机电实验楼312"
+                   && reschedule.Items[0].DueAt?.DayOfWeek == DayOfWeek.Friday
+                   && reschedule.Items[0].DueAt?.Hour == 19,
+                $"调课改期应采纳新时间与新地点，实际：{reschedule.Items.FirstOrDefault()?.Title} / {reschedule.Items.FirstOrDefault()?.Location} / {reschedule.Items.FirstOrDefault()?.DueAt:O}");
+
+            var casualHw = LocalMessageParser.Parse(
+                "高数第三章课后习题明天课前交学习通哈，记得按学号命名",
+                ctx);
+            Assert(casualHw.Items.Count == 1
+                   && casualHw.Items[0].Title.Contains("高数第三章课后习题", StringComparison.Ordinal)
+                   && casualHw.Items[0].Location == "学习通"
+                   && casualHw.Items[0].Tags.Contains("作业", StringComparer.Ordinal),
+                $"口语交学习通作业解析不符：{casualHw.Items.FirstOrDefault()?.Title} / {casualHw.Items.FirstOrDefault()?.Location} / {string.Join(',', casualHw.Items.FirstOrDefault()?.Tags ?? [])}");
+
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("明天早八的户外体育课因为下大雨取消了，大家睡懒觉不用去操场了", ctx),
+                "取消课程通知不应误判为待办");
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("今天下午在报告厅举办的迎新晚会圆满结束，感谢各位工作人员！", ctx),
+                "已结束活动回顾不应误判为待办");
+            Assert(!LocalMessageParser.LooksLikeActionableMessage("请问一下大物实验报告是这周五交还是下周一交呀？", ctx),
+                "纯提问问句不应误判为待办");
+
+            // 5c. 带数字序号前缀的结构化字段公告（1.主办单位 / 2.活动时间 / 3.活动地点 不得误拆成 5 条）
+            var numberedKv = LocalMessageParser.Parse(
+                """
+                【南科大·珠科电信讲坛】专题讲座来啦！（有综测分！）
+                     为拓展师生学术科研视野，我校特邀南方科技大学罗丹教授，带来《主动可调谐液晶弹性体太赫兹/微波超表面》专题学术讲座。
+
+                 1.主办单位：电子信息工程学院
+                 2.活动时间：2026年12月2日（星期三）下午16:00
+                 3.活动地点：明德楼B108
+                 4.主讲人：南方科技大学电子与电气工程系党委书记 罗丹教授
+                 5.报名链接：https://f.wps.cn/g/db49K5OE/邀你填写「南科大·珠科电信讲坛报名」
+                """,
+                ctx);
+            Assert(numberedKv.Items.Count == 1
+                   && numberedKv.Items[0].Title.Contains("主动可调谐液晶弹性体太赫兹/微波超表面", StringComparison.Ordinal)
+                   && numberedKv.Items[0].Location == "明德楼B108"
+                   && numberedKv.Items[0].DueAt?.Year == 2026 && numberedKv.Items[0].DueAt?.Month == 12
+                   && numberedKv.Items[0].DueAt?.Day == 2 && numberedKv.Items[0].DueAt?.Hour == 16
+                   && numberedKv.Items[0].Tags.Contains("讲座", StringComparer.Ordinal),
+                $"带序号结构化字段公告解析不符：items={numberedKv.Items.Count}, title={numberedKv.Items.FirstOrDefault()?.Title}, loc={numberedKv.Items.FirstOrDefault()?.Location}, due={numberedKv.Items.FirstOrDefault()?.DueAt:O}");
+
+            // 6. OpenAI 兼容端点归一化与 JSON 响应解析（含 Markdown 代码块兼容）
+            Assert(OpenAiMessageParserService.NormalizeChatCompletionsEndpoint("https://api.deepseek.com")
+                   == "https://api.deepseek.com/v1/chat/completions", "DeepSeek 端点补全失败");
+            Assert(OpenAiMessageParserService.NormalizeChatCompletionsEndpoint("https://api.deepseek.com/v1")
+                   == "https://api.deepseek.com/v1/chat/completions", "DeepSeek /v1 端点补全失败");
+            Assert(OpenAiMessageParserService.NormalizeChatCompletionsEndpoint("http://127.0.0.1:11434/v1")
+                   == "http://127.0.0.1:11434/v1/chat/completions", "本机 Ollama 端点应放行");
+            AssertThrows<ArgumentException>(() =>
+                OpenAiMessageParserService.NormalizeChatCompletionsEndpoint("http://evil.example.com/v1"),
+                "非本机明文 HTTP 端点应被拒绝");
+
+            var fakeAiJson = """
+                ```json
+                {
+                  "items": [
+                    {
+                      "title": "模拟电子技术期末补考",
+                      "dueAt": "2027-01-06T14:30:00+08:00",
+                      "endAt": "2027-01-06T16:30:00+08:00",
+                      "location": "博文楼E305",
+                      "priority": "high",
+                      "tags": ["模拟电子技术", "考试"],
+                      "note": "携带学生证和无编程计算器",
+                      "isExam": true,
+                      "matchedTimeHint": "1月6日下午2点半到4点半"
+                    }
+                  ]
+                }
+                ```
+                """;
+            var aiItems = OpenAiMessageParserService.ParseAiJsonItems(fakeAiJson, "原消息", ctx);
+            Assert(aiItems.Count == 1 && aiItems[0].Title == "模拟电子技术期末补考"
+                   && aiItems[0].Location == "博文楼E305" && aiItems[0].LooksLikeExam
+                   && aiItems[0].EndAt?.Hour == 16 && aiItems[0].Priority == TodoPriority.High,
+                "AI JSON 解析结果应完整保留地点、结束时间、优先级与考试标识");
+
+            // 7. 自建待办 Location + EndAt 云同步往返
+            var manualList = new List<TodoItem>();
+            var remotePayload = JsonSerializer.SerializeToElement(
+                new CloudSyncManualTodoPayload
+                {
+                    Title = "年级大会",
+                    DueAtMs = new DateTimeOffset(2026, 12, 30, 14, 30, 0, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds(),
+                    EndAtMs = new DateTimeOffset(2026, 12, 30, 16, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds(),
+                    Location = "博文楼阶梯E303",
+                    Priority = "high",
+                    Tags = ["会议"],
+                    Note = "带学生证",
+                },
+                AppJsonContext.Default.CloudSyncManualTodoPayload);
+            var applied = CloudSyncEngine.ApplyRemoteManualTodoDelta(manualList, new CloudSyncRemoteChange
+            {
+                Kind = CloudSyncProtocol.KindManualTodo,
+                Id = "man-smart-test-1",
+                Rev = 1,
+                UpdatedAtMs = refNow.ToUnixTimeMilliseconds(),
+                Deleted = false,
+                Payload = remotePayload,
+            });
+            Assert(applied && manualList.Count == 1
+                   && manualList[0].Location == "博文楼阶梯E303"
+                   && manualList[0].EndAt is not null,
+                "云同步增量合并应完整还原自建待办的 Location 与 EndAt");
+        });
+
+        Check("公告附件：学习通/雨课堂解析、旧版兜底、缓存往返与增量保留", () =>
+        {
+            // 1. 学习通通知中心附件解析（att_clouddisk / att_file 嵌套 / att_pic / 正文内嵌链接 / 不误收 att_web）
+            var cxNoticeJson = """
+                {
+                  "notices": {
+                    "lastGetId": "id-last",
+                    "lastPage": 1,
+                    "list": [
+                      {
+                        "idCode": "N001",
+                        "title": "实验指导书与参考模板",
+                        "content": "请同学们下载附件并按模板提交。补充链接：https://noteyd.chaoxing.com/attachment/guide_extra.pdf",
+                        "createrName": "张老师",
+                        "sendTime": "2026-12-28 10:30:00",
+                        "isread": 0,
+                        "attachment": "[{\"att_clouddisk\":{\"name\":\"实验五指导书.pdf\",\"size\":1048576,\"objectId\":\"obj123456\"}},{\"att_file\":{\"att_clouddisk\":{\"fileName\":\"报告模板\",\"suffix\":\"docx\",\"fileSize\":\"25600\",\"downPath\":\"http://d0.ananas.chaoxing.com/download/doc999\"}}},{\"att_pic\":{\"imgUrl\":\"https://p.ananas.chaoxing.com/star3/origin/pic888.jpg\",\"name\":\"示意图.jpg\"}},{\"att_web\":{\"url\":\"https://mooc1.chaoxing.com/work/1\"}}]"
+                      }
+                    ]
+                  }
+                }
+                """;
+            var (cxNotices, _, _) = ChaoxingApiClient.ParseNotices(cxNoticeJson);
+            Assert(cxNotices.Count == 1, $"应解析出 1 条学习通通知，实际 {cxNotices.Count}");
+            var cxAtts = cxNotices[0].Attachments;
+            Assert(cxAtts is { Count: 4 }, $"学习通通知应提取 4 个附件（云盘+嵌套文件+图片+正文直链，不含 att_web），实际 {cxAtts?.Count}");
+            Assert(cxAtts![0].Name == "实验五指导书.pdf"
+                   && cxAtts[0].Url == "https://d0.ananas.chaoxing.com/download/obj123456"
+                   && cxAtts[0].FormatBadgeText == "PDF"
+                   && cxAtts[0].DisplaySizeText == "1 MB",
+                $"云盘附件解析异常：{cxAtts[0].Name} / {cxAtts[0].Url} / {cxAtts[0].DisplaySizeText}");
+            Assert(cxAtts[1].Name == "报告模板.docx"
+                   && cxAtts[1].Url == "https://d0.ananas.chaoxing.com/download/doc999",
+                $"嵌套 att_file 附件应补全后缀并升级 https：{cxAtts[1].Name} / {cxAtts[1].Url}");
+            Assert(cxAtts[2].IsImage && cxAtts[2].FormatBadgeText == "JPG",
+                "图片附件应正确标记 IsImage");
+            Assert(cxAtts[3].Url.Contains("noteyd.chaoxing.com/attachment/guide_extra.pdf", StringComparison.Ordinal),
+                "正文内嵌超星附件链接应一并提取");
+
+            // 2. 雨课堂新版公告详情（/v/discussion/v2/topic/{id}/）+ 旧版兜底（/v2/api/web/link/notice）
+            using var yktNew = YktClientWith((req, _) =>
+            {
+                Assert(req.RequestUri!.AbsolutePath == "/v/discussion/v2/topic/9004135/",
+                    $"新版公告详情路径错误：{req.RequestUri.AbsolutePath}");
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {
+                          "success": true,
+                          "data": {
+                            "topic": {
+                              "id": 9004135,
+                              "topic_name": "期末复习提纲",
+                              "publisher_name": "李教授",
+                              "content": {
+                                "text": "<p>请下载复习提纲。</p><p>重点看第3章&amp;第5章</p>",
+                                "accessory_list": [
+                                  {"file_name": "期末复习提纲.pdf", "file_size": 2097152, "file_url": "http://qn-sx.yuketang.cn/files/review#1.pdf"}
+                                ],
+                                "upload_images": [
+                                  "http://qn-sx.yuketang.cn/imgs/board.png"
+                                ]
+                              }
+                            }
+                          }
+                        }
+                        """),
+                };
+            });
+            var yktDetail = yktNew.GetAnnouncementDetailAsync(26109213, 9004135).GetAwaiter().GetResult();
+            Assert(yktDetail is not null && !yktDetail.IsLegacy, "新版雨课堂公告详情应成功解析");
+            Assert(yktDetail!.PublisherName == "李教授"
+                   && yktDetail.Text == "请下载复习提纲。\n重点看第3章&第5章",
+                $"雨课堂正文 HTML 清理异常：「{yktDetail.Text}」");
+            Assert(yktDetail.Attachments.Count == 2
+                   && yktDetail.Attachments[0].Name == "期末复习提纲.pdf"
+                   && yktDetail.Attachments[0].Url == "https://qn-sx.yuketang.cn/files/review%231.pdf"
+                   && yktDetail.Attachments[1].IsImage,
+                "雨课堂新版附件 URL 升级 https / # 转义与配图解析异常");
+
+            using var yktLegacy = YktClientWith((req, _) =>
+            {
+                if (req.RequestUri!.AbsolutePath.StartsWith("/v/discussion/v2/topic/", StringComparison.Ordinal))
+                    return new HttpResponseMessage(HttpStatusCode.NotFound) { Content = new StringContent("""{"errcode":404,"errmsg":"not found"}""") };
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {
+                          "errcode": 0,
+                          "data": {
+                            "title": "旧版公告",
+                            "content": "旧版正文",
+                            "user": {"name": "王老师"},
+                            "attachment": {"filelist": [{"fileName": "实验数据.xlsx", "fileSize": "45 KB", "fileUrl": "https://qn-sx.yuketang.cn/old.xlsx"}]},
+                            "pics": {"pics": []}
+                          }
+                        }
+                        """),
+                };
+            });
+            var legacyDetail = yktLegacy.GetAnnouncementDetailAsync(26109213, 777).GetAwaiter().GetResult();
+            Assert(legacyDetail is { IsLegacy: true, Attachments.Count: 1 }
+                   && legacyDetail.Attachments[0].Name == "实验数据.xlsx"
+                   && legacyDetail.Attachments[0].DisplaySizeText == "45 KB",
+                "新版 404 时应自动兜底旧版公告详情并解析 filelist");
+
+            // 3. 源生成 JSON 缓存往返 + SyncService 同步保留已加载正文与附件
+            var cachedAnn = new TodoItem
+            {
+                Id = "ann-100-500",
+                Kind = TodoKind.Announcement,
+                Title = "带附件公告",
+                CourseName = "通信原理",
+                ClassroomId = 100,
+                NoticeId = 9001,
+                Note = "发布人：李教授\n\n正文内容",
+                DetailLoaded = true,
+                Attachments = [.. yktDetail.Attachments],
+            };
+            var cacheJson = JsonSerializer.Serialize(new TodoCacheFile
+            {
+                SyncedAt = DateTimeOffset.Now,
+                Announcements = [cachedAnn],
+            }, AppJsonContext.Default.TodoCacheFile);
+            var roundTripped = JsonSerializer.Deserialize(cacheJson, AppJsonContext.Default.TodoCacheFile);
+            Assert(roundTripped is { Announcements.Count: 1 }
+                   && roundTripped.Announcements[0].DetailLoaded
+                   && roundTripped.Announcements[0].Attachments?.Count == 2,
+                "TodoCacheFile 源生成往返应完整保留 DetailLoaded 与 Attachments");
+
+            var fakeApi = new FakeYktApi(
+                [new YktCourse { ClassroomId = 100, Name = "通信原理", Term = 202601 }],
+                new Dictionary<long, List<YktActivity>>
+                {
+                    [100] = [new YktActivity { Id = 500, Type = YktActivityType.Announcement, Title = "带附件公告", CoursewareId = "9001" }],
+                });
+            var syncRes = new SyncService(fakeApi).SyncAsync(roundTripped).GetAwaiter().GetResult();
+            Assert(syncRes.Announcements.Count == 1
+                   && syncRes.Announcements[0].DetailLoaded
+                   && syncRes.Announcements[0].Note == cachedAnn.Note
+                   && syncRes.Announcements[0].Attachments?.Count == 2,
+                "SyncService 重新同步雨课堂公告时应保留已缓存的正文与附件");
+
+            // 4. 本地附件文件名消毒与防重名哈希
+            var pathA = MainViewModel.BuildLocalAttachmentPath("C:\\tmp", "https://a.example/1.pdf", "作业:要求?.pdf");
+            var pathB = MainViewModel.BuildLocalAttachmentPath("C:\\tmp", "https://a.example/2.pdf", "作业:要求?.pdf");
+            Assert(pathA != pathB && Path.GetExtension(pathA) == ".pdf" && !Path.GetFileName(pathA).Contains('?'),
+                $"附件路径消毒或防重名失败：{pathA} vs {pathB}");
+            Assert(MainViewModel.ResolveFinalAttachmentFileName("公告附件_1", "实训指南.docx") == "实训指南.docx",
+                "应优先采纳服务端 Content-Disposition 给出的真实文件名");
+        });
+
+        Check("已完成自动归档：天数归一化、时间基准判定与云配置往返", () =>
+        {
+            Assert(AppSettings.NormalizeCompletedAutoArchiveDays(-5) == 0, "负数天数应归一为 0（关闭）");
+            Assert(AppSettings.NormalizeCompletedAutoArchiveDays(0) == 0, "0 天应保持关闭");
+            Assert(AppSettings.NormalizeCompletedAutoArchiveDays(9999) == AppSettings.MaxCompletedAutoArchiveDays,
+                "超大天数应夹到上限");
+
+            var now = new DateTimeOffset(2026, 12, 30, 16, 0, 0, TimeSpan.FromHours(8));
+            var oldHomework = new TodoItem
+            {
+                Id = "hw-1-1",
+                Kind = TodoKind.Homework,
+                Title = "第一章作业",
+                DueAt = now.AddDays(-45),
+                Status = TodoStatus.Completed,
+            };
+            var recentHomework = new TodoItem
+            {
+                Id = "hw-1-2",
+                Kind = TodoKind.Homework,
+                Title = "第五章作业",
+                DueAt = now.AddDays(-10),
+                Status = TodoStatus.Completed,
+            };
+            var datelessManual = new TodoItem
+            {
+                Id = "man-no-date",
+                Kind = TodoKind.Custom,
+                Title = "无期限自建待办",
+            };
+            var oldExamWithEnd = new TodoItem
+            {
+                Id = "exam-jw-1",
+                Kind = TodoKind.Exam,
+                Title = "期中考试",
+                DueAt = now.AddDays(-31),
+                EndAt = now.AddDays(-31).AddHours(2),
+                Status = TodoStatus.Completed,
+            };
+
+            Assert(MainViewModel.IsCompletedItemArchived(oldHomework, 30, now), "45 天前已完成作业在 30 天阈值下应归档");
+            Assert(!MainViewModel.IsCompletedItemArchived(recentHomework, 30, now), "10 天前已完成作业不应归档");
+            Assert(!MainViewModel.IsCompletedItemArchived(oldHomework, 0, now), "关闭自动归档（0 天）时不应归档");
+            Assert(!MainViewModel.IsCompletedItemArchived(datelessManual, 30, now), "无任何时间基准的自建待办不应被强制归档");
+            Assert(MainViewModel.IsCompletedItemArchived(oldExamWithEnd, 30, now), "超过 30 天已结束考试应按 EndAt 自动归档");
+
+            var cfgJson = JsonSerializer.Serialize(new CloudSyncAppConfigPayload
+            {
+                CompletedAutoArchiveDays = 14,
+            }, AppJsonContext.Default.CloudSyncAppConfigPayload);
+            var cfgBack = JsonSerializer.Deserialize(cfgJson, AppJsonContext.Default.CloudSyncAppConfigPayload);
+            Assert(cfgBack?.CompletedAutoArchiveDays == 14, "云同步配置应完整往返 CompletedAutoArchiveDays");
         });
 
         await Task.CompletedTask.ConfigureAwait(false);

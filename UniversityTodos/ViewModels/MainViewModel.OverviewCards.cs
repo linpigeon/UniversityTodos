@@ -48,7 +48,7 @@ public sealed partial class MainViewModel
         ? "添加待办到「我的一天」…"
         : "快速添加自建待办…";
 
-    public bool ShowQuickFilterChips => IsSearching || SelectedNav?.Key is "myday" or "planned";
+    public bool ShowQuickFilterChips => !ShowPlannedCalendar && (IsSearching || SelectedNav?.Key is "myday" or "planned");
 
     [ObservableProperty]
     private string _quickSourceFilter = "all";
@@ -383,6 +383,9 @@ public sealed partial class MainViewModel
                 var hasCxUnread = EnableChaoxing && _cache.Any(i => i.Model.Source == TodoSource.Chaoxing && i.Kind == TodoKind.Announcement && !i.IsDone);
                 NavigateToPlatform(!hasYktUnread && hasCxUnread ? NavKeyChaoxing : NavKeyYkt, SubTabAnnouncement);
                 break;
+            case OverviewCardConfig.KindCalendar:
+                OpenPlannedCalendar();
+                break;
             case OverviewCardConfig.KindCustom:
                 if (PlatformUrlValidator.TryGetSafeWebUri(card.Config.TargetUrl, out var uri))
                 {
@@ -437,6 +440,9 @@ public sealed partial class MainViewModel
                 break;
             case OverviewCardConfig.KindAnnouncements:
                 PopulateAnnouncementsCard(card);
+                break;
+            case OverviewCardConfig.KindCalendar:
+                PopulateCalendarCard(card);
                 break;
             default:
                 PopulateCustomCard(card);
@@ -695,6 +701,75 @@ public sealed partial class MainViewModel
         card.TagText = unread > 0 ? "待查看" : "已全部阅读";
         card.Subtitle = unread > 0 ? "点击查看课程公告详情" : "当前没有未读课程公告";
         card.IsInteractive = true;
+    }
+
+    private void PopulateCalendarCard(OverviewCardViewModel card) =>
+        PopulateCalendarCardCore(card, DateOnly.FromDateTime(DateTime.Today));
+
+    internal static void PopulateCalendarCardCore(OverviewCardViewModel card, DateOnly today)
+    {
+        var snap = ChineseCalendarService.GetSnapshot(today);
+        card.Title = string.IsNullOrWhiteSpace(card.Config.Title) ? "节气与节假日" : card.Config.Title.Trim();
+        card.Glyph = "\uF073";
+        card.IsInteractive = true;
+
+        if (snap.TodayMilestone is { } hit)
+        {
+            card.PrimaryValue = hit.Name;
+            card.Unit = $"今天 · {today:M月d日}";
+            card.IsSuccess = true;
+            card.IsWarning = false;
+            card.TagText = string.IsNullOrEmpty(snap.LunarDateText)
+                ? $"今日{hit.KindLabel}"
+                : $"今日 · {snap.LunarDateText}";
+
+            var afterText = snap.Upcoming.Count > 0
+                ? "下个：" + string.Join(" · ", snap.Upcoming.Take(2)
+                    .Select(m => $"{m.Name}({m.Date:M/d}，{m.DaysUntil}天后)"))
+                : $"{today:M月d日} {snap.WeekdayText}";
+            card.Subtitle = afterText;
+            return;
+        }
+
+        if (snap.NextMilestone is { } next)
+        {
+            card.PrimaryValue = next.Name;
+            card.Unit = $"{next.DaysUntil} 天后 · {next.Date:M月d日}";
+            card.IsSuccess = next.Kind == CalendarMilestoneKind.LegalHoliday && next.DaysUntil <= 7;
+            card.IsWarning = next.Kind == CalendarMilestoneKind.LegalHoliday && next.DaysUntil <= 2;
+            card.TagText = string.IsNullOrEmpty(snap.LunarDateText)
+                ? $"{today:M/d} {snap.WeekdayText}"
+                : $"{snap.WeekdayText} · {snap.LunarDateText}";
+
+            var more = snap.Upcoming.Skip(1).Take(2)
+                .Select(m => $"{m.Name}({m.Date:M/d})")
+                .ToList();
+            card.Subtitle = more.Count > 0
+                ? $"之后：{string.Join(" · ", more)}"
+                : $"{today:M月d日} {snap.WeekdayText} · {next.KindLabel}";
+            return;
+        }
+
+        card.PrimaryValue = $"{today:M月d日}";
+        card.Unit = snap.WeekdayText;
+        card.IsSuccess = false;
+        card.IsWarning = false;
+        card.TagText = snap.LunarDateText;
+        card.Subtitle = "近期暂无节气或节假日";
+    }
+
+    private void ShowCalendarSnapshotToast(DateOnly today)
+    {
+        var snap = ChineseCalendarService.GetSnapshot(today);
+        var head = string.IsNullOrEmpty(snap.LunarDateText)
+            ? $"{today:M月d日} {snap.WeekdayText}"
+            : $"{today:M月d日} {snap.WeekdayText}({snap.LunarDateText})";
+        var parts = new List<string>(4);
+        if (snap.TodayMilestone is { } hit)
+            parts.Add($"今日{hit.Name}");
+        foreach (var m in snap.Upcoming.Take(3))
+            parts.Add($"{m.Name} {m.DaysUntil}天后");
+        ShowToast(parts.Count > 0 ? $"{head}｜{string.Join(" · ", parts)}" : head);
     }
 
     private static void PopulateCustomCard(OverviewCardViewModel card)

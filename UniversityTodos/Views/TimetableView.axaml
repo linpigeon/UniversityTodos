@@ -420,7 +420,6 @@
 
         <!-- 空状态卡片：直接落在 Grid.Column="1"（课块区域内），天然不会越界压住左侧节次列 -->
         <Border Grid.Column="1" Name="EmptyStateBox" Classes="tt-empty-card"
-                Background="{DynamicResource TodoCardBackground}"
                 BorderBrush="{DynamicResource TodoCardBorder}"
                 BorderThickness="1"
                 CornerRadius="18" Padding="18,16"

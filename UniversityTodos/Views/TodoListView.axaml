@@ -39,14 +39,37 @@
           <TextBlock Classes="icon" Text="&#xF0C9;" />
         </Button>
 
-        <StackPanel Grid.Column="1" Spacing="3">
+        <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
           <TextBlock Classes="sectionHeader" Text="{Binding ListTitle}"
                      TextTrimming="CharacterEllipsis" />
           <TextBlock Classes="faint" Text="{Binding ListSubtitle}"
+                     IsVisible="{Binding ListSubtitle, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                      TextTrimming="CharacterEllipsis" />
         </StackPanel>
 
         <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <!-- 「计划内」页头：列表 / 月历 分段切换（高对比卡片底 + 轻量图标，双端共用） -->
+          <Border Classes="cal-seg-shell" VerticalAlignment="Center"
+                  IsVisible="{Binding ShowPlannedViewSwitch}">
+            <StackPanel Orientation="Horizontal" Spacing="2">
+              <Button Classes="cal-seg" Classes.active="{Binding IsPlannedListMode}"
+                      Click="OnPlannedListModeClick"
+                      ToolTip.Tip="按时间顺序浏览计划内待办列表">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="icon" Text="&#xF0CA;" FontSize="11" VerticalAlignment="Center" />
+                  <TextBlock Text="列表" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+              <Button Classes="cal-seg" Classes.active="{Binding IsPlannedCalendarMode}"
+                      Click="OnPlannedCalendarModeClick"
+                      ToolTip.Tip="按月浏览农历、节气节假日、考试、作业与排课">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <TextBlock Classes="icon" Text="&#xF073;" FontSize="11" VerticalAlignment="Center" />
+                  <TextBlock Text="月历" VerticalAlignment="Center" />
+                </StackPanel>
+              </Button>
+            </StackPanel>
+          </Border>
           <!-- 桌面端搜索态快捷退出按钮（清除关键词，若从课表/设置等页面切入则自动返回原页） -->
           <Button Classes="outline" Click="OnClearSearchClick" Padding="10,6" FontSize="12"
                   ToolTip.Tip="清除搜索并返回原页面 (Esc)">
@@ -84,6 +107,7 @@
                           IsVisible="{Binding EnableUtilityModule}" />
                 <MenuItem Header="＋ 近期考试（实时）" Click="OnAddPresetExamsClick" />
                 <MenuItem Header="＋ 未读公告（实时）" Click="OnAddPresetAnnouncementsClick" />
+                <MenuItem Header="＋ 节气与节假日（实时）" Click="OnAddPresetCalendarClick" />
                 <Separator />
                 <MenuItem Header="自定义卡片 / 倒计时…" Click="OnAddCustomCardClick" />
                 <MenuItem Header="恢复默认 3 张卡片" Click="OnResetOverviewCardsClick" />
@@ -177,6 +201,38 @@
           </Grid>
         </Border>
 
+        <!-- 剪贴板微信群通知智能识别提示条（仅检测到可操作群消息时出现，可一键识别或忽略） -->
+        <Border Name="ClipboardSmartBanner"
+                CornerRadius="12" Padding="12,9"
+                Background="{DynamicResource TodoAccentSoft}"
+                BorderBrush="{DynamicResource TodoAccent}"
+                BorderThickness="1"
+                IsVisible="{Binding HasClipboardBanner}">
+          <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Classes="icon" Text="&#xF0EA;" FontSize="13.5"
+                       Foreground="{DynamicResource TodoAccent}"
+                       VerticalAlignment="Center" />
+            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+              <TextBlock Text="{Binding ClipboardBannerTitle}"
+                         FontSize="12.5" FontWeight="SemiBold"
+                         TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource TodoTextPrimary}" />
+              <TextBlock Text="{Binding ClipboardBannerDetail}"
+                         FontSize="11.5"
+                         TextTrimming="CharacterEllipsis"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
+            </StackPanel>
+            <Button Grid.Column="2" Classes="primary" Padding="10,5" FontSize="12"
+                    Content="识别导入" VerticalAlignment="Center"
+                    Click="OnOpenClipboardSmartImportClick" />
+            <Button Grid.Column="3" Classes="tool card-remove" Padding="5,3"
+                    Command="{Binding DismissClipboardBannerCommand}" VerticalAlignment="Center"
+                    ToolTip.Tip="忽略此条剪贴板内容">
+              <TextBlock Classes="icon" Text="&#xF00D;" FontSize="10" />
+            </Button>
+          </Grid>
+        </Border>
+
         <!-- 平台专页（雨课堂 / 学习通 / 批改网）二级小项切换条 -->
         <ItemsControl Name="PlatformSubTabsControl"
                       ItemsSource="{Binding ActivePlatformTabs}"
@@ -254,6 +310,7 @@
                           IsVisible="{Binding EnableUtilityModule}" />
                 <MenuItem Header="＋ 近期考试（实时）" Click="OnAddPresetExamsClick" />
                 <MenuItem Header="＋ 未读公告（实时）" Click="OnAddPresetAnnouncementsClick" />
+                <MenuItem Header="＋ 节气与节假日（实时）" Click="OnAddPresetCalendarClick" />
                 <Separator />
                 <MenuItem Header="恢复默认 3 张卡片" Click="OnResetOverviewCardsClick" />
               </MenuFlyout>
@@ -562,11 +619,41 @@
         </Border>
 
         <!-- 移动端「隐藏已勾选」已并入上方 M3 筛选胶囊行，这里不再重复占用一整行。 -->
+
+        <!-- 「已完成」自动归档分栏：默认只加载近期已完成实现秒开，点「已归档」按需查看历史记录，右侧可快捷调整归档天数 -->
+        <WrapPanel Name="CompletedArchiveBar"
+                   Orientation="Horizontal" ItemSpacing="8" LineSpacing="6"
+                   IsVisible="{Binding ShowCompletedArchiveBar}">
+          <Button Classes="m3-chip" Classes.active="{Binding !ViewingArchivedCompleted}"
+                  Content="{Binding RecentCompletedTabText}"
+                  Padding="12,5" FontSize="12"
+                  Click="OnShowRecentCompletedClick" />
+          <Button Classes="m3-chip" Classes.active="{Binding ViewingArchivedCompleted}"
+                  Content="{Binding ArchivedCompletedTabText}"
+                  IsVisible="{Binding HasArchivedCompleted}"
+                  Padding="12,5" FontSize="12"
+                  Click="OnShowArchivedCompletedClick" />
+          <Button Classes="m3-chip" Content="{Binding CompletedArchiveDaysButtonText}"
+                  Padding="11,5" FontSize="12"
+                  ToolTip.Tip="{Binding CompletedArchiveRuleHint}">
+            <Button.Flyout>
+              <MenuFlyout>
+                <MenuItem Header="超过 7 天自动归档" Tag="7" Click="OnQuickArchiveDaysClick" />
+                <MenuItem Header="超过 14 天自动归档" Tag="14" Click="OnQuickArchiveDaysClick" />
+                <MenuItem Header="超过 30 天自动归档（推荐）" Tag="30" Click="OnQuickArchiveDaysClick" />
+                <MenuItem Header="超过 60 天自动归档" Tag="60" Click="OnQuickArchiveDaysClick" />
+                <MenuItem Header="超过 90 天自动归档" Tag="90" Click="OnQuickArchiveDaysClick" />
+                <Separator />
+                <MenuItem Header="关闭自动归档（展示全部）" Tag="0" Click="OnQuickArchiveDaysClick" />
+              </MenuFlyout>
+            </Button.Flyout>
+          </Button>
+        </WrapPanel>
       </StackPanel>
 
-      <!-- ============ 待办圆角卡片列表（极简虚拟化：ScrollViewer + ItemsControl + CacheLength=2，零 ListBoxItem/CheckBox/Button 模板开销） ============ -->
-      <Grid Name="TodoListHost" Grid.Row="2">
-        <ScrollViewer Name="TodoItemsScroller"
+      <!-- ============ 待办圆角卡片列表（极简虚拟化：ScrollViewer + ItemsControl + CacheLength=0.5，降低切页首帧实例化开销） ============ -->
+      <Grid Name="TodoListHost" Grid.Row="2" RowDefinitions="*,Auto">
+        <ScrollViewer Grid.Row="0" Name="TodoItemsScroller"
                       IsVisible="{Binding List.HasItems}"
                       HorizontalScrollBarVisibility="Disabled"
                       VerticalScrollBarVisibility="Auto">
@@ -576,7 +663,7 @@
                         Padding="0,2,0,84">
             <ItemsControl.ItemsPanel>
               <ItemsPanelTemplate>
-                <VirtualizingStackPanel CacheLength="2" />
+                <VirtualizingStackPanel CacheLength="0.5" />
               </ItemsPanelTemplate>
             </ItemsControl.ItemsPanel>
             <ItemsControl.ItemTemplate>
@@ -686,6 +773,17 @@
             </ItemsControl.ItemTemplate>
           </ItemsControl>
         </ScrollViewer>
+
+        <!-- 已归档分批加载条：放在独立 Auto 行中，既不破坏上方 ScrollViewer 的有限高度虚拟化，又能随时加载下一批 -->
+        <Border Grid.Row="1"
+                IsVisible="{Binding HasMoreArchivedCompleted}"
+                Padding="16,6,16,12"
+                HorizontalAlignment="Center">
+          <Button Classes="outline"
+                  Content="{Binding LoadMoreArchivedButtonText}"
+                  Padding="16,6" FontSize="12"
+                  Click="OnLoadMoreArchivedClick" />
+        </Border>
       </Grid>
 
       <!-- 学习通网课列表（直连 ListBox 内置 ScrollViewer 虚拟化） -->
@@ -739,6 +837,10 @@
       <ContentControl Name="EmbeddedYktPptHost" Grid.Row="2"
                       IsVisible="{Binding ShowEmbeddedYktPpt}" />
 
+      <!-- 计划内 → 月历内嵌宿主（首次切到「月历」或点节气卡片时懒加载 CalendarMonthView） -->
+      <ContentControl Name="PlannedCalendarHost" Grid.Row="2"
+                      IsVisible="{Binding ShowPlannedCalendar}" />
+
       <!-- 空状态 -->
       <StackPanel Grid.Row="2" Classes="empty-state"
                   HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -754,14 +856,37 @@
                    Text="{Binding List.EmptyMessage}" />
       </StackPanel>
 
-      <!-- 双端统一右下角悬浮新建按钮（FAB）：仅在「我的一天」和「计划内」（非搜索态）出现 -->
-      <Border Name="MobileFabShell" Grid.Row="2" Classes="m3-fab-shell"
+      <!-- 双端统一右下角悬浮新建按钮（合并「新建待办」与「群消息智能识别」）：仅在「我的一天」和「计划内」（非搜索态）出现 -->
+      <Border Name="MobileFabShell" Grid.Row="2"
+              Classes="m3-fab-shell"
               HorizontalAlignment="Right" VerticalAlignment="Bottom"
-              Margin="0,0,20,20"
+              Margin="0,0,22,22"
               IsVisible="{Binding ShowQuickAddBar}">
-        <Button Name="MobileAddFab" Classes="m3-fab" Click="OnAddTodoClick"
-                ToolTip.Tip="新建待办">
+        <Button Name="MobileAddFab" Classes="m3-fab"
+                ToolTip.Tip="新建待办 / 从群消息智能识别 (Ctrl+Shift+V)">
           <TextBlock Classes="icon" Text="&#xF067;" />
+          <Button.Flyout>
+            <MenuFlyout Placement="TopEdgeAlignedRight">
+              <MenuItem Click="OnAddTodoClick">
+                <MenuItem.Header>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Classes="icon" Text="&#xF067;" FontSize="12"
+                               Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding AddTodoMenuLabel}" VerticalAlignment="Center" />
+                  </StackPanel>
+                </MenuItem.Header>
+              </MenuItem>
+              <MenuItem Click="OnSmartImportClick">
+                <MenuItem.Header>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBlock Classes="icon" Text="&#xF0EA;" FontSize="12"
+                               Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
+                    <TextBlock Text="从群消息智能识别…" VerticalAlignment="Center" />
+                  </StackPanel>
+                </MenuItem.Header>
+              </MenuItem>
+            </MenuFlyout>
+          </Button.Flyout>
         </Button>
       </Border>
 
@@ -769,14 +894,15 @@
       <Border Grid.Row="3" IsVisible="{Binding IsBusy}"
               Background="{DynamicResource TodoAccentSoft}" Padding="18,8">
         <StackPanel Orientation="Horizontal" Spacing="8">
-          <Grid Width="14" Height="14" VerticalAlignment="Center">
-            <Path Classes="sync-spin" Classes.spinning="{Binding IsBusy}"
-                  Width="13" Height="13" Stretch="Uniform"
-                  HorizontalAlignment="Center" VerticalAlignment="Center"
-                  RenderTransformOrigin="50%,50%"
-                  Fill="{DynamicResource TodoAccent}"
-                  Data="M 12,4 V 1 L 8,5 L 12,9 V 6 C 15.31,6 18,8.69 18,12 C 18,13.01 17.75,13.97 17.3,14.8 L 18.76,16.26 C 19.54,15.03 20,13.57 20,12 C 20,7.58 16.42,4 12,4 Z M 12,18 C 8.69,18 6,15.31 6,12 C 6,10.99 6.25,10.03 6.7,9.2 L 5.24,7.74 C 4.46,8.97 4,10.43 4,12 C 4,16.42 7.58,20 12,20 V 23 L 16,19 L 12,15 V 18 Z" />
-          </Grid>
+          <Viewbox Classes="sync-spin" Classes.spinning="{Binding IsBusy}"
+                   Width="14" Height="14" Stretch="Uniform"
+                   HorizontalAlignment="Center" VerticalAlignment="Center"
+                   RenderTransformOrigin="50%,50%">
+            <Canvas Width="24" Height="24">
+              <Path Fill="{DynamicResource TodoAccent}"
+                    Data="M 12,4 V 1 L 8,5 L 12,9 V 6 C 15.31,6 18,8.69 18,12 C 18,13.01 17.75,13.97 17.3,14.8 L 18.76,16.26 C 19.54,15.03 20,13.57 20,12 C 20,7.58 16.42,4 12,4 Z M 12,18 C 8.69,18 6,15.31 6,12 C 6,10.99 6.25,10.03 6.7,9.2 L 5.24,7.74 C 4.46,8.97 4,10.43 4,12 C 4,16.42 7.58,20 12,20 V 23 L 16,19 L 12,15 V 18 Z" />
+            </Canvas>
+          </Viewbox>
           <TextBlock Text="{Binding SyncStatus}" FontSize="12"
                      Foreground="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
         </StackPanel>

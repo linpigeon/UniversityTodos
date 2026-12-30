@@ -46,17 +46,24 @@ $env:AVALONIA_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_NOLOGO = '1'
 
-$outDir = Join-Path $root "publish\$Mode"
+$isWindowsTarget = $Runtime -like 'win-*'
+$outDir = if ($Runtime -eq 'win-x64') {
+    Join-Path $root "publish\$Mode"
+} else {
+    Join-Path $root "publish\$Mode-$Runtime"
+}
 
 # 只关闭确实占用本次输出目录的实例，避免误关 Visual Studio 调试进程或其它安装版本。
-$targetExe = Join-Path $outDir 'UniversityTodos.Desktop.exe'
-$running = Get-Process UniversityTodos.Desktop -ErrorAction SilentlyContinue | Where-Object {
-    try { $_.Path -eq $targetExe } catch { $false }
-}
-if ($running) {
-    Write-Host "== stopping $($running.Count) running instance(s) in $outDir ==" -ForegroundColor Yellow
-    $running | Stop-Process -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 800
+if ($isWindowsTarget) {
+    $targetExe = Join-Path $outDir 'UniversityTodos.Desktop.exe'
+    $running = Get-Process UniversityTodos.Desktop -ErrorAction SilentlyContinue | Where-Object {
+        try { $_.Path -eq $targetExe } catch { $false }
+    }
+    if ($running) {
+        Write-Host "== stopping $($running.Count) running instance(s) in $outDir ==" -ForegroundColor Yellow
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+        Start-Sleep -Milliseconds 800
+    }
 }
 
 if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
@@ -128,20 +135,15 @@ switch ($Mode) {
             # 注：NativeAOT 需要 ILCompiler 包与 MSVC 工具链，本离线环境做不了。
             '-p:PublishTrimmed=true',
             # 压缩单文件内嵌程序集以显著减小磁盘体积。
-            '-p:EnableCompressionInSingleFile=true',
-            # **裁剪会默认关掉内置 COM 互操作，必须显式打开**。
-            # 系统通知（toast）全程走手写 vtable 互操作（RoGetActivationFactory +
-            # Marshal.GetDelegateForFunctionPointer），依赖内置 COM 支持；
-            # 关掉后 WindowsNotifier 构造时抛
-            # NotSupportedException: Built-in COM has been disabled via a feature switch，
-            # 界面直接提示「系统通知不可用」，而**非裁剪构建完全正常**——
-            # 即只有分发包会坏、开发时看不出来（实测 v1.4.0 裁剪包踩到）。
-            # 参见 https://aka.ms/dotnet-illink/com
-            '-p:BuiltInComInteropSupport=true'
+            '-p:EnableCompressionInSingleFile=true'
         )
-        if (-not $NoR2R) {
-            # 预编译为 x64 原生镜像（ReadyToRun），明显加快 Windows 冷启动首帧速度。
-            $args += @('-p:PublishReadyToRun=true')
+        if ($isWindowsTarget) {
+            # **裁剪会默认关掉内置 COM 互操作，Windows 端必须显式打开**（WinRT toast / ShellLink 依赖它）。
+            $args += @('-p:BuiltInComInteropSupport=true')
+            if (-not $NoR2R) {
+                # 预编译为 x64 原生镜像（ReadyToRun），明显加快 Windows 冷启动首帧速度。
+                $args += @('-p:PublishReadyToRun=true')
+            }
         }
     }
 }

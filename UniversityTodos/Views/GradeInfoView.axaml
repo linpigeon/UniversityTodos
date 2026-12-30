@@ -32,19 +32,26 @@
         <StackPanel Spacing="10">
           <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
             <StackPanel Grid.Column="0" Spacing="2">
-              <TextBlock Text="平均绩点" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
-              <TextBlock Text="{Binding GradeInfo.WeightedGradePointText}" FontSize="22" FontWeight="SemiBold"
+              <TextBlock Text="本学期绩点" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock Text="{Binding GradeInfo.TermWeightedGradePointText}" FontSize="22" FontWeight="SemiBold"
                          Foreground="{DynamicResource TodoAccent}" />
+              <TextBlock Text="{Binding GradeInfo.OverallWeightedGradePointSubText}" FontSize="11"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         IsVisible="{Binding GradeInfo.OverallWeightedGradePointSubText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
 
             <StackPanel Grid.Column="1" Spacing="2">
-              <TextBlock Text="平均分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
+              <TextBlock Text="本学期平均分" FontSize="11.5" Foreground="{DynamicResource TodoTextSecondary}" />
               <StackPanel Orientation="Horizontal" Spacing="2">
-                <TextBlock Text="{Binding GradeInfo.AverageScoreValueText}" FontSize="22" FontWeight="SemiBold"
+                <TextBlock Text="{Binding GradeInfo.TermAverageScoreValueText}" FontSize="22" FontWeight="SemiBold"
                            Foreground="{DynamicResource TodoAccent}" />
                 <TextBlock Text="分" FontSize="11.5" VerticalAlignment="Bottom" Margin="0,0,0,3"
+                           IsVisible="{Binding GradeInfo.HasTermAverageScore}"
                            Foreground="{DynamicResource TodoTextSecondary}" />
               </StackPanel>
+              <TextBlock Text="{Binding GradeInfo.OverallAverageScoreSubText}" FontSize="11"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         IsVisible="{Binding GradeInfo.OverallAverageScoreSubText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
 
             <StackPanel Grid.Column="2" Spacing="2">
@@ -56,6 +63,9 @@
                            VerticalAlignment="Bottom" Margin="0,0,0,3"
                            Foreground="{DynamicResource TodoTextTertiary}" />
               </StackPanel>
+              <TextBlock Text="{Binding GradeInfo.TermEarnedCreditsSubText}" FontSize="11"
+                         Foreground="{DynamicResource TodoTextTertiary}"
+                         IsVisible="{Binding GradeInfo.TermEarnedCreditsSubText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
             </StackPanel>
           </Grid>
 

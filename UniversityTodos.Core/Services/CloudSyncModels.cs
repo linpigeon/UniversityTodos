@@ -807,6 +807,14 @@ public sealed class CloudSyncManualTodoPayload
 
     [JsonPropertyName("note")]
     public string Note { get; set; } = string.Empty;
+
+    [JsonPropertyName("location")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Location { get; set; }
+
+    [JsonPropertyName("endAtMs")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public long? EndAtMs { get; set; }
 }
 
 public sealed class CloudSyncLocalFlagPayload
@@ -1086,6 +1094,9 @@ public sealed class CloudSyncAppConfigPayload
 
     [JsonPropertyName("listSortModeIndex")]
     public int? ListSortModeIndex { get; set; }
+
+    [JsonPropertyName("completedAutoArchiveDays")]
+    public int? CompletedAutoArchiveDays { get; set; }
 
     [JsonPropertyName("autoRefreshMinutes")]
     public int? AutoRefreshMinutes { get; set; }

@@ -2,125 +2,188 @@
 
 /**
  * 零外部依赖的统一云服务 Web 管理面板（GET /admin）。
- * - 经典侧边栏 + 顶栏 + 分页视图管理面板架构（总览 / 用户管理 / 设备会话 / 云同步 / 云推送 / 账号安全）；
- * - 完整用户管理：筛选与搜索、管理员新建用户、审批/拒绝（含来源设备）、查看用户设备、重置密码、角色切换、启停、删除（可选清数据）；
- * - 全部动态内容仅通过 DOM textContent 渲染，零外链，兼容严格 CSP 与暗黑模式。
+ * - Win11 Fluent 2 × Bento 视觉语言（浅色暖灰 / 深色炭灰 Mica 毛玻璃 + 单一强调蓝 + 左侧指示条导航 + Bento 概览网格）；
+ * - 严格区分「客户端设备管理」与「浏览器控制台登录记录（仅作记录）」；
+ * - 完整保留：用户管理（筛选/搜索/新建/审批/拒绝/设备/改密/角色/启停/删除）、一次性配对码、注册待审批票据自动领令牌、
+ *   设备测试推送/重命名/踢出、云推送服务分配与陈旧设备清理、账号安全与旧令牌认领、实时 SSE 观察者无刷新跳动；
+ * - 全部动态内容仅通过 DOM textContent 渲染，零外链，兼容严格 CSP。
  */
 function renderAdminHtml() {
   return `<!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="auto">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UniversityTodos 统一云服务控制台</title>
 <style>
-  :root {
-    --bg: #f3f5f9;
-    --sidebar-bg: #ffffff;
-    --card: #ffffff;
-    --surface: #f8fafc;
-    --border: #e5e7eb;
-    --border-strong: #d1d5db;
-    --text: #0f172a;
-    --text-2: #475569;
-    --muted: #64748b;
-    --accent: #2563eb;
-    --accent-hover: #1d4ed8;
-    --accent-soft: #eff6ff;
-    --ok: #15803d;
-    --ok-bg: #dcfce7;
-    --warn: #b45309;
-    --warn-bg: #fef3c7;
-    --err: #dc2626;
-    --err-bg: #fee2e2;
-    --neutral-bg: #f1f5f9;
-    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
-    --shadow-md: 0 10px 30px rgba(15, 23, 42, 0.12);
+  :root,
+  html[data-theme="light"] {
+    --bg: #FAF9F8;
+    --bg-glow: radial-gradient(circle at 10% 6%, rgba(37, 100, 207, 0.11), transparent 42%),
+               radial-gradient(circle at 90% 14%, rgba(96, 165, 250, 0.09), transparent 38%),
+               radial-gradient(circle at 50% 100%, rgba(37, 100, 207, 0.05), transparent 45%);
+    --sidebar-bg: rgba(243, 242, 241, 0.82);
+    --topbar-bg: rgba(250, 249, 248, 0.78);
+    --card: rgba(255, 255, 255, 0.84);
+    --card-solid: #FFFFFF;
+    --surface: rgba(243, 242, 241, 0.72);
+    --hover: rgba(240, 239, 238, 0.9);
+    --border: rgba(229, 227, 225, 0.95);
+    --border-strong: rgba(200, 198, 196, 0.95);
+    --text: #1B1B1B;
+    --text-2: #5C5C5C;
+    --muted: #8A8886;
+    --accent: #2564CF;
+    --accent-hover: #1B4EA8;
+    --accent-soft: #E8F0FD;
+    --accent-soft-hover: #D6E4FB;
+    --ok: #107C10;
+    --ok-bg: #DFF6DD;
+    --warn: #9D5D00;
+    --warn-bg: #FFF4CE;
+    --err: #C42B1C;
+    --err-bg: #FDE7E9;
+    --neutral-bg: rgba(235, 234, 232, 0.78);
+    --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.035), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    --shadow-md: 0 14px 36px rgba(0, 0, 0, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+    --blur: blur(20px);
     --radius: 12px;
-    --sidebar-w: 244px;
+    --sidebar-w: 248px;
   }
   @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0b1120;
-      --sidebar-bg: #0f172a;
-      --card: #111c33;
-      --surface: #16223d;
-      --border: #1e293b;
-      --border-strong: #334155;
-      --text: #f1f5f9;
-      --text-2: #cbd5e1;
-      --muted: #94a3b8;
-      --accent: #3b82f6;
-      --accent-hover: #60a5fa;
-      --accent-soft: rgba(59, 130, 246, 0.16);
-      --ok: #4ade80;
-      --ok-bg: rgba(34, 197, 94, 0.16);
-      --warn: #fbbf24;
-      --warn-bg: rgba(245, 158, 11, 0.18);
-      --err: #f87171;
-      --err-bg: rgba(239, 68, 68, 0.18);
-      --neutral-bg: #1e293b;
-      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
-      --shadow-md: 0 16px 40px rgba(0, 0, 0, 0.5);
+    html[data-theme="auto"] {
+      --bg: #1C1C1C;
+      --bg-glow: radial-gradient(circle at 12% 8%, rgba(76, 141, 255, 0.15), transparent 44%),
+                 radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.08), transparent 40%),
+                 radial-gradient(circle at 50% 100%, rgba(76, 141, 255, 0.06), transparent 45%);
+      --sidebar-bg: rgba(38, 38, 38, 0.84);
+      --topbar-bg: rgba(31, 31, 31, 0.78);
+      --card: rgba(46, 46, 46, 0.78);
+      --card-solid: #2B2B2B;
+      --surface: rgba(56, 56, 56, 0.68);
+      --hover: rgba(62, 62, 62, 0.9);
+      --border: rgba(255, 255, 255, 0.09);
+      --border-strong: rgba(255, 255, 255, 0.17);
+      --text: #FFFFFF;
+      --text-2: #D2D0CE;
+      --muted: #9E9C9A;
+      --accent: #4C8DFF;
+      --accent-hover: #6FA5FF;
+      --accent-soft: rgba(76, 141, 255, 0.18);
+      --accent-soft-hover: rgba(76, 141, 255, 0.26);
+      --ok: #6CCB5F;
+      --ok-bg: rgba(108, 203, 95, 0.16);
+      --warn: #FCE100;
+      --warn-bg: rgba(252, 225, 0, 0.14);
+      --err: #F1707B;
+      --err-bg: rgba(241, 112, 123, 0.16);
+      --neutral-bg: rgba(255, 255, 255, 0.07);
+      --shadow-sm: 0 4px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+      --shadow-md: 0 18px 46px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
     }
   }
+  html[data-theme="dark"] {
+    --bg: #1C1C1C;
+    --bg-glow: radial-gradient(circle at 12% 8%, rgba(76, 141, 255, 0.15), transparent 44%),
+               radial-gradient(circle at 88% 18%, rgba(56, 189, 248, 0.08), transparent 40%),
+               radial-gradient(circle at 50% 100%, rgba(76, 141, 255, 0.06), transparent 45%);
+    --sidebar-bg: rgba(38, 38, 38, 0.84);
+    --topbar-bg: rgba(31, 31, 31, 0.78);
+    --card: rgba(46, 46, 46, 0.78);
+    --card-solid: #2B2B2B;
+    --surface: rgba(56, 56, 56, 0.68);
+    --hover: rgba(62, 62, 62, 0.9);
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.17);
+    --text: #FFFFFF;
+    --text-2: #D2D0CE;
+    --muted: #9E9C9A;
+    --accent: #4C8DFF;
+    --accent-hover: #6FA5FF;
+    --accent-soft: rgba(76, 141, 255, 0.18);
+    --accent-soft-hover: rgba(76, 141, 255, 0.26);
+    --ok: #6CCB5F;
+    --ok-bg: rgba(108, 203, 95, 0.16);
+    --warn: #FCE100;
+    --warn-bg: rgba(252, 225, 0, 0.14);
+    --err: #F1707B;
+    --err-bg: rgba(241, 112, 123, 0.16);
+    --neutral-bg: rgba(255, 255, 255, 0.07);
+    --shadow-sm: 0 4px 18px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    --shadow-md: 0 18px 46px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  }
+
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
-    background: var(--bg);
+    font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+    background-color: var(--bg);
+    background-image: var(--bg-glow);
+    background-attachment: fixed;
     color: var(--text);
     line-height: 1.5;
     font-size: 13.5px;
+    -webkit-font-smoothing: antialiased;
   }
   .hidden { display: none !important; }
-  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .mono { font-family: "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+  .tabular { font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); font-size: 12px; }
   .ok-text { color: var(--ok); font-size: 12px; margin-top: 8px; }
   .err-text { color: var(--err); font-size: 12px; margin-top: 8px; word-break: break-word; }
 
-  /* 通用控件 */
+  /* Fluent 控件 */
   input[type="text"], input[type="password"], select {
     width: 100%;
-    padding: 9px 12px;
+    padding: 8.5px 12px;
     border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--surface);
+    border-bottom: 1.5px solid var(--border-strong);
+    border-radius: 7px;
+    background: var(--card);
     color: var(--text);
     font-size: 13px;
     outline: none;
-    transition: border-color 0.15s, box-shadow 0.15s;
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
   }
   input[type="text"]:focus, input[type="password"]:focus, select:focus {
     border-color: var(--accent);
+    border-bottom-color: var(--accent);
     box-shadow: 0 0 0 3px var(--accent-soft);
+    background: var(--card-solid);
   }
   button {
     display: inline-flex;
     align-items: center;
     justify-content: center;
     gap: 6px;
-    padding: 8px 14px;
-    border-radius: 8px;
+    padding: 7.5px 13px;
+    border-radius: 7px;
     border: 1px solid var(--border);
     background: var(--card);
     color: var(--text);
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s, opacity 0.12s;
+    transition: background 0.14s, border-color 0.14s, transform 0.1s, opacity 0.14s;
     white-space: nowrap;
   }
-  button:hover:not(:disabled) { background: var(--surface); border-color: var(--border-strong); }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:hover:not(:disabled) { background: var(--hover); border-color: var(--border-strong); }
+  button:active:not(:disabled) { transform: scale(0.98); }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #FFFFFF;
+    box-shadow: 0 2px 8px rgba(37, 100, 207, 0.24);
+  }
   button.primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
-  button.danger { color: var(--err); border-color: rgba(220, 38, 38, 0.35); background: transparent; }
+  button.danger { color: var(--err); border-color: rgba(196, 43, 28, 0.35); background: transparent; }
   button.danger:hover:not(:disabled) { background: var(--err-bg); border-color: var(--err); }
-  button.danger-solid { background: var(--err); border-color: var(--err); color: #fff; }
+  button.danger-solid { background: var(--err); border-color: var(--err); color: #FFFFFF; }
   button.ghost { background: transparent; border-color: transparent; }
-  button.ghost:hover:not(:disabled) { background: var(--neutral-bg); }
-  button.sm { padding: 5px 10px; font-size: 12px; border-radius: 7px; }
-  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  button.ghost:hover:not(:disabled) { background: var(--neutral-bg); border-color: transparent; }
+  button.sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+
   .badge {
     display: inline-flex;
     align-items: center;
@@ -129,26 +192,43 @@ function renderAdminHtml() {
     border-radius: 999px;
     font-size: 11.5px;
     font-weight: 600;
-    line-height: 1.4;
+    line-height: 1.45;
   }
   .b-ok { background: var(--ok-bg); color: var(--ok); }
   .b-warn { background: var(--warn-bg); color: var(--warn); }
   .b-err { background: var(--err-bg); color: var(--err); }
   .b-accent { background: var(--accent-soft); color: var(--accent); }
-  .b-muted { background: var(--neutral-bg); color: var(--muted); }
-  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+  .b-muted { background: var(--neutral-bg); color: var(--text-2); }
+
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
   .dot-ok { background: var(--ok); }
   .dot-warn { background: var(--warn); }
   .dot-err { background: var(--err); }
   .dot-muted { background: var(--muted); }
+  .dot-pulse {
+    background: var(--ok);
+    box-shadow: 0 0 0 0 rgba(108, 203, 95, 0.55);
+    animation: pulse 2.4s infinite;
+  }
+  @keyframes pulse {
+    0% { box-shadow: 0 0 0 0 rgba(108, 203, 95, 0.55); }
+    70% { box-shadow: 0 0 0 7px rgba(108, 203, 95, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(108, 203, 95, 0); }
+  }
+  .rev-pop { animation: revPop 0.5s ease; }
+  @keyframes revPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.14); color: var(--accent); }
+    100% { transform: scale(1); }
+  }
 
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
   .between { justify-content: space-between; }
   .field { margin-bottom: 12px; }
-  .field label { display: block; font-size: 12px; font-weight: 500; color: var(--text-2); margin-bottom: 5px; }
+  .field label { display: block; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 5px; }
   label.check-row { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); cursor: pointer; user-select: none; }
 
-  /* 登录 / 注册页 */
+  /* 登录 / 注册页（Acrylic 居中卡） */
   .auth-view {
     min-height: 100vh;
     display: flex;
@@ -156,57 +236,63 @@ function renderAdminHtml() {
     align-items: center;
     justify-content: center;
     padding: 24px 16px;
+    position: relative;
   }
+  .auth-theme-bar { position: fixed; top: 16px; right: 16px; z-index: 10; }
   .auth-card {
     width: 100%;
-    max-width: 440px;
+    max-width: 380px;
     background: var(--card);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
     border-radius: 16px;
-    padding: 26px 26px 22px;
+    padding: 28px 26px 22px;
     box-shadow: var(--shadow-md);
   }
-  .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .auth-brand { display: flex; align-items: center; gap: 12px; margin-bottom: 20px; }
   .brand-logo {
     width: 38px;
     height: 38px;
     border-radius: 10px;
-    background: var(--accent);
-    color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+    color: #FFFFFF;
     display: flex;
     align-items: center;
     justify-content: center;
     font-weight: 800;
-    font-size: 16px;
+    font-size: 15px;
+    letter-spacing: -0.02em;
     flex-shrink: 0;
+    box-shadow: 0 4px 12px rgba(37, 100, 207, 0.28);
   }
   .auth-brand h1 { margin: 0; font-size: 17px; font-weight: 700; }
-  .auth-brand .sub { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .auth-brand .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
   .seg-tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 4px;
     padding: 4px;
     background: var(--neutral-bg);
-    border-radius: 10px;
+    border-radius: 9px;
     margin-bottom: 18px;
   }
   .seg-tab {
     border: 0;
     background: transparent;
-    color: var(--muted);
+    color: var(--text-2);
     font-weight: 600;
     padding: 7px 12px;
-    border-radius: 7px;
+    border-radius: 6px;
   }
   .seg-tab.active {
-    background: var(--card);
+    background: var(--card-solid);
     color: var(--text);
     box-shadow: var(--shadow-sm);
   }
   .pending-box {
     background: var(--warn-bg);
-    border: 1px solid rgba(217, 119, 6, 0.28);
+    border: 1px solid rgba(157, 93, 0, 0.28);
     border-radius: 10px;
     padding: 12px 14px;
     margin-bottom: 16px;
@@ -214,14 +300,13 @@ function renderAdminHtml() {
   details { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 12px; }
   summary { cursor: pointer; font-size: 12px; color: var(--muted); user-select: none; }
 
-  /* 管理面板主壳 */
-  .app-shell {
-    display: flex;
-    min-height: 100vh;
-  }
+  /* Fluent 2 主工作区壳 */
+  .app-shell { display: flex; min-height: 100vh; }
   .sidebar {
     width: var(--sidebar-w);
     background: var(--sidebar-bg);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border-right: 1px solid var(--border);
     display: flex;
     flex-direction: column;
@@ -230,37 +315,33 @@ function renderAdminHtml() {
     bottom: 0;
     left: 0;
     z-index: 40;
-    transition: transform 0.2s ease;
+    transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
   }
   .sidebar-head {
-    padding: 18px 18px 14px;
+    padding: 18px 16px 14px;
     display: flex;
     align-items: center;
     gap: 10px;
     border-bottom: 1px solid var(--border);
   }
-  .sidebar-head .brand-logo { width: 32px; height: 32px; border-radius: 9px; font-size: 14px; }
-  .sidebar-title { font-size: 14px; font-weight: 700; line-height: 1.25; }
-  .sidebar-sub { font-size: 11px; color: var(--muted); }
-  .sidebar-nav {
-    flex: 1;
-    overflow-y: auto;
-    padding: 12px 10px;
-  }
+  .sidebar-head .brand-logo { width: 32px; height: 32px; border-radius: 8px; font-size: 13px; }
+  .sidebar-title { font-size: 14px; font-weight: 700; line-height: 1.2; }
+  .sidebar-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+  .sidebar-nav { flex: 1; overflow-y: auto; padding: 10px 10px; }
   .nav-group-label {
     font-size: 11px;
     font-weight: 600;
     color: var(--muted);
-    text-transform: uppercase;
     letter-spacing: 0.04em;
-    padding: 10px 10px 6px;
+    padding: 12px 12px 6px;
   }
   .nav-item {
+    position: relative;
     width: 100%;
     justify-content: space-between;
-    padding: 9px 12px;
-    margin-bottom: 3px;
-    border-radius: 9px;
+    padding: 8.5px 12px;
+    margin-bottom: 2px;
+    border-radius: 7px;
     border: 0;
     background: transparent;
     color: var(--text-2);
@@ -268,17 +349,32 @@ function renderAdminHtml() {
     font-weight: 500;
     text-align: left;
   }
-  .nav-item:hover { background: var(--neutral-bg); color: var(--text); }
-  .nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .nav-item:hover:not(:disabled) { background: var(--hover); color: var(--text); border-color: transparent; }
+  .nav-item.active {
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .nav-item.active::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 7px;
+    bottom: 7px;
+    width: 3px;
+    border-radius: 99px;
+    background: var(--accent);
+  }
   .nav-item-left { display: inline-flex; align-items: center; gap: 9px; }
-  .nav-icon { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.85; }
+  .nav-ico { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .nav-count {
     font-size: 11px;
     font-weight: 700;
     padding: 1px 7px;
     border-radius: 999px;
     background: var(--neutral-bg);
-    color: var(--muted);
+    color: var(--text-2);
+    font-variant-numeric: tabular-nums;
   }
   .nav-count.alert { background: var(--warn-bg); color: var(--warn); }
 
@@ -295,8 +391,8 @@ function renderAdminHtml() {
     width: 32px;
     height: 32px;
     border-radius: 50%;
-    background: var(--accent);
-    color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-hover));
+    color: #FFFFFF;
     font-weight: 700;
     font-size: 13px;
     display: flex;
@@ -319,7 +415,9 @@ function renderAdminHtml() {
     position: sticky;
     top: 0;
     z-index: 20;
-    background: var(--card);
+    background: var(--topbar-bg);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border-bottom: 1px solid var(--border);
     padding: 12px 24px;
     display: flex;
@@ -328,19 +426,17 @@ function renderAdminHtml() {
     gap: 12px;
   }
   .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .page-title { margin: 0; font-size: 17px; font-weight: 700; }
+  .page-title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
   .page-sub { font-size: 12px; color: var(--muted); }
   .menu-btn { display: none; padding: 6px 9px; }
 
-  .content {
-    padding: 20px 24px 48px;
-    max-width: 1240px;
-    width: 100%;
-  }
+  .content { padding: 20px 24px 52px; max-width: 1260px; width: 100%; }
 
-  /* 卡片与统计 */
+  /* Bento 卡片与统计 */
   .card {
     background: var(--card);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 18px 20px;
@@ -362,49 +458,74 @@ function renderAdminHtml() {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 14px 16px;
+    padding: 13px 16px;
     border-radius: var(--radius);
     border: 1px solid var(--accent);
     background: var(--accent-soft);
     margin-bottom: 16px;
   }
-  .banner.warn {
-    border-color: rgba(217, 119, 6, 0.45);
-    background: var(--warn-bg);
-  }
+  .banner.warn { border-color: rgba(157, 93, 0, 0.42); background: var(--warn-bg); }
 
+  .bento-grid {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+  .bento-hero {
+    grid-column: span 4;
+    background: linear-gradient(135deg, var(--accent-soft), var(--card));
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 18px 20px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 128px;
+  }
+  .bento-stat {
+    grid-column: span 2;
+    background: var(--card);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 15px 16px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    min-height: 128px;
+  }
   .kpi-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
     gap: 12px;
     margin-bottom: 16px;
   }
   .kpi {
     background: var(--card);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
     border: 1px solid var(--border);
     border-radius: var(--radius);
     padding: 15px 16px;
     box-shadow: var(--shadow-sm);
   }
-  .kpi-label { font-size: 12px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; }
-  .kpi-val { font-size: 24px; font-weight: 750; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kpi-label { font-size: 12px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .kpi-val { font-size: 26px; font-weight: 750; margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .kpi-val.accent { color: var(--accent); }
   .kpi-foot { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
 
   .two-col {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
     gap: 16px;
   }
 
   /* 筛选条与表格 */
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 14px;
-  }
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
   .filter-pills { display: flex; flex-wrap: wrap; gap: 6px; }
   .pill {
     padding: 5px 11px;
@@ -421,31 +542,26 @@ function renderAdminHtml() {
     color: var(--accent);
     font-weight: 600;
   }
-  .search-input { width: 220px !important; padding: 7px 11px !important; }
+  .search-input { width: 230px !important; padding: 7px 11px !important; }
 
   .table-wrap { width: 100%; overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
   th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   th { color: var(--muted); font-weight: 600; font-size: 12px; background: var(--surface); white-space: nowrap; }
-  tbody tr:hover { background: var(--surface); }
+  tbody tr:hover { background: var(--hover); }
   tbody tr:last-child td { border-bottom: 0; }
   .empty-state { text-align: center; padding: 28px 16px; color: var(--muted); font-size: 13px; }
 
-  /* 推送设备卡片 */
+  /* 推送设备卡片与信号灯条 */
   .device-card {
     border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 14px 16px;
+    border-radius: 11px;
+    padding: 15px 16px;
     margin-bottom: 12px;
     background: var(--surface);
   }
-  .device-card.disabled-card {
-    opacity: 0.72;
-    border-style: dashed;
-  }
-  .device-card.stale-card {
-    border-color: #f59e0b;
-  }
+  .device-card.disabled-card { opacity: 0.72; border-style: dashed; }
+  .device-card.stale-card { border-color: var(--warn); }
   .source-grid {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
@@ -460,11 +576,13 @@ function renderAdminHtml() {
     font-size: 12px;
   }
 
-  /* 弹窗 Modal */
+  /* 弹窗 Modal（不透明高对比表面） */
   .modal-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.55);
+    background: rgba(0, 0, 0, 0.48);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
     z-index: 80;
     display: flex;
     align-items: center;
@@ -474,13 +592,13 @@ function renderAdminHtml() {
   .modal {
     width: 100%;
     max-width: 500px;
-    background: var(--card);
-    border: 1px solid var(--border);
+    background: var(--card-solid);
+    border: 1px solid var(--border-strong);
     border-radius: 14px;
     box-shadow: var(--shadow-md);
     overflow: hidden;
   }
-  .modal.wide { max-width: 680px; }
+  .modal.wide { max-width: 720px; }
   .modal-head {
     padding: 15px 18px;
     border-bottom: 1px solid var(--border);
@@ -522,9 +640,9 @@ function renderAdminHtml() {
   }
   .toast {
     pointer-events: auto;
-    background: var(--card);
+    background: var(--card-solid);
     color: var(--text);
-    border: 1px solid var(--border);
+    border: 1px solid var(--border-strong);
     border-left: 4px solid var(--accent);
     border-radius: 10px;
     padding: 10px 14px;
@@ -534,12 +652,11 @@ function renderAdminHtml() {
   .toast.ok { border-left-color: var(--ok); }
   .toast.err { border-left-color: var(--err); }
 
-  /* 移动端抽屉遮罩 */
-  .drawer-mask {
-    position: fixed;
-    inset: 0;
-    background: rgba(15, 23, 42, 0.45);
-    z-index: 35;
+  /* 移动端抽屉与 Bento 响应式 */
+  .drawer-mask { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.42); z-index: 35; }
+  @media (max-width: 1120px) {
+    .bento-hero { grid-column: span 6; }
+    .bento-stat { grid-column: span 3; }
   }
   @media (max-width: 880px) {
     .sidebar { transform: translateX(-100%); }
@@ -547,98 +664,93 @@ function renderAdminHtml() {
     .main-area { margin-left: 0; }
     .menu-btn { display: inline-flex; }
     .topbar { padding: 10px 14px; }
-    .content { padding: 14px 14px 40px; }
+    .content { padding: 14px 14px 44px; }
     .search-input { width: 100% !important; }
+    .bento-hero { grid-column: span 12; }
+    .bento-stat { grid-column: span 6; }
   }
 </style>
 </head>
 <body>
 <div id="toastHost" class="toast-host"></div>
 
-<!-- ==================== 未登录：居中认证视图 ==================== -->
+<!-- ==================== 未登录：Fluent Acrylic 认证视图 ==================== -->
 <div id="authView" class="auth-view">
+  <div class="auth-theme-bar">
+    <button id="authThemeBtn" class="sm" type="button" title="切换浅色 / 深色 / 跟随系统">主题：自动</button>
+  </div>
   <section class="auth-card">
     <div class="auth-brand">
       <div class="brand-logo">UT</div>
       <div>
-        <h1>UniversityTodos 统一云服务控制台</h1>
-        <div class="sub">账号与设备治理 · 实时云同步 · 华为云推送</div>
+        <h1>UniversityTodos</h1>
+        <div class="sub">云服务控制台</div>
       </div>
     </div>
-    <div id="authModuleBadges" class="row" style="margin-bottom: 14px;"></div>
 
     <div id="pendingTicketBox" class="pending-box hidden">
       <div class="row between" style="margin-bottom: 6px;">
-        <strong style="font-size: 13px;">注册申请等待管理员审批中</strong>
+        <strong style="font-size: 13px;">注册申请等待审批中</strong>
         <span class="badge b-warn">待审批</span>
       </div>
       <div id="pendingTicketDesc" class="muted"></div>
       <div class="row" style="margin-top: 10px;">
-        <button id="checkTicketBtn" class="sm primary" type="button">检查审批并领取令牌</button>
-        <button id="cancelTicketBtn" class="sm" type="button">清除等待记录</button>
+        <button id="checkTicketBtn" class="sm primary" type="button">检查审批状态</button>
+        <button id="cancelTicketBtn" class="sm" type="button">清除</button>
       </div>
       <div id="pendingTicketMsg"></div>
     </div>
 
     <div class="seg-tabs">
-      <button id="tabLogin" class="seg-tab active" type="button">账号密码登录</button>
-      <button id="tabRegister" class="seg-tab" type="button">注册新账号</button>
+      <button id="tabLogin" class="seg-tab active" type="button">登录</button>
+      <button id="tabRegister" class="seg-tab" type="button">注册</button>
     </div>
 
     <div id="loginPane">
       <div class="field">
         <label for="loginUsername">用户名</label>
-        <input id="loginUsername" type="text" placeholder="例如 lin" autocomplete="username">
+        <input id="loginUsername" type="text" placeholder="输入用户名" autocomplete="username">
       </div>
       <div class="field">
         <label for="loginPassword">密码</label>
-        <input id="loginPassword" type="password" placeholder="输入登录密码" autocomplete="current-password">
+        <input id="loginPassword" type="password" placeholder="输入密码" autocomplete="current-password">
       </div>
-      <div class="field">
-        <label for="loginDeviceName">当前设备名称（ID：<span id="browserDeviceIdLabel" class="mono"></span>）</label>
-        <input id="loginDeviceName" type="text" placeholder="自动识别当前设备">
-      </div>
-      <button id="loginBtn" class="primary" style="width: 100%;" type="button">登录控制台</button>
+      <button id="loginBtn" class="primary" style="width: 100%; margin-top: 4px;" type="button">登录</button>
       <div id="loginMsg"></div>
 
       <details id="legacyBox">
-        <summary>使用旧版静态 Token 登录（兼容过渡 / 首次认领密码）</summary>
+        <summary>使用静态令牌登录</summary>
         <div class="row" style="margin-top: 10px;">
-          <input id="legacyTokenInput" class="mono" style="flex: 1 1 180px; width: auto;" type="password" placeholder="粘贴 SYNC_TOKEN 或 API_KEY" autocomplete="off">
-          <button id="legacyLoginBtn" type="button">令牌登录</button>
+          <input id="legacyTokenInput" class="mono" style="flex: 1 1 160px; width: auto;" type="password" placeholder="粘贴静态 Token" autocomplete="off">
+          <button id="legacyLoginBtn" type="button">登录</button>
         </div>
       </details>
     </div>
 
     <div id="registerPane" class="hidden">
-      <div class="muted" style="margin-bottom: 12px;">提交注册后由管理员审批；批准后本机自动领取专属令牌。</div>
       <div class="field">
-        <label for="regUsername">用户名（2–32 位字母、数字、._-）</label>
-        <input id="regUsername" type="text" placeholder="例如 zhangsan" autocomplete="username">
+        <label for="regUsername">用户名</label>
+        <input id="regUsername" type="text" placeholder="2–32 位字母、数字、._-" autocomplete="username">
       </div>
       <div class="field">
-        <label for="regPassword">密码（至少 8 位）</label>
-        <input id="regPassword" type="password" placeholder="设置登录密码" autocomplete="new-password">
+        <label for="regPassword">密码</label>
+        <input id="regPassword" type="password" placeholder="至少 8 位" autocomplete="new-password">
       </div>
       <div class="field">
         <label for="regPassword2">确认密码</label>
         <input id="regPassword2" type="password" placeholder="再次输入密码" autocomplete="new-password">
       </div>
       <div class="field">
-        <label for="regDeviceName">当前设备名称</label>
-        <input id="regDeviceName" type="text" placeholder="自动识别当前设备">
+        <label for="regNote">备注（可选）</label>
+        <input id="regNote" type="text" placeholder="便于管理员审批确认">
       </div>
-      <div class="field">
-        <label for="regNote">身份备注（可选，便于管理员核对）</label>
-        <input id="regNote" type="text" placeholder="例如 302 室友 / 个人备用号">
-      </div>
-      <button id="registerBtn" class="primary" style="width: 100%;" type="button">提交注册申请</button>
+      <button id="registerBtn" class="primary" style="width: 100%; margin-top: 4px;" type="button">提交注册申请</button>
       <div id="registerMsg"></div>
     </div>
   </section>
 </div>
 
-<!-- ==================== 已登录：标准双栏管理面板 ==================== -->
+<!-- ==================== 已登录：Fluent 2 × Bento 管理面板 ==================== -->
 <div id="drawerMask" class="drawer-mask hidden"></div>
 <div id="appShell" class="app-shell hidden">
   <aside id="sidebar" class="sidebar">
@@ -646,38 +758,56 @@ function renderAdminHtml() {
       <div class="brand-logo">UT</div>
       <div>
         <div class="sidebar-title">UniversityTodos</div>
-        <div class="sidebar-sub">Cloud Admin Console</div>
+        <div class="sidebar-sub">Unified Cloud Console</div>
       </div>
     </div>
 
     <nav class="sidebar-nav">
       <div class="nav-group-label">工作台</div>
       <button class="nav-item active" data-page="overview" type="button">
-        <span class="nav-item-left"><span>总览</span></span>
+        <span class="nav-item-left">
+          <svg class="nav-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg>
+          <span>总览 Bento</span>
+        </span>
       </button>
       <button class="nav-item" data-page="devices" type="button">
-        <span class="nav-item-left"><span>设备会话</span></span>
+        <span class="nav-item-left">
+          <svg class="nav-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="14" height="11" rx="2"/><path d="M7 19h6"/><rect x="15" y="9" width="6" height="11" rx="1.5"/></svg>
+          <span>设备管理</span>
+        </span>
         <span id="navDeviceCount" class="nav-count">0</span>
       </button>
       <button class="nav-item" data-page="sync" type="button">
-        <span class="nav-item-left"><span>云同步</span></span>
+        <span class="nav-item-left">
+          <svg class="nav-ico" viewBox="0 0 24 24"><path d="M21 12a9 9 0 0 0-15.5-6.3L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 15.5 6.3L21 16"/><path d="M21 21v-5h-5"/></svg>
+          <span>云同步</span>
+        </span>
       </button>
       <button class="nav-item" data-page="push" type="button">
-        <span class="nav-item-left"><span>云推送</span></span>
+        <span class="nav-item-left">
+          <svg class="nav-ico" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          <span>云推送</span>
+        </span>
         <span id="navPushCount" class="nav-count">0</span>
       </button>
 
       <div id="adminNavGroup" class="hidden">
         <div class="nav-group-label">系统管理</div>
         <button class="nav-item" data-page="users" type="button">
-          <span class="nav-item-left"><span>用户管理</span></span>
+          <span class="nav-item-left">
+            <svg class="nav-ico" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            <span>用户管理</span>
+          </span>
           <span id="navPendingCount" class="nav-count hidden">0</span>
         </button>
       </div>
 
       <div class="nav-group-label">个人</div>
       <button class="nav-item" data-page="security" type="button">
-        <span class="nav-item-left"><span>账号安全</span></span>
+        <span class="nav-item-left">
+          <svg class="nav-ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          <span>账号安全</span>
+        </span>
       </button>
     </nav>
 
@@ -702,8 +832,13 @@ function renderAdminHtml() {
           <div id="pageSub" class="page-sub">服务状态、同步与设备运行概览</div>
         </div>
       </div>
-      <div class="row">
+      <div class="row" style="gap: 8px;">
+        <span id="liveSseBadge" class="badge b-muted" title="控制台实时同步监听状态">
+          <span class="dot dot-muted"></span>
+          <span>实时监听</span>
+        </span>
         <span id="serverTimeLabel" class="muted"></span>
+        <button id="themeToggleBtn" class="sm" type="button" title="切换浅色 / 深色 / 跟随系统">主题：自动</button>
         <button id="createPairBtn" class="sm" type="button">生成配对码</button>
         <button id="refreshBtn" class="sm primary" type="button">刷新</button>
       </div>
@@ -728,13 +863,13 @@ function renderAdminHtml() {
         <button id="goUsersBtn" class="sm primary" type="button">立即审批</button>
       </div>
 
-      <!-- Page 1: 总览 -->
+      <!-- Page 1: 总览 Bento -->
       <section id="page-overview">
-        <div id="overviewKpis" class="kpi-grid"></div>
+        <div id="overviewBento" class="bento-grid"></div>
         <div class="two-col">
           <div class="card">
             <div class="card-head">
-              <h2>当前会话与设备</h2>
+              <h2>当前控制台会话</h2>
               <span id="overviewAuthBadge" class="badge b-ok"></span>
             </div>
             <div id="overviewCurrentDevice"></div>
@@ -768,13 +903,13 @@ function renderAdminHtml() {
         </div>
       </section>
 
-      <!-- Page 3: 设备会话 -->
+      <!-- Page 3: 设备管理（仅客户端设备） + 浏览器登录记录（仅作记录） -->
       <section id="page-devices" class="hidden">
         <div class="card">
           <div class="card-head">
             <div>
-              <h2>已登录设备会话</h2>
-              <div class="muted">每台设备拥有独立令牌并严格绑定 deviceId，可单独重命名或踢出下线</div>
+              <h2>客户端设备管理</h2>
+              <div class="muted">仅展示已接入的桌面端、移动端与硬件客户端（浏览器控制台登录不计入此处）</div>
             </div>
             <button id="devicesPairBtn" class="sm primary" type="button">+ 配对新设备</button>
           </div>
@@ -782,9 +917,22 @@ function renderAdminHtml() {
         </div>
         <div class="card">
           <div class="card-head">
-            <h2>在线 SSE 实时连接</h2>
+            <div>
+              <h2>在线 SSE 实时同步连接</h2>
+              <div class="muted">当前保持实时双向同步通道的客户端设备</div>
+            </div>
           </div>
           <div id="sseContainerDevices" class="table-wrap"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2>浏览器登录记录</h2>
+              <div class="muted">仅作控制台访问记录留存（最近 20 条），不计入设备管理数量</div>
+            </div>
+            <span id="webRecordsCountBadge" class="badge b-muted">0 条记录</span>
+          </div>
+          <div id="webRecordsContainer" class="table-wrap"></div>
         </div>
       </section>
 
@@ -836,16 +984,18 @@ function renderAdminHtml() {
           <div class="muted" style="margin-bottom: 12px;">
             设置密码后即可使用「用户名 + 密码」登录三端客户端与控制台，既有同步与推送数据完整保留。
           </div>
-          <div class="field">
-            <label for="claimPwd">新密码（至少 8 位）</label>
-            <input id="claimPwd" type="password" autocomplete="new-password" placeholder="输入新密码">
+          <div style="max-width: 460px;">
+            <div class="field">
+              <label for="claimPwd">新密码（至少 8 位）</label>
+              <input id="claimPwd" type="password" autocomplete="new-password" placeholder="输入新密码">
+            </div>
+            <div class="field">
+              <label for="claimPwd2">确认新密码</label>
+              <input id="claimPwd2" type="password" autocomplete="new-password" placeholder="再次输入新密码">
+            </div>
+            <button id="claimBtn" class="primary" type="button">立即设置密码</button>
+            <div id="claimMsg"></div>
           </div>
-          <div class="field">
-            <label for="claimPwd2">确认新密码</label>
-            <input id="claimPwd2" type="password" autocomplete="new-password" placeholder="再次输入新密码">
-          </div>
-          <button id="claimBtn" class="primary" type="button">立即设置密码</button>
-          <div id="claimMsg"></div>
         </div>
 
         <div id="changePwdCard" class="card">
@@ -862,7 +1012,7 @@ function renderAdminHtml() {
             <div class="field">
               <label class="check-row">
                 <input id="revokeOthersCheck" type="checkbox">
-                同时下线除当前设备外的其他所有已登录设备
+                同时下线除当前会话外的其他所有已登录设备
               </label>
             </div>
             <button id="savePwdBtn" class="primary" type="button">保存新密码</button>
@@ -891,13 +1041,14 @@ function renderAdminHtml() {
   const TOKEN_KEY = 'utodo_cloud_admin_token';
   const DEVICE_ID_KEY = 'utodo_cloud_web_device_id';
   const PENDING_TICKET_KEY = 'utodo_cloud_pending_ticket';
+  const THEME_KEY = 'utodo_cloud_admin_theme';
 
   const PAGE_META = {
-    overview: ['系统总览', '服务状态、同步与设备运行概览'],
+    overview: ['总览 Bento', '服务状态、同步版本与多端运行概览'],
     users: ['用户管理', '审批注册申请、新建账号、角色权限与会话治理'],
-    devices: ['设备会话', '管理当前账号下所有独立设备令牌与在线连接'],
+    devices: ['设备管理', '管理客户端独立设备令牌与实时连接（浏览器登录仅作审计记录）'],
     sync: ['云同步', 'Windows / Android / HarmonyOS 三端双向增量同步状态'],
-    push: ['云推送', '华为 Push Kit V3 后台轮询与数据源健康监控'],
+    push: ['云推送', '多通道后台轮询、服务分配与数据源健康监控'],
     security: ['账号安全', '密码管理与旧版静态令牌升级']
   };
 
@@ -913,6 +1064,7 @@ function renderAdminHtml() {
     windows: 'Windows',
     android: 'Android',
     harmonyos: 'HarmonyOS',
+    esp32: 'ESP32',
     ios: 'iOS',
     macos: 'macOS',
     linux: 'Linux',
@@ -939,6 +1091,34 @@ function renderAdminHtml() {
     disabled: '已停用',
     unassigned: '待分配'
   };
+
+  const THEME_MODES = ['auto', 'light', 'dark'];
+  const THEME_LABELS = { auto: '主题：自动', light: '主题：浅色', dark: '主题：深色' };
+
+  function applyTheme(mode) {
+    const clean = THEME_MODES.includes(mode) ? mode : 'auto';
+    if (document.documentElement && typeof document.documentElement.setAttribute === 'function') {
+      document.documentElement.setAttribute('data-theme', clean);
+    }
+    localStorage.setItem(THEME_KEY, clean);
+    const label = THEME_LABELS[clean];
+    const b1 = document.getElementById('themeToggleBtn');
+    const b2 = document.getElementById('authThemeBtn');
+    if (b1) b1.textContent = label;
+    if (b2) b2.textContent = label;
+  }
+
+  function cycleTheme() {
+    const cur = (document.documentElement && typeof document.documentElement.getAttribute === 'function'
+      ? document.documentElement.getAttribute('data-theme')
+      : localStorage.getItem(THEME_KEY)) || 'auto';
+    const next = THEME_MODES[(THEME_MODES.indexOf(cur) + 1) % THEME_MODES.length];
+    applyTheme(next);
+  }
+
+  applyTheme(localStorage.getItem(THEME_KEY) || 'auto');
+  document.getElementById('themeToggleBtn').addEventListener('click', cycleTheme);
+  document.getElementById('authThemeBtn').addEventListener('click', cycleTheme);
 
   function getOrCreateWebDeviceId() {
     let id = localStorage.getItem(DEVICE_ID_KEY);
@@ -976,9 +1156,6 @@ function renderAdminHtml() {
 
   const webDeviceId = getOrCreateWebDeviceId();
   const defaultDeviceName = detectBrowserName();
-  document.getElementById('browserDeviceIdLabel').textContent = webDeviceId;
-  document.getElementById('loginDeviceName').value = defaultDeviceName;
-  document.getElementById('regDeviceName').value = defaultDeviceName;
 
   const authView = document.getElementById('authView');
   const appShell = document.getElementById('appShell');
@@ -991,10 +1168,10 @@ function renderAdminHtml() {
   const tabRegister = document.getElementById('tabRegister');
   const loginPane = document.getElementById('loginPane');
   const registerPane = document.getElementById('registerPane');
-  const authModuleBadges = document.getElementById('authModuleBadges');
   const moduleBadges = document.getElementById('moduleBadges');
   const pageTitle = document.getElementById('pageTitle');
   const pageSub = document.getElementById('pageSub');
+  const liveSseBadge = document.getElementById('liveSseBadge');
   const serverTimeLabel = document.getElementById('serverTimeLabel');
   const sidebarAvatar = document.getElementById('sidebarAvatar');
   const sidebarUsername = document.getElementById('sidebarUsername');
@@ -1008,13 +1185,15 @@ function renderAdminHtml() {
   const pendingBannerTitle = document.getElementById('pendingBannerTitle');
   const claimCard = document.getElementById('claimCard');
   const changePwdCard = document.getElementById('changePwdCard');
-  const overviewKpis = document.getElementById('overviewKpis');
+  const overviewBento = document.getElementById('overviewBento');
   const overviewAuthBadge = document.getElementById('overviewAuthBadge');
   const overviewCurrentDevice = document.getElementById('overviewCurrentDevice');
   const overviewModulesInfo = document.getElementById('overviewModulesInfo');
   const adminUsersContainer = document.getElementById('adminUsersContainer');
   const userSearchInput = document.getElementById('userSearchInput');
   const sessionsContainer = document.getElementById('sessionsContainer');
+  const webRecordsContainer = document.getElementById('webRecordsContainer');
+  const webRecordsCountBadge = document.getElementById('webRecordsCountBadge');
   const sseContainerDevices = document.getElementById('sseContainerDevices');
   const sseContainerSync = document.getElementById('sseContainerSync');
   const syncStats = document.getElementById('syncStats');
@@ -1033,10 +1212,14 @@ function renderAdminHtml() {
   let currentAuth = null;
   let lastStatusData = null;
   let lastPushData = null;
+  let lastServerRev = null;
   let pushFilter = 'all';
   let cachedUsers = [];
   let userStatusFilter = 'all';
   let ticketPollTimer = null;
+  let sseAbort = null;
+  let sseReconnectTimer = null;
+  let sseRefreshTimer = null;
 
   function el(tag, attrs, text) {
     const node = document.createElement(tag);
@@ -1079,6 +1262,85 @@ function renderAdminHtml() {
     const node = document.getElementById(targetId);
     node.textContent = text || '';
     node.className = text ? (isError ? 'err-text' : 'ok-text') : '';
+  }
+
+  function setLiveSseState(connected) {
+    clear(liveSseBadge);
+    liveSseBadge.className = 'badge ' + (connected ? 'b-ok' : 'b-muted');
+    liveSseBadge.appendChild(el('span', { className: 'dot ' + (connected ? 'dot-pulse' : 'dot-muted') }));
+    liveSseBadge.appendChild(el('span', null, connected ? '实时同步在线' : '实时监听中'));
+  }
+
+  function stopLiveSse() {
+    if (sseReconnectTimer) {
+      clearTimeout(sseReconnectTimer);
+      sseReconnectTimer = null;
+    }
+    if (sseRefreshTimer) {
+      clearTimeout(sseRefreshTimer);
+      sseRefreshTimer = null;
+    }
+    if (sseAbort) {
+      try { sseAbort.abort(); } catch (_) {}
+      sseAbort = null;
+    }
+    setLiveSseState(false);
+  }
+
+  function scheduleLiveRefresh() {
+    if (sseRefreshTimer) return;
+    sseRefreshTimer = setTimeout(() => {
+      sseRefreshTimer = null;
+      if (getToken()) loadDashboard({ silent: true }).catch(() => {});
+    }, 500);
+  }
+
+  async function startLiveSse() {
+    stopLiveSse();
+    const token = getToken();
+    if (!token || !lastStatusData || !lastStatusData.modules || !lastStatusData.modules.sync) return;
+
+    const ac = new AbortController();
+    sseAbort = ac;
+    try {
+      const resp = await fetch('/v1/events?observer=1&deviceId=' + encodeURIComponent(webDeviceId), {
+        headers: {
+          Authorization: 'Bearer ' + token,
+          Accept: 'text/event-stream'
+        },
+        signal: ac.signal
+      });
+      if (!resp.ok || !resp.body) {
+        if (resp.status === 401) return;
+        throw new Error('HTTP ' + resp.status);
+      }
+      setLiveSseState(true);
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let sep;
+        while ((sep = buf.indexOf('\\n\\n')) >= 0) {
+          const frame = buf.slice(0, sep);
+          buf = buf.slice(sep + 2);
+          if (frame.includes('event: sync_update') || frame.includes('event: profile_update')) {
+            scheduleLiveRefresh();
+          }
+        }
+      }
+    } catch (_) {
+      if (ac.signal.aborted) return;
+    }
+    setLiveSseState(false);
+    if (!ac.signal.aborted && getToken()) {
+      sseReconnectTimer = setTimeout(() => {
+        sseReconnectTimer = null;
+        if (getToken()) startLiveSse();
+      }, 6000);
+    }
   }
 
   function closeModal() {
@@ -1147,8 +1409,7 @@ function renderAdminHtml() {
       const sec = document.getElementById('page-' + p);
       if (sec) sec.classList.toggle('hidden', p !== page);
     }
-    const navButtons = document.querySelectorAll('.nav-item[data-page]');
-    for (const btn of navButtons) {
+    for (const btn of document.querySelectorAll('.nav-item[data-page]')) {
       btn.classList.toggle('active', btn.getAttribute('data-page') === page);
     }
     const meta = PAGE_META[page] || ['控制台', ''];
@@ -1204,7 +1465,7 @@ function renderAdminHtml() {
     }
     pendingTicketBox.classList.remove('hidden');
     pendingTicketDesc.textContent =
-      '账号 ' + pending.userId + '（设备 ' + (pending.deviceName || pending.deviceId || webDeviceId) +
+      '账号 ' + pending.userId + '（' + (pending.deviceName || pending.deviceId || webDeviceId) +
       '）正在等待管理员审批，批准后将自动领取令牌并进入控制台。';
     if (!ticketPollTimer) {
       ticketPollTimer = setInterval(() => {
@@ -1234,7 +1495,7 @@ function renderAdminHtml() {
         savePendingTicket(null);
         setMsg('pendingTicketMsg', '', false);
         await loadDashboard();
-        toast('审批已通过，已自动为当前设备签发令牌', 'ok');
+        toast('审批已通过，已自动登录控制台', 'ok');
       } else if (!silent) {
         setMsg('pendingTicketMsg', res.message || '仍在等待管理员审批', false);
       }
@@ -1277,58 +1538,98 @@ function renderAdminHtml() {
   }
 
   function renderOverview(data) {
-    clear(overviewKpis);
+    clear(overviewBento);
     const sync = data.sync || {};
     const counts = sync.countsByKind || {};
     const sessions = data.sessions || [];
+    const webRecords = data.webLoginRecords || [];
     const onlineSse = (sync.onlineSseDevices || []).length;
     const pushCount = data.push && data.push.enabled ? (data.push.deviceCount || 0) : 0;
     const pushEnabledCount = data.push && data.push.enabled
       ? (data.push.enabledDeviceCount !== undefined ? data.push.enabledDeviceCount : pushCount)
       : 0;
+    const curRev = sync.serverRev || 0;
+    const revChanged = lastServerRev !== null && curRev !== lastServerRev;
+    lastServerRev = curRev;
 
-    const kpis = [
-      ['同步版本', '#' + (sync.serverRev || 0), '最近更新：' + fmtTime(sync.updatedAtMs)],
-      ['云端自建待办', String(counts.manual_todo || 0), '状态标记 ' + (counts.local_flag || 0) + ' 条'],
-      ['活跃登录设备', String(sessions.length), '在线 SSE 连接 ' + onlineSse + ' 台'],
-      ['云推送设备', data.push && data.push.enabled ? (pushEnabledCount + ' / ' + pushCount) : '未启用',
-        data.push && data.push.enabled ? ('启用 ' + pushEnabledCount + ' 台 · 每 ' + Math.round((data.push.pollIntervalMs || 300000) / 60000) + ' 分钟轮询') : '未启用云推送模块']
+    // Bento Hero 主卡：云同步实时版本
+    const hero = el('div', { className: 'bento-hero' });
+    const heroTop = el('div', { className: 'kpi-label' });
+    heroTop.appendChild(el('span', null, '云同步版本 (serverRev)'));
+    const liveBadge = el('span', { className: 'badge b-accent' }, '自建 ' + (counts.manual_todo || 0) + ' · 标记 ' + (counts.local_flag || 0));
+    heroTop.appendChild(liveBadge);
+    hero.appendChild(heroTop);
+    const revVal = el('div', { className: 'kpi-val accent' + (revChanged ? ' rev-pop' : '') }, '#' + curRev);
+    hero.appendChild(revVal);
+    hero.appendChild(el('div', { className: 'kpi-foot' },
+      '最近同步：' + fmtTime(sync.updatedAtMs) + ' · 作息 ' + (counts.schedule || 0) + ' · 卡片 ' + (counts.overview_cards || 0)));
+    overviewBento.appendChild(hero);
+
+    const stats = [
+      {
+        label: '客户端设备',
+        val: String(sessions.length),
+        foot: 'SSE 实时在线 ' + onlineSse + ' 台',
+        dot: onlineSse > 0
+      },
+      {
+        label: '云推送设备',
+        val: data.push && data.push.enabled ? (pushEnabledCount + ' / ' + pushCount) : '未启用',
+        foot: data.push && data.push.enabled ? ('每 ' + Math.round((data.push.pollIntervalMs || 300000) / 60000) + ' 分钟轮询') : '模块未开启'
+      },
+      {
+        label: '浏览器记录',
+        val: String(webRecords.length),
+        foot: '仅作访问记录，不计入设备'
+      }
     ];
     if (currentAuth && currentAuth.role === 'admin') {
-      kpis.push([
-        '待审批注册',
-        String(currentAuth.pendingUserCount || 0),
-        currentAuth.pendingUserCount > 0 ? '点击左侧「用户管理」处理' : '当前无待审批申请'
-      ]);
-    }
-    for (const [label, val, foot] of kpis) {
-      const card = el('div', { className: 'kpi' });
-      card.appendChild(el('div', { className: 'kpi-label' }, label));
-      card.appendChild(el('div', { className: 'kpi-val' }, val));
-      card.appendChild(el('div', { className: 'kpi-foot' }, foot));
-      overviewKpis.appendChild(card);
+      stats.push({
+        label: '待审批注册',
+        val: String(currentAuth.pendingUserCount || 0),
+        foot: currentAuth.pendingUserCount > 0 ? '待管理员处理' : '全部已处理',
+        warn: currentAuth.pendingUserCount > 0
+      });
+    } else {
+      stats.push({
+        label: '云端待办',
+        val: String(counts.manual_todo || 0),
+        foot: '本地状态标记 ' + (counts.local_flag || 0) + ' 条'
+      });
     }
 
-    overviewAuthBadge.textContent = currentAuth.authType === 'session' ? '独立设备会话' : '旧版静态令牌';
-    overviewAuthBadge.className = 'badge ' + (currentAuth.authType === 'session' ? 'b-ok' : 'b-warn');
+    for (const s of stats) {
+      const card = el('div', { className: 'bento-stat' });
+      const top = el('div', { className: 'kpi-label' });
+      top.appendChild(el('span', null, s.label));
+      if (s.dot) top.appendChild(el('span', { className: 'dot dot-pulse' }));
+      if (s.warn) top.appendChild(el('span', { className: 'badge b-warn' }, '待处理'));
+      card.appendChild(top);
+      card.appendChild(el('div', { className: 'kpi-val' }, s.val));
+      card.appendChild(el('div', { className: 'kpi-foot' }, s.foot));
+      overviewBento.appendChild(card);
+    }
+
+    overviewAuthBadge.textContent = currentAuth.authType === 'session' ? '控制台会话（仅记录）' : '旧版静态令牌';
+    overviewAuthBadge.className = 'badge ' + (currentAuth.authType === 'session' ? 'b-accent' : 'b-warn');
 
     clear(overviewCurrentDevice);
     const devLines = [
       ['当前账号', data.userId + '（' + (currentAuth.role === 'admin' ? '管理员' : '普通用户') + '）'],
-      ['设备名称', currentAuth.deviceName || currentAuth.deviceId || '未绑定设备'],
-      ['设备 ID', currentAuth.deviceId || '静态共享令牌'],
-      ['平台 / 系统', [PLATFORM_NAMES[currentAuth.platform] || currentAuth.platform, currentAuth.osInfo].filter(Boolean).join(' · ') || '-']
+      ['控制台备注', currentAuth.deviceName || defaultDeviceName],
+      ['会话标识', currentAuth.deviceId || '静态共享令牌'],
+      ['设备管理归类', currentAuth.platform === 'web' ? '浏览器登录记录（不计入客户端设备）' : (PLATFORM_NAMES[currentAuth.platform] || currentAuth.platform)]
     ];
     for (const [k, v] of devLines) {
-      const r = el('div', { className: 'row between', style: 'padding: 6px 0; border-bottom: 1px solid var(--border);' });
+      const r = el('div', { className: 'row between', style: 'padding: 7px 0; border-bottom: 1px solid var(--border);' });
       r.appendChild(el('span', { className: 'muted' }, k));
-      r.appendChild(el('span', { className: k === '设备 ID' ? 'mono' : '' }, v));
+      r.appendChild(el('span', { className: k === '会话标识' ? 'mono' : '' }, v));
       overviewCurrentDevice.appendChild(r);
     }
 
     clear(overviewModulesInfo);
     const modLines = [
-      ['账号与审批', '管理员审批模式 · 支持审批后自动领取本机令牌'],
+      ['账号与审批', '管理员审批模式 · 支持审批后自动领取客户端令牌'],
       ['三端实时云同步', sync.enabled ? ('已启用 · 作息表 ' + (counts.schedule || 0) + ' · Bento 卡片 ' + (counts.overview_cards || 0)) : '已关闭'],
       ['云推送服务分配', data.push && data.push.enabled ? ('已启用 · 共 ' + pushCount + ' 台设备（运行中 ' + pushEnabledCount + ' 台）') : '云推送模块未启用']
     ];
@@ -1343,21 +1644,73 @@ function renderAdminHtml() {
   function renderSseTable(container, devices) {
     clear(container);
     if (!devices || devices.length === 0) {
-      container.appendChild(el('div', { className: 'empty-state' }, '当前无在线 SSE 实时连接设备'));
+      container.appendChild(el('div', { className: 'empty-state' }, '当前无在线 SSE 客户端连接'));
       return;
     }
     const table = el('table');
     const thead = el('thead');
     const hr = el('tr');
-    hr.appendChild(el('th', null, '设备 ID'));
+    hr.appendChild(el('th', null, '客户端设备 ID'));
     hr.appendChild(el('th', null, '建立连接时间'));
     thead.appendChild(hr);
     table.appendChild(thead);
     const tbody = el('tbody');
     for (const d of devices) {
       const tr = el('tr');
-      tr.appendChild(el('td', { className: 'mono' }, d.deviceId));
-      tr.appendChild(el('td', null, fmtTime(d.connectedAtMs)));
+      const tdId = el('td');
+      const r = el('div', { className: 'row', style: 'gap: 8px;' });
+      r.appendChild(el('span', { className: 'dot dot-pulse' }));
+      r.appendChild(el('span', { className: 'mono' }, d.deviceId));
+      tdId.appendChild(r);
+      tr.appendChild(tdId);
+      tr.appendChild(el('td', { className: 'tabular' }, fmtTime(d.connectedAtMs)));
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+    container.appendChild(table);
+  }
+
+  function renderWebLoginRecords(container, records) {
+    clear(container);
+    const list = Array.isArray(records) ? records : [];
+    if (container === webRecordsContainer) {
+      webRecordsCountBadge.textContent = list.length + ' 条记录';
+    }
+    if (list.length === 0) {
+      container.appendChild(el('div', { className: 'empty-state' }, '暂无浏览器控制台登录记录'));
+      return;
+    }
+    const table = el('table');
+    const thead = el('thead');
+    const hr = el('tr');
+    for (const h of ['浏览器 / 备注', '登录时间', '最近活跃', '来源 IP', '状态']) {
+      hr.appendChild(el('th', null, h));
+    }
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    const tbody = el('tbody');
+    for (const r of list) {
+      const tr = el('tr');
+      const tdName = el('td');
+      const nr = el('div', { className: 'row', style: 'gap: 6px;' });
+      nr.appendChild(el('strong', null, r.deviceName || '浏览器控制台'));
+      if (r.isCurrent) nr.appendChild(el('span', { className: 'badge b-accent' }, '当前标签'));
+      tdName.appendChild(nr);
+      tdName.appendChild(el('div', { className: 'mono muted' }, r.deviceId));
+      tr.appendChild(tdName);
+
+      tr.appendChild(el('td', { className: 'muted tabular' }, fmtTime(r.createdAt)));
+      tr.appendChild(el('td', { className: 'tabular' }, fmtTime(r.lastSeenAt)));
+      tr.appendChild(el('td', { className: 'mono muted' }, r.lastIp || '-'));
+
+      const tdSt = el('td');
+      if (r.active) {
+        tdSt.appendChild(el('span', { className: 'badge b-ok' }, '活跃中'));
+      } else {
+        tdSt.appendChild(el('span', { className: 'badge b-muted' }, '已退出 · ' + fmtTime(r.revokedAt)));
+      }
+      tr.appendChild(tdSt);
       tbody.appendChild(tr);
     }
     table.appendChild(tbody);
@@ -1366,10 +1719,11 @@ function renderAdminHtml() {
 
   function renderSessions(sessions) {
     clear(sessionsContainer);
-    navDeviceCount.textContent = String((sessions || []).length);
-    if (!sessions || sessions.length === 0) {
+    const clientSessions = (sessions || []).filter((s) => s.platform !== 'web');
+    navDeviceCount.textContent = String(clientSessions.length);
+    if (clientSessions.length === 0) {
       sessionsContainer.appendChild(el('div', { className: 'empty-state' },
-        '暂无设备会话（使用账号密码登录、审批领令牌或一次性配对码接入后将显示在此处）'));
+        '暂无客户端设备会话（Windows / Android / HarmonyOS 等客户端登录或扫码配对后将显示在此处）'));
       return;
     }
     const table = el('table');
@@ -1382,7 +1736,7 @@ function renderAdminHtml() {
     table.appendChild(thead);
 
     const tbody = el('tbody');
-    for (const s of sessions) {
+    for (const s of clientSessions) {
       const tr = el('tr');
       const tdName = el('td');
       const nameRow = el('div', { className: 'row', style: 'gap: 6px;' });
@@ -1400,14 +1754,19 @@ function renderAdminHtml() {
 
       const tdState = el('td');
       const stRow = el('div', { className: 'row', style: 'gap: 6px;' });
-      if (s.sseOnline) stRow.appendChild(el('span', { className: 'badge b-ok' }, 'SSE 在线'));
+      if (s.sseOnline) {
+        const sb = el('span', { className: 'badge b-ok' });
+        sb.appendChild(el('span', { className: 'dot dot-pulse' }));
+        sb.appendChild(document.createTextNode('SSE 在线'));
+        stRow.appendChild(sb);
+      }
       if (s.hasPushRegistration) stRow.appendChild(el('span', { className: 'badge b-ok' }, '已绑推送'));
       if (!s.sseOnline && !s.hasPushRegistration) stRow.appendChild(el('span', { className: 'badge b-muted' }, '空闲'));
       tdState.appendChild(stRow);
       tr.appendChild(tdState);
 
       const tdTime = el('td');
-      tdTime.appendChild(el('div', null, fmtTime(s.lastSeenAt)));
+      tdTime.appendChild(el('div', { className: 'tabular' }, fmtTime(s.lastSeenAt)));
       if (s.lastIp) tdTime.appendChild(el('div', { className: 'mono muted' }, s.lastIp));
       tr.appendChild(tdTime);
 
@@ -1438,16 +1797,11 @@ function renderAdminHtml() {
       renameBtn.addEventListener('click', () => openRenameDeviceModal(s));
       actRow.appendChild(renameBtn);
 
-      const kickBtn = el('button', { className: 'sm danger', type: 'button' }, s.isCurrent ? '注销本机' : '踢出');
+      const kickBtn = el('button', { className: 'sm danger', type: 'button' }, '踢出');
       kickBtn.addEventListener('click', async () => {
         kickBtn.disabled = true;
         try {
           await apiFetch('/v1/auth/devices/' + encodeURIComponent(s.deviceId), { method: 'DELETE' });
-          if (s.isCurrent) {
-            sessionStorage.removeItem(TOKEN_KEY);
-            showAuthView();
-            return;
-          }
           toast('已踢出设备 ' + (s.deviceName || s.deviceId), 'ok');
           await loadDashboard();
         } catch (err) {
@@ -1466,7 +1820,7 @@ function renderAdminHtml() {
 
   function openRenameDeviceModal(session) {
     let inputEl = null;
-    openModal('重命名设备', (body) => {
+    openModal('重命名客户端设备', (body) => {
       const f = el('div', { className: 'field' });
       f.appendChild(el('label', null, '设备名称（ID：' + session.deviceId + '）'));
       inputEl = el('input', { type: 'text', value: session.deviceName || session.deviceId });
@@ -1509,7 +1863,7 @@ function renderAdminHtml() {
       const pairUrl = 'utodo-sync://v1?url=' + encodeURIComponent(window.location.origin) + '&pairCode=' + encodeURIComponent(res.pairCode);
       openModal('一次性新设备配对码', (body) => {
         body.appendChild(el('div', { className: 'muted', style: 'margin-bottom: 10px;' },
-          '有效期 5 分钟，仅限单次使用。新设备兑换后会获得独立令牌，不会共享当前浏览器会话。'));
+          '有效期 5 分钟，仅限单次使用。新设备兑换后会获得独立客户端令牌，不与浏览器会话共享。'));
         body.appendChild(el('div', { style: 'font-weight: 600; font-size: 12px;' }, '完整配对链接（推荐复制到客户端）'));
         body.appendChild(el('div', { className: 'code-box mono' }, pairUrl));
         body.appendChild(el('div', { style: 'font-weight: 600; font-size: 12px; margin-top: 10px;' }, '纯配对码'));
@@ -1550,7 +1904,7 @@ function renderAdminHtml() {
       ['状态标记', String(c.local_flag || 0), '完成 / 星标 / 已读 / 我的一天'],
       ['课程时间表', String(c.schedule || 0), 'schedule'],
       ['Bento 卡片', String(c.overview_cards || 0), 'overview_cards'],
-      ['在线 SSE 设备', String(devices.length), '实时变更推送']
+      ['在线 SSE 客户端', String(devices.length), '实时变更推送']
     ];
     for (const [label, val, foot] of stats) {
       const box = el('div', { className: 'kpi' });
@@ -1853,9 +2207,7 @@ function renderAdminHtml() {
       } else {
         titleBox.appendChild(el('span', { className: 'mono', style: 'font-weight: 700;' }, dev.deviceId));
       }
-      if (dev.sseOnline) {
-        titleBox.appendChild(el('span', { className: 'badge b-ok' }, 'SSE 在线'));
-      }
+      if (dev.sseOnline) titleBox.appendChild(el('span', { className: 'badge b-ok' }, 'SSE 在线'));
 
       titleBox.appendChild(el('span', { className: 'badge ' + (isEnabled ? 'b-ok' : 'b-muted') },
         isEnabled ? '云推送已启用' : '已停用云推送'));
@@ -1866,9 +2218,7 @@ function renderAdminHtml() {
       titleBox.appendChild(el('span', { className: 'badge ' + svcBadgeCls },
         '服务：' + svcName + (isEnabled ? reqSuffix : '')));
 
-      if (dev.isStale) {
-        titleBox.appendChild(el('span', { className: 'badge b-warn' }, (dev.staleDays || 3) + ' 天未上报'));
-      }
+      if (dev.isStale) titleBox.appendChild(el('span', { className: 'badge b-warn' }, (dev.staleDays || 3) + ' 天未上报'));
       if (dev.hasPushToken && dev.tokenInvalidatedAt > 0) {
         titleBox.appendChild(el('span', { className: 'badge b-err' }, 'Push Token 已失效'));
       }
@@ -1880,7 +2230,6 @@ function renderAdminHtml() {
       top.appendChild(titleBox);
 
       const actRow = el('div', { className: 'row', style: 'gap: 6px;' });
-
       const toggleBtn = el('button', { className: 'sm', type: 'button' }, isEnabled ? '停用推送' : '启用推送');
       toggleBtn.addEventListener('click', async () => {
         toggleBtn.disabled = true;
@@ -2050,7 +2399,7 @@ function renderAdminHtml() {
     const table = el('table');
     const thead = el('thead');
     const hr = el('tr');
-    for (const h of ['用户', '状态', '备注 / 注册来源设备', '数据与会话', '创建时间', '操作']) {
+    for (const h of ['用户', '状态', '备注 / 注册来源设备', '数据与客户端设备', '创建时间', '操作']) {
       hr.appendChild(el('th', null, h));
     }
     thead.appendChild(hr);
@@ -2061,7 +2410,6 @@ function renderAdminHtml() {
       const tr = el('tr');
       const isSelf = Boolean(currentAuth && u.userId === currentAuth.userId);
 
-      // 用户列
       const tdUser = el('td');
       const uWrap = el('div', { className: 'row', style: 'gap: 9px; flex-wrap: nowrap;' });
       uWrap.appendChild(el('div', { className: 'avatar-circle sm' }, (u.userId || 'U').slice(0, 1).toUpperCase()));
@@ -2075,14 +2423,12 @@ function renderAdminHtml() {
       tdUser.appendChild(uWrap);
       tr.appendChild(tdUser);
 
-      // 状态列
       const tdSt = el('td');
       const stCls = u.status === 'active' ? 'b-ok' : (u.status === 'pending' ? 'b-warn' : 'b-err');
       const stTxt = u.status === 'active' ? '正常' : (u.status === 'pending' ? '待审批' : '已停用');
       tdSt.appendChild(el('span', { className: 'badge ' + stCls }, stTxt));
       tr.appendChild(tdSt);
 
-      // 备注与来源设备
       const tdNote = el('td');
       tdNote.appendChild(el('div', { className: 'muted' }, u.note || '-'));
       if (u.pendingDevice) {
@@ -2092,16 +2438,13 @@ function renderAdminHtml() {
       }
       tr.appendChild(tdNote);
 
-      // 数据统计
       const tdStat = el('td');
       tdStat.appendChild(el('div', { className: 'muted' }, '同步 #' + u.serverRev + ' · 推送 ' + u.pushDeviceCount));
-      tdStat.appendChild(el('div', { className: 'muted' }, '活跃会话 ' + u.activeSessionCount + ' 台'));
+      tdStat.appendChild(el('div', { className: 'muted' }, '客户端设备 ' + u.activeSessionCount + ' 台'));
       tr.appendChild(tdStat);
 
-      // 创建时间
-      tr.appendChild(el('td', { className: 'muted' }, fmtTime(u.createdAt)));
+      tr.appendChild(el('td', { className: 'muted tabular' }, fmtTime(u.createdAt)));
 
-      // 操作
       const tdAct = el('td');
       const actRow = el('div', { className: 'row', style: 'gap: 6px;' });
       if (u.status === 'pending') {
@@ -2307,7 +2650,7 @@ function renderAdminHtml() {
               })
             });
             closeModal();
-            toast('已重置 ' + user.userId + ' 密码' + (res.revokedCount > 0 ? ('（已下线 ' + res.revokedCount + ' 台设备）') : ''), 'ok');
+            toast('已重置 ' + user.userId + ' 密码' + (res.revokedCount > 0 ? ('（已下线 ' + res.revokedCount + ' 个会话）') : ''), 'ok');
             await loadAdminUsers();
           } catch (err) {
             msgEl.textContent = err.message;
@@ -2319,8 +2662,8 @@ function renderAdminHtml() {
   }
 
   async function openUserDevicesModal(user) {
-    openModal('活跃设备 · ' + user.userId, (body) => {
-      body.appendChild(el('div', { className: 'muted' }, '正在加载设备列表...'));
+    openModal('客户端设备与登录记录 · ' + user.userId, (body) => {
+      body.appendChild(el('div', { className: 'muted' }, '正在加载设备与访问记录...'));
     }, [
       { label: '关闭', onClick: closeModal },
       {
@@ -2334,7 +2677,7 @@ function renderAdminHtml() {
               body: '{}'
             });
             closeModal();
-            toast('已下线 ' + user.userId + ' 的 ' + (res.revokedCount || 0) + ' 台设备', 'ok');
+            toast('已下线 ' + user.userId + ' 的 ' + (res.revokedCount || 0) + ' 个会话', 'ok');
             await loadAdminUsers();
           } catch (err) {
             toast('操作失败：' + err.message, 'err');
@@ -2347,43 +2690,53 @@ function renderAdminHtml() {
     try {
       const data = await apiFetch('/v1/admin/users/' + encodeURIComponent(user.userId) + '/devices');
       clear(modalBody);
-      const list = data.devices || [];
+      const list = (data.devices || []).filter((d) => d.platform !== 'web');
+      const webList = data.webLoginRecords || [];
+
+      modalBody.appendChild(el('div', { style: 'font-weight: 600; font-size: 13px; margin-bottom: 8px;' },
+        '客户端设备（' + list.length + ' 台）'));
       if (list.length === 0) {
-        modalBody.appendChild(el('div', { className: 'empty-state' }, '该用户当前没有活跃登录设备'));
-        return;
+        modalBody.appendChild(el('div', { className: 'empty-state', style: 'padding: 14px;' }, '该用户当前没有活跃客户端设备'));
+      } else {
+        const wrap = el('div', { className: 'table-wrap' });
+        const table = el('table');
+        const thead = el('thead');
+        const hr = el('tr');
+        for (const h of ['设备名称 / ID', '平台与系统', '状态', '最近活跃 / IP']) hr.appendChild(el('th', null, h));
+        thead.appendChild(hr);
+        table.appendChild(thead);
+        const tbody = el('tbody');
+        for (const d of list) {
+          const tr = el('tr');
+          const td1 = el('td');
+          td1.appendChild(el('div', { style: 'font-weight: 600;' }, d.deviceName || d.deviceId));
+          td1.appendChild(el('div', { className: 'mono muted' }, d.deviceId));
+          tr.appendChild(td1);
+
+          tr.appendChild(el('td', null, [PLATFORM_NAMES[d.platform] || d.platform, d.osInfo, d.appVersion ? ('v' + d.appVersion) : ''].filter(Boolean).join(' · ')));
+
+          const tdSt = el('td');
+          if (d.sseOnline) tdSt.appendChild(el('span', { className: 'badge b-ok' }, 'SSE 在线'));
+          else if (d.hasPushRegistration) tdSt.appendChild(el('span', { className: 'badge b-ok' }, '已绑推送'));
+          else tdSt.appendChild(el('span', { className: 'badge b-muted' }, '空闲'));
+          tr.appendChild(tdSt);
+
+          const tdT = el('td');
+          tdT.appendChild(el('div', { className: 'tabular' }, fmtTime(d.lastSeenAt)));
+          if (d.lastIp) tdT.appendChild(el('div', { className: 'mono muted' }, d.lastIp));
+          tr.appendChild(tdT);
+          tbody.appendChild(tr);
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        modalBody.appendChild(wrap);
       }
-      const wrap = el('div', { className: 'table-wrap' });
-      const table = el('table');
-      const thead = el('thead');
-      const hr = el('tr');
-      for (const h of ['设备名称 / ID', '平台与系统', '状态', '最近活跃 / IP']) hr.appendChild(el('th', null, h));
-      thead.appendChild(hr);
-      table.appendChild(thead);
-      const tbody = el('tbody');
-      for (const d of list) {
-        const tr = el('tr');
-        const td1 = el('td');
-        td1.appendChild(el('div', { style: 'font-weight: 600;' }, d.deviceName || d.deviceId));
-        td1.appendChild(el('div', { className: 'mono muted' }, d.deviceId));
-        tr.appendChild(td1);
 
-        tr.appendChild(el('td', null, [PLATFORM_NAMES[d.platform] || d.platform, d.osInfo, d.appVersion ? ('v' + d.appVersion) : ''].filter(Boolean).join(' · ')));
-
-        const tdSt = el('td');
-        if (d.sseOnline) tdSt.appendChild(el('span', { className: 'badge b-ok' }, 'SSE 在线'));
-        else if (d.hasPushRegistration) tdSt.appendChild(el('span', { className: 'badge b-ok' }, '已绑推送'));
-        else tdSt.appendChild(el('span', { className: 'badge b-muted' }, '空闲'));
-        tr.appendChild(tdSt);
-
-        const tdT = el('td');
-        tdT.appendChild(el('div', null, fmtTime(d.lastSeenAt)));
-        if (d.lastIp) tdT.appendChild(el('div', { className: 'mono muted' }, d.lastIp));
-        tr.appendChild(tdT);
-        tbody.appendChild(tr);
-      }
-      table.appendChild(tbody);
-      wrap.appendChild(table);
-      modalBody.appendChild(wrap);
+      modalBody.appendChild(el('div', { style: 'font-weight: 600; font-size: 13px; margin: 16px 0 8px;' },
+        '浏览器控制台登录记录（仅记录 · ' + webList.length + ' 条）'));
+      const webWrap = el('div', { className: 'table-wrap' });
+      renderWebLoginRecords(webWrap, webList);
+      modalBody.appendChild(webWrap);
     } catch (err) {
       clear(modalBody);
       modalBody.appendChild(el('div', { className: 'err-text' }, '加载失败：' + err.message));
@@ -2424,15 +2777,17 @@ function renderAdminHtml() {
 
   /* ==================== 登录态与主加载 ==================== */
   function showAuthView() {
+    stopLiveSse();
     currentAuth = null;
     lastStatusData = null;
+    lastServerRev = null;
     appShell.classList.add('hidden');
     authView.classList.remove('hidden');
     toggleDrawer(false);
     renderPendingTicketBox();
   }
 
-  async function loadDashboard() {
+  async function loadDashboard(opts) {
     const data = await apiFetch('/v1/status');
     lastStatusData = data;
     currentAuth = { ...(data.auth || {}), userId: data.userId };
@@ -2444,7 +2799,7 @@ function renderAdminHtml() {
     sidebarAvatar.textContent = (data.userId || 'U').slice(0, 1).toUpperCase();
     sidebarUsername.textContent = data.userId;
     sidebarRole.textContent = currentAuth.role === 'admin' ? '管理员' : '普通用户';
-    serverTimeLabel.textContent = '服务器时间 ' + fmtTime(data.serverTimeMs);
+    serverTimeLabel.textContent = '服务器 ' + fmtTime(data.serverTimeMs);
 
     renderModuleBadges(moduleBadges, data.modules);
 
@@ -2459,22 +2814,24 @@ function renderAdminHtml() {
 
     renderOverview(data);
     renderSessions(data.sessions || []);
+    renderWebLoginRecords(webRecordsContainer, data.webLoginRecords || []);
     renderSync(data.sync);
     renderPush(data.push);
 
-    if (isAdmin) {
+    if (isAdmin && !(opts && opts.silent)) {
       await loadAdminUsers();
     }
-    switchPage(currentPage);
+    if (!(opts && opts.silent)) {
+      switchPage(currentPage);
+    }
+    if (!sseAbort && data.modules && data.modules.sync) {
+      startLiveSse();
+    }
   }
 
   async function loadPublicInfo() {
     try {
-      const [h, info] = await Promise.all([
-        fetch('/healthz').then((r) => r.json()).catch(() => null),
-        fetch('/v1/auth/info').then((r) => r.json()).catch(() => null)
-      ]);
-      if (h && h.modules) renderModuleBadges(authModuleBadges, h.modules);
+      const info = await fetch('/v1/auth/info').then((r) => r.json()).catch(() => null);
       if (info && info.legacyTokensEnabled === false) {
         document.getElementById('legacyBox').classList.add('hidden');
       }
@@ -2490,7 +2847,6 @@ function renderAdminHtml() {
   document.getElementById('loginBtn').addEventListener('click', async () => {
     const username = document.getElementById('loginUsername').value.trim();
     const password = document.getElementById('loginPassword').value;
-    const deviceName = document.getElementById('loginDeviceName').value.trim() || defaultDeviceName;
     setMsg('loginMsg', '', false);
     if (!username || !password) {
       setMsg('loginMsg', '请输入用户名和密码', true);
@@ -2502,7 +2858,7 @@ function renderAdminHtml() {
       const res = await apiFetch('/v1/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, deviceId: webDeviceId, deviceName, platform: 'web' })
+        body: JSON.stringify({ username, password, deviceId: webDeviceId, deviceName: defaultDeviceName, platform: 'web' })
       }, false);
       sessionStorage.setItem(TOKEN_KEY, res.token);
       if (res.deviceId) localStorage.setItem(DEVICE_ID_KEY, res.deviceId);
@@ -2544,7 +2900,6 @@ function renderAdminHtml() {
     const username = document.getElementById('regUsername').value.trim();
     const password = document.getElementById('regPassword').value;
     const password2 = document.getElementById('regPassword2').value;
-    const deviceName = document.getElementById('regDeviceName').value.trim() || defaultDeviceName;
     const note = document.getElementById('regNote').value.trim();
     setMsg('registerMsg', '', false);
     if (password !== password2) {
@@ -2557,7 +2912,7 @@ function renderAdminHtml() {
       const res = await apiFetch('/v1/auth/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password, note, deviceId: webDeviceId, deviceName, platform: 'web' })
+        body: JSON.stringify({ username, password, note, deviceId: webDeviceId, deviceName: defaultDeviceName, platform: 'web' })
       }, false);
       document.getElementById('regPassword').value = '';
       document.getElementById('regPassword2').value = '';
@@ -2575,7 +2930,7 @@ function renderAdminHtml() {
           ticket: res.registrationTicket,
           expiresAt: res.ticketExpiresAt || 0,
           deviceId: res.deviceId || webDeviceId,
-          deviceName: res.deviceName || deviceName
+          deviceName: res.deviceName || defaultDeviceName
         });
       }
       setMsg('registerMsg', res.message || '注册申请已提交', false);
@@ -2640,6 +2995,7 @@ function renderAdminHtml() {
     loadDashboard().then(() => toast('状态已刷新', 'ok')).catch((err) => toast('刷新失败：' + err.message, 'err'));
   });
   document.getElementById('logoutBtn').addEventListener('click', async () => {
+    stopLiveSse();
     try { await apiFetch('/v1/auth/logout', { method: 'POST', body: '{}' }); } catch (_) {}
     sessionStorage.removeItem(TOKEN_KEY);
     showAuthView();

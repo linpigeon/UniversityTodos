@@ -1136,6 +1136,7 @@ public partial class MainViewModel
             OpenLinksInApp = s.OpenLinksInApp,
             ListGroupModeIndex = s.ListGroupModeIndex,
             ListSortModeIndex = s.ListSortModeIndex,
+            CompletedAutoArchiveDays = s.CompletedAutoArchiveDays,
             AutoRefreshMinutes = s.AutoRefreshMinutes,
             ClassReminderMinutes = s.ClassReminderMinutes,
             NotifyOnNewHomework = s.NotifyOnNewHomework,
@@ -1196,6 +1197,7 @@ public partial class MainViewModel
                 if (remote.OpenLinksInApp is { } olia) s.OpenLinksInApp = olia;
                 if (remote.ListGroupModeIndex is { } grp) s.ListGroupModeIndex = AppSettings.NormalizeListGroupMode(grp);
                 if (remote.ListSortModeIndex is { } srt) s.ListSortModeIndex = AppSettings.NormalizeListSortMode(srt);
+                if (remote.CompletedAutoArchiveDays is { } arch) s.CompletedAutoArchiveDays = AppSettings.NormalizeCompletedAutoArchiveDays(arch);
                 if (remote.AutoRefreshMinutes is { } arm) s.AutoRefreshMinutes = AppSettings.NormalizeRefreshMinutes(arm);
                 if (remote.ClassReminderMinutes is { } crm) s.ClassReminderMinutes = AppSettings.NormalizeClassReminderMinutes(crm);
                 if (remote.NotifyOnNewHomework is { } nnh) s.NotifyOnNewHomework = nnh;
@@ -1235,6 +1237,7 @@ public partial class MainViewModel
             OpenLinksInApp = s.OpenLinksInApp;
             ListGroupModeIndex = s.ListGroupModeIndex;
             ListSortModeIndex = s.ListSortModeIndex;
+            CompletedAutoArchiveDays = s.CompletedAutoArchiveDays;
             AutoRefreshMinutes = s.AutoRefreshMinutes;
             ClassReminderMinutes = s.ClassReminderMinutes;
             NotifyOnNewHomework = s.NotifyOnNewHomework;

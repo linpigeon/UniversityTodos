@@ -160,6 +160,7 @@ public sealed partial class MainViewModel : ViewModelBase
         PeriodsEditor.SaveRequested = SavePeriodsAsync;
         PeriodsEditor.SaveProfilesRequested = SavePeriodSchedulesAsync;
         PeriodsEditor.LoadProfiles(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
+        InitializeSmartParseSettings();
         SyncStatus = "尚未同步";
 
         // 外观：主题、壁纸与背景透明度（持久化在 settings.json）。
@@ -524,9 +525,13 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public bool ShowTodoPane => !SettingsOpen && !TimetableOpen && !ElectricityOpen && !JwImportOpen && !ExamInfoOpen && !YktPptOpen;
 
+    /// <summary>桌面标题栏右侧是否铺不透明底色：课表、考试与水电页与待办一致采用半透明玻璃层，仅设置/导入/课件页保留实底。</summary>
+    public bool ShowOpaqueTitleBarRight => SettingsOpen || JwImportOpen || YktPptOpen;
+
     internal void NotifyTodoPaneVisibilityChanged()
     {
         OnPropertyChanged(nameof(ShowTodoPane));
+        OnPropertyChanged(nameof(ShowOpaqueTitleBarRight));
         OnPropertyChanged(nameof(ShowMobileDetailOverlay));
     }
 
@@ -2238,7 +2243,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>是否展示「今天的课」数据存在标志（供课程卡片刷新使用）。</summary>
     public bool ShowTodayClasses => !IsSearching && SelectedNav?.Key == "myday" && TodayClasses.Count > 0;
-    public bool ShowEmptyState => !ShowEmbeddedYktPpt && !List.HasAnyContent;
+    public bool ShowEmptyState => !ShowEmbeddedYktPpt && !ShowPlannedCalendar && !List.HasAnyContent;
 
     /// <summary>重算今天的课程（课表变化、跨天时调用）。</summary>
     private void RefreshTodayClasses()
@@ -2258,6 +2263,7 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ShowTodayClasses));
         OnPropertyChanged(nameof(ShowEmptyState));
         RefreshOverviewCards();
+        RefreshCalendar();
     }
 
     /// <summary>当前学期标识（导入时写入条目；设置为 0=自动时按当前日期推算默认学年学期）。</summary>
@@ -2525,6 +2531,8 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         get
         {
+            if (ShowPlannedCalendar)
+                return string.Empty;
             if (IsSearching)
             {
                 var matched = List.Count;
@@ -2568,6 +2576,7 @@ public sealed partial class MainViewModel : ViewModelBase
     /// </summary>
     public bool ShowListLayoutControls =>
         !IsSearching
+        && !ShowPlannedCalendar
         && (SelectedNav?.Key == "planned"
             || (SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabHomework)
             || (SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab is SubTabHomework or SubTabExam));
@@ -3669,6 +3678,149 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private int _autoRefreshMinutes = AppSettings.Current.AutoRefreshMinutes;
 
+    [ObservableProperty]
+    private int _completedAutoArchiveDays = AppSettings.NormalizeCompletedAutoArchiveDays(AppSettings.Current.CompletedAutoArchiveDays);
+
+    private bool _viewingArchivedCompleted;
+    private const int ArchivedCompletedPageSize = 25;
+    private int _archivedCompletedLimit = ArchivedCompletedPageSize;
+
+    public bool ViewingArchivedCompleted
+    {
+        get => _viewingArchivedCompleted;
+        set
+        {
+            if (SetProperty(ref _viewingArchivedCompleted, value))
+            {
+                _archivedCompletedLimit = ArchivedCompletedPageSize;
+                OnPropertyChanged(nameof(ShowCompletedArchiveBar));
+                OnPropertyChanged(nameof(HasMoreArchivedCompleted));
+                OnPropertyChanged(nameof(LoadMoreArchivedButtonText));
+                ApplyFilter();
+            }
+        }
+    }
+
+    public bool HasMoreArchivedCompleted =>
+        !IsSearching
+        && SelectedNav?.Key == "completed"
+        && _viewingArchivedCompleted
+        && ArchivedCompletedCount > _archivedCompletedLimit;
+
+    public string LoadMoreArchivedButtonText =>
+        $"加载更多已归档（剩余 {Math.Max(0, ArchivedCompletedCount - _archivedCompletedLimit)} 项）";
+
+    public void LoadMoreArchivedCompleted()
+    {
+        if (!HasMoreArchivedCompleted) return;
+        _archivedCompletedLimit += ArchivedCompletedPageSize;
+        ApplyFilter();
+    }
+
+    private void ResetViewingArchivedCompletedSilently()
+    {
+        _archivedCompletedLimit = ArchivedCompletedPageSize;
+        if (!_viewingArchivedCompleted) return;
+        _viewingArchivedCompleted = false;
+        OnPropertyChanged(nameof(ViewingArchivedCompleted));
+        OnPropertyChanged(nameof(ShowCompletedArchiveBar));
+        OnPropertyChanged(nameof(HasMoreArchivedCompleted));
+        OnPropertyChanged(nameof(LoadMoreArchivedButtonText));
+    }
+
+    [ObservableProperty]
+    private int _recentCompletedCount;
+
+    [ObservableProperty]
+    private int _archivedCompletedCount;
+
+    public bool IsArchiveDaysOff => CompletedAutoArchiveDays <= 0;
+    public bool IsArchiveDays7 => CompletedAutoArchiveDays == 7;
+    public bool IsArchiveDays14 => CompletedAutoArchiveDays == 14;
+    public bool IsArchiveDays30 => CompletedAutoArchiveDays == 30;
+    public bool IsArchiveDays60 => CompletedAutoArchiveDays == 60;
+
+    public bool ShowCompletedArchiveBar =>
+        !IsSearching && SelectedNav?.Key == "completed"
+        && (RecentCompletedCount + ArchivedCompletedCount > 0 || ViewingArchivedCompleted);
+
+    public string RecentCompletedTabText => $"近期 ({RecentCompletedCount})";
+
+    public string ArchivedCompletedTabText => $"已归档 ({ArchivedCompletedCount})";
+
+    public bool HasArchivedCompleted => ArchivedCompletedCount > 0;
+
+    public string CompletedArchiveDaysButtonText =>
+        CompletedAutoArchiveDays <= 0 ? "自动归档：关闭" : $"超 {CompletedAutoArchiveDays} 天归档";
+
+    public string CompletedArchiveRuleHint =>
+        CompletedAutoArchiveDays <= 0
+            ? "当前展示全部已完成记录（自动归档已关闭）"
+            : $"超过 {CompletedAutoArchiveDays} 天的已完成事项自动收入归档，加快列表加载（全局搜索仍可检索）";
+
+    partial void OnCompletedAutoArchiveDaysChanged(int value)
+    {
+        var normalized = AppSettings.NormalizeCompletedAutoArchiveDays(value);
+        if (normalized != value)
+        {
+            CompletedAutoArchiveDays = normalized;
+            return;
+        }
+
+        AppSettings.Current.CompletedAutoArchiveDays = normalized;
+        SaveSettingsDebounced();
+        OnPropertyChanged(nameof(IsArchiveDaysOff));
+        OnPropertyChanged(nameof(IsArchiveDays7));
+        OnPropertyChanged(nameof(IsArchiveDays14));
+        OnPropertyChanged(nameof(IsArchiveDays30));
+        OnPropertyChanged(nameof(IsArchiveDays60));
+        OnPropertyChanged(nameof(CompletedArchiveDaysButtonText));
+        OnPropertyChanged(nameof(CompletedArchiveRuleHint));
+        OnPropertyChanged(nameof(SettingsReminderSummary));
+        if (normalized <= 0 && ViewingArchivedCompleted)
+            ViewingArchivedCompleted = false;
+        ApplyFilter();
+        RefreshNavState();
+    }
+
+    partial void OnRecentCompletedCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(RecentCompletedTabText));
+        OnPropertyChanged(nameof(ShowCompletedArchiveBar));
+    }
+
+    partial void OnArchivedCompletedCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(ArchivedCompletedTabText));
+        OnPropertyChanged(nameof(HasArchivedCompleted));
+        OnPropertyChanged(nameof(ShowCompletedArchiveBar));
+    }
+
+    public void SetCompletedAutoArchiveDays(int days) =>
+        CompletedAutoArchiveDays = AppSettings.NormalizeCompletedAutoArchiveDays(days);
+
+    public void SetViewingArchivedCompleted(bool archived)
+    {
+        if (archived && ArchivedCompletedCount <= 0)
+        {
+            ViewingArchivedCompleted = false;
+            return;
+        }
+        ViewingArchivedCompleted = archived;
+    }
+
+    /// <summary>
+    /// 判定一条已完成事项是否已超过自动归档阈值。
+    /// 基准时间按「结束时间 → 截止时间 → 发布时间」依次取首个非空值；均为空（无日期自建事项）时不强制归档。
+    /// </summary>
+    internal static bool IsCompletedItemArchived(TodoItem model, int archiveDays, DateTimeOffset now)
+    {
+        if (archiveDays <= 0) return false;
+        var referenceTime = model.EndAt ?? model.EffectiveDueAt ?? model.PublishedAt;
+        if (referenceTime is not { } t) return false;
+        return t < now.AddDays(-archiveDays);
+    }
+
     public bool IsAutoSyncOff => AutoRefreshMinutes == 0;
     public bool IsAutoSync15 => AutoRefreshMinutes == 15;
     public bool IsAutoSync30 => AutoRefreshMinutes == 30;
@@ -3857,6 +4009,7 @@ public sealed partial class MainViewModel : ViewModelBase
     public bool IsMobileSettingsWidgets => CurrentMobileSettingsPage == MobileSettingsPage.Widgets;
     public bool IsMobileSettingsUpdateAbout => CurrentMobileSettingsPage == MobileSettingsPage.UpdateAbout;
     public bool IsMobileSettingsBackupStatus => CurrentMobileSettingsPage == MobileSettingsPage.BackupStatus;
+    public bool IsMobileSettingsSmartParse => CurrentMobileSettingsPage == MobileSettingsPage.SmartParse;
 
     public string SettingsMobileSubpageTitle => CurrentMobileSettingsPage switch
     {
@@ -3866,11 +4019,12 @@ public sealed partial class MainViewModel : ViewModelBase
         MobileSettingsPage.Timetable => "课程表与作息",
         MobileSettingsPage.Utility => UtilitySectionTitle,
         MobileSettingsPage.Appearance => "外观与壁纸",
-        MobileSettingsPage.SyncReminder => "同步与提醒",
+        MobileSettingsPage.SyncReminder => "同步、提醒与归档",
         MobileSettingsPage.CloudPush => "云推送与实况通知",
         MobileSettingsPage.Widgets => "桌面小组件",
         MobileSettingsPage.UpdateAbout => "应用更新与关于",
         MobileSettingsPage.BackupStatus => "数据备份与运行状态",
+        MobileSettingsPage.SmartParse => "群消息智能识别",
         _ => "设置",
     };
 
@@ -3890,6 +4044,7 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsMobileSettingsWidgets));
         OnPropertyChanged(nameof(IsMobileSettingsUpdateAbout));
         OnPropertyChanged(nameof(IsMobileSettingsBackupStatus));
+        OnPropertyChanged(nameof(IsMobileSettingsSmartParse));
     }
 
     public string SettingsThemeSummary
@@ -3959,7 +4114,9 @@ public sealed partial class MainViewModel : ViewModelBase
     public string SettingsReminderSummary =>
         (AutoRefreshMinutes <= 0 ? "手动同步" : $"每 {AutoRefreshMinutes} 分钟同步")
         + " · "
-        + (ClassReminderMinutes <= 0 ? "关闭课前提醒" : $"课前 {ClassReminderMinutes} 分钟提醒");
+        + (ClassReminderMinutes <= 0 ? "关闭课前提醒" : $"课前 {ClassReminderMinutes} 分钟")
+        + " · "
+        + (CompletedAutoArchiveDays <= 0 ? "不自动归档" : $"超 {CompletedAutoArchiveDays} 天归档");
 
     public string SettingsCloudPushSummary
     {
@@ -5336,6 +5493,8 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsPlatformView));
         OnPropertyChanged(nameof(ShowPlatformTabs));
         OnPropertyChanged(nameof(ShowEmbeddedYktPpt));
+        OnPropertyChanged(nameof(ShowPlannedViewSwitch));
+        OnPropertyChanged(nameof(ShowPlannedCalendar));
         OnPropertyChanged(nameof(ShowMarkAllReadButton));
         OnPropertyChanged(nameof(ShowEmptyState));
     }
@@ -5386,6 +5545,22 @@ public sealed partial class MainViewModel : ViewModelBase
         if (ShowQuickFilterChips && QuickSourceFilter != "all")
             source = source.Where(MatchesQuickSourceFilter);
 
+        var now = DateTimeOffset.Now;
+        var archiveDays = CompletedAutoArchiveDays;
+        var recentCompleted = 0;
+        var archivedCompleted = 0;
+        foreach (var item in _cache)
+        {
+            if (item.Kind == TodoKind.Announcement || !item.IsEffectivelyCompleted) continue;
+            if (IsCompletedItemArchived(item.Model, archiveDays, now)) archivedCompleted++;
+            else recentCompleted++;
+        }
+        RecentCompletedCount = recentCompleted;
+        ArchivedCompletedCount = archivedCompleted;
+        if (ViewingArchivedCompleted && archivedCompleted == 0)
+            ResetViewingArchivedCompletedSilently();
+        OnPropertyChanged(nameof(ShowCompletedArchiveBar));
+
         IEnumerable<TodoItemViewModel> query = isSearching
             // 全局搜索：跨所有分类（未完成待办/作业置顶 → 公告 → 已完成事项），不受当前侧栏标签局限。
             ? source
@@ -5413,10 +5588,14 @@ public sealed partial class MainViewModel : ViewModelBase
             "planned" => OrderPlanned(
                 source.Where(i => i.Model.EffectiveDueAt is not null && !i.IsEffectivelyCompleted)),
 
-            // 「已完成」统一收纳：平台已完成的作业 ∪ 用户勾选的作业 ∪ 用户勾选的自建事项。
-            "completed" => source
-                .Where(i => i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted)
-                .OrderByDescending(i => i.Model.EffectiveDueAt ?? DateTimeOffset.MinValue),
+            // 「已完成」默认只加载未归档的近期记录，避免数百条历史完成项拖慢首屏；点「已归档」按每批 25 条分批加载。
+            "completed" => ApplyCompletedArchiveBatching(
+                source
+                    .Where(i => i.Kind != TodoKind.Announcement && i.IsEffectivelyCompleted)
+                    .Where(i => ViewingArchivedCompleted
+                        ? IsCompletedItemArchived(i.Model, archiveDays, now)
+                        : !IsCompletedItemArchived(i.Model, archiveDays, now))
+                    .OrderByDescending(i => i.Model.EndAt ?? i.Model.EffectiveDueAt ?? i.Model.PublishedAt ?? DateTimeOffset.MinValue)),
 
             // 雨课堂专页：作业 / 公告 / 课堂课件
             NavKeyYkt => _yktSubTab switch
@@ -5468,7 +5647,11 @@ public sealed partial class MainViewModel : ViewModelBase
                     "planned" => noYkt
                         ? "还没有登录学习平台。到 设置 → 账号 登录后，这里会按截止时间排序。"
                         : "没有带截止时间的事项。",
-                    "completed" => "还没有已完成的事项。",
+                    "completed" => ViewingArchivedCompleted
+                        ? "当前没有已归档的已完成事项。"
+                        : archivedCompleted > 0
+                            ? $"最近 {archiveDays} 天内没有已完成事项（另有 {archivedCompleted} 项已自动归档，可点击上方「已归档」查看）。"
+                            : "还没有已完成的事项。",
                     _ => "这里没有待办事项。",
                 };
 
@@ -5505,7 +5688,13 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(ListSubtitle));
         OnPropertyChanged(nameof(ShowEmptyState));
         OnPropertyChanged(nameof(ShowMarkAllReadButton));
+        OnPropertyChanged(nameof(HasMoreArchivedCompleted));
+        OnPropertyChanged(nameof(LoadMoreArchivedButtonText));
+        RefreshCalendar();
     }
+
+    private IEnumerable<TodoItemViewModel> ApplyCompletedArchiveBatching(IEnumerable<TodoItemViewModel> ordered) =>
+        _viewingArchivedCompleted ? ordered.Take(_archivedCompletedLimit) : ordered;
 
     /// <summary>
     /// 「计划内」排序：星标项优先置顶，其下按时间升序或有效优先级降序排列。
@@ -5557,6 +5746,8 @@ public sealed partial class MainViewModel : ViewModelBase
         YktPptOpen = false;
         if (ShowEmbeddedYktPpt) EnsureYktPptEmbeddedLoaded();
         else YktPpt.CancelExport();
+        NotifyPlannedCalendarChanged();
+        if (ShowPlannedCalendar) RefreshCalendar(force: true);
 
         if (SelectedNav?.Key == "electricity") OpenElectricity();
         else
@@ -5572,6 +5763,11 @@ public sealed partial class MainViewModel : ViewModelBase
         QuickSourceFilter = "all";
         _announcementCategoryFilter = AnnouncementClassifier.KeyAll;
         SyncActivePlatformTabs();
+        // 切离「已完成」视图时自动复位回默认近期列表，保证下次点进「已完成」秒开。
+        if (SelectedNav?.Key != "completed" && ViewingArchivedCompleted)
+            ResetViewingArchivedCompletedSilently();
+        OnPropertyChanged(nameof(ShowCompletedArchiveBar));
+
         var isFullPageTool = SelectedNav?.Key is "timetable" or "exam-info" or "electricity";
         if (!isFullPageTool)
             ApplyFilter();
@@ -5585,7 +5781,9 @@ public sealed partial class MainViewModel : ViewModelBase
     /// <summary>刷新导航项的选中态与计数角标（单遍零分配扫描）。</summary>
     private void RefreshNavState()
     {
-        var today = DateTimeOffset.Now.Date;
+        var now = DateTimeOffset.Now;
+        var today = now.Date;
+        var archiveDays = CompletedAutoArchiveDays;
         var myDay = 0;
         var planned = 0;
         var completedCount = 0;
@@ -5608,7 +5806,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
             if (item.IsEffectivelyCompleted)
             {
-                completedCount++;
+                if (!IsCompletedItemArchived(item.Model, archiveDays, now))
+                    completedCount++;
                 continue;
             }
 
@@ -5702,6 +5901,9 @@ public sealed partial class MainViewModel : ViewModelBase
             // 不清会让「先选课程、再选待办」时两块详情叠加显示（实际踩过）。
             List.ClearCourseSelection();
             newValue.IsSelected = true;
+
+            if (newValue.Kind == TodoKind.Announcement)
+                _ = EnsureAnnouncementDetailLoadedAsync(newValue);
         }
         OnPropertyChanged(nameof(HasDetailSelection));
         OnPropertyChanged(nameof(ShowMobileDetailOverlay));
@@ -5756,7 +5958,9 @@ public sealed partial class MainViewModel : ViewModelBase
         TodoPriority Priority,
         IReadOnlyList<string> Tags,
         string? Note,
-        DateTimeOffset? RemindAt);
+        DateTimeOffset? RemindAt,
+        string? Location = null,
+        DateTimeOffset? EndAt = null);
 
     /// <summary>新建自建事项。返回新事项的 id（标题为空时返回 null）。</summary>
     public async Task<string?> AddManualTodoAsync(ManualTodoDraft draft)

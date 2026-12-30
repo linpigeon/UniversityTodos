@@ -86,6 +86,21 @@ internal static class TodoCacheCoordinator
         && left.Priority == right.Priority
         && left.Tags.SequenceEqual(right.Tags)
         && left.Note == right.Note
+        && left.DetailLoaded == right.DetailLoaded
+        && AttachmentsEqual(left.Attachments, right.Attachments)
         && left.RemindAt == right.RemindAt
         && left.IsRead == right.IsRead;
+
+    private static bool AttachmentsEqual(List<TodoAttachment>? left, List<TodoAttachment>? right)
+    {
+        var lc = left?.Count ?? 0;
+        var rc = right?.Count ?? 0;
+        if (lc != rc) return false;
+        if (lc == 0) return true;
+        for (var i = 0; i < lc; i++)
+        {
+            if (!left![i].ValueEquals(right![i])) return false;
+        }
+        return true;
+    }
 }

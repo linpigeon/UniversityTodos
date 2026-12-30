@@ -24,8 +24,11 @@ public partial class TodoListView : UserControl
 
     private bool _mobileSearchExpanded;
     private YktPptView? _embeddedYktPptView;
+    private CalendarMonthView? _plannedCalendarView;
     private MainViewModel? _hookedVm;
     private PropertyChangedEventHandler? _vmHandler;
+    private string _activeHostMode = "list";
+    private string? _lastNavKey;
 
     public TodoListView()
     {
@@ -57,17 +60,109 @@ public partial class TodoListView : UserControl
             : _overviewDesktopPanelTemplate;
         if (_embeddedYktPptView is not null)
             _embeddedYktPptView.CompactMode = DrawerMode;
+        if (_plannedCalendarView is not null)
+            _plannedCalendarView.CompactMode = DrawerMode;
         UpdateMobileSearchVisibility();
         UpdateResponsiveOverviewLayout();
     }
 
-    private void UpdateScrollHostVisibility()
+    private void UpdateScrollHostVisibility(bool animate = false)
     {
         var showPpt = Vm?.ShowEmbeddedYktPpt == true;
-        TodoListHost.IsVisible = !showPpt;
+        var showCal = Vm?.ShowPlannedCalendar == true;
+        var nextMode = showPpt ? "ppt" : (showCal ? "cal" : "list");
+        var prevMode = _activeHostMode;
+        _activeHostMode = nextMode;
+
+        TodoListHost.IsVisible = !showPpt && !showCal;
         if (showPpt)
             EnsureEmbeddedYktPptView();
+        if (showCal)
+            EnsurePlannedCalendarView();
+
+        if (!animate || !IsLoaded || string.Equals(prevMode, nextMode, StringComparison.Ordinal))
+            return;
+
+        if (nextMode == "cal")
+            ViewMotionHelper.PlayEntrance(PlannedCalendarHost, offsetX: 18, offsetY: 0, durationMs: 190);
+        else if (nextMode == "ppt")
+            ViewMotionHelper.PlayEntrance(EmbeddedYktPptHost, offsetX: 0, offsetY: 10, durationMs: 190);
+        else if (prevMode == "cal")
+            ViewMotionHelper.PlayEntrance(TodoListHost, offsetX: -18, offsetY: 0, durationMs: 190);
+        else
+            ViewMotionHelper.PlayEntrance(TodoListHost, offsetX: 0, offsetY: 8, durationMs: 170);
     }
+
+    private void EnsurePlannedCalendarView()
+    {
+        if (Vm?.ShowPlannedCalendar != true) return;
+        if (_plannedCalendarView is null)
+        {
+            _plannedCalendarView = new CalendarMonthView
+            {
+                CompactMode = DrawerMode,
+            };
+            _plannedCalendarView.AddTodoForDateRequested += OnCalendarAddTodoForDateRequested;
+        }
+        _plannedCalendarView.CompactMode = DrawerMode;
+        if (!ReferenceEquals(PlannedCalendarHost.Content, _plannedCalendarView))
+            PlannedCalendarHost.Content = _plannedCalendarView;
+    }
+
+    private async void OnCalendarAddTodoForDateRequested(object? sender, DateOnly date)
+    {
+        if (Vm is not { } vm) return;
+        var defaultDueAt = new DateTimeOffset(date.ToDateTime(new TimeOnly(21, 0)));
+        try
+        {
+            if (DrawerMode)
+            {
+                AddTodoForDateRequested?.Invoke(this, defaultDueAt);
+                return;
+            }
+
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var draft = await TodoEditorWindow.ShowAsync(owner, null, defaultDueAt);
+            if (draft is null) return;
+            await vm.AddManualTodoAsync(draft);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "新建待办", ex);
+        }
+    }
+
+    private void OnPlannedListModeClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetPlannedCalendarMode(false);
+
+    private void OnPlannedCalendarModeClick(object? sender, RoutedEventArgs e) =>
+        Vm?.SetPlannedCalendarMode(true);
+
+    private void OnShowRecentCompletedClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || !vm.ViewingArchivedCompleted) return;
+        vm.SetViewingArchivedCompleted(false);
+        if (IsLoaded && TodoListHost.IsVisible)
+            ViewMotionHelper.PlayEntrance(TodoListHost, offsetX: -14, offsetY: 0, durationMs: 175);
+    }
+
+    private void OnShowArchivedCompletedClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm || vm.ViewingArchivedCompleted) return;
+        vm.SetViewingArchivedCompleted(true);
+        if (IsLoaded && TodoListHost.IsVisible)
+            ViewMotionHelper.PlayEntrance(TodoListHost, offsetX: 14, offsetY: 0, durationMs: 175);
+    }
+
+    private void OnQuickArchiveDaysClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        if (sender is Control { Tag: string raw } && int.TryParse(raw, out var days))
+            vm.SetCompletedAutoArchiveDays(days);
+    }
+
+    private void OnLoadMoreArchivedClick(object? sender, RoutedEventArgs e) =>
+        Vm?.LoadMoreArchivedCompleted();
 
     private void EnsureEmbeddedYktPptView()
     {
@@ -125,16 +220,31 @@ public partial class TodoListView : UserControl
         }
 
         _hookedVm = vm;
+        _lastNavKey = vm.SelectedNav?.Key;
         _vmHandler = (_, e) =>
         {
             if (e.PropertyName is nameof(MainViewModel.IsSearching) or nameof(MainViewModel.SearchText))
                 UpdateMobileSearchVisibility();
-            if (e.PropertyName is nameof(MainViewModel.ShowEmbeddedYktPpt) or nameof(MainViewModel.IsSearching))
-                UpdateScrollHostVisibility();
+            if (e.PropertyName is nameof(MainViewModel.ShowEmbeddedYktPpt)
+                or nameof(MainViewModel.ShowPlannedCalendar)
+                or nameof(MainViewModel.IsSearching))
+            {
+                UpdateScrollHostVisibility(animate: true);
+            }
+            else if (e.PropertyName == nameof(MainViewModel.SelectedNav))
+            {
+                var nextKey = vm.SelectedNav?.Key;
+                if (!string.Equals(_lastNavKey, nextKey, StringComparison.Ordinal))
+                {
+                    _lastNavKey = nextKey;
+                    if (IsLoaded && vm.ShowTodoPane && TodoListHost.IsVisible)
+                        ViewMotionHelper.PlayEntrance(TodoListHost, offsetX: 0, offsetY: 8, durationMs: 165, startOpacity: 0.25);
+                }
+            }
         };
         vm.PropertyChanged += _vmHandler;
         UpdateMobileSearchVisibility();
-        UpdateScrollHostVisibility();
+        UpdateScrollHostVisibility(animate: false);
     }
 
     private void UnhookVm()
@@ -191,6 +301,8 @@ public partial class TodoListView : UserControl
     }
 
     public event EventHandler? AddTodoRequested;
+    public event EventHandler<DateTimeOffset>? AddTodoForDateRequested;
+    public event EventHandler<string?>? SmartImportRequested;
 
     private MainViewModel? Vm => DataContext as MainViewModel;
 
@@ -255,6 +367,9 @@ public partial class TodoListView : UserControl
 
     private void OnAddPresetAnnouncementsClick(object? sender, RoutedEventArgs e) =>
         Vm?.AddPresetOverviewCard(OverviewCardConfig.KindAnnouncements);
+
+    private void OnAddPresetCalendarClick(object? sender, RoutedEventArgs e) =>
+        Vm?.AddPresetOverviewCard(OverviewCardConfig.KindCalendar);
 
     private void OnResetOverviewCardsClick(object? sender, RoutedEventArgs e) =>
         Vm?.ResetDefaultOverviewCards();
@@ -371,22 +486,62 @@ public partial class TodoListView : UserControl
     private async void OnAddTodoClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;
+        // 在月历模式下点击右下角悬浮 + 号，自动预填当前选中的月历日期
+        DateTimeOffset? defaultDue = vm.ShowPlannedCalendar
+            ? new DateTimeOffset(vm.Calendar.SelectedDate.ToDateTime(new TimeOnly(21, 0)))
+            : null;
         try
         {
             if (DrawerMode)
             {
-                AddTodoRequested?.Invoke(this, EventArgs.Empty);
+                if (defaultDue is { } due)
+                    AddTodoForDateRequested?.Invoke(this, due);
+                else
+                    AddTodoRequested?.Invoke(this, EventArgs.Empty);
                 return;
             }
 
             if (TopLevel.GetTopLevel(this) is not Window owner) return;
-            var draft = await TodoEditorWindow.ShowAsync(owner, null);
+            var draft = await TodoEditorWindow.ShowAsync(owner, null, defaultDue);
             if (draft is null) return;
             await vm.AddManualTodoAsync(draft);
         }
         catch (Exception ex)
         {
             SidebarView.ReportHandlerFailure(vm, "新建待办", ex);
+        }
+    }
+
+    private async void OnSmartImportClick(object? sender, RoutedEventArgs e)
+    {
+        await OpenSmartImportAsync(initialText: null);
+    }
+
+    private async void OnOpenClipboardSmartImportClick(object? sender, RoutedEventArgs e)
+    {
+        var text = Vm?.ClipboardBannerRawText;
+        await OpenSmartImportAsync(initialText: string.IsNullOrWhiteSpace(text) ? null : text);
+    }
+
+    private async System.Threading.Tasks.Task OpenSmartImportAsync(string? initialText)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            if (DrawerMode)
+            {
+                SmartImportRequested?.Invoke(this, initialText);
+                return;
+            }
+
+            if (TopLevel.GetTopLevel(this) is not Window owner) return;
+            var entries = await SmartImportWindow.ShowAsync(owner, vm, initialText);
+            if (entries is { Count: > 0 })
+                await vm.ImportSmartParsedEntriesAsync(entries);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "群消息智能识别", ex);
         }
     }
 

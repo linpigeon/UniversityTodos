@@ -1,6 +1,8 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:UniversityTodos.ViewModels"
+             xmlns:models="using:UniversityTodos.Models"
+             xmlns:views="using:UniversityTodos.Views"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              mc:Ignorable="d" d:DesignWidth="360" d:DesignHeight="640"
@@ -177,11 +179,11 @@
                 </Grid>
               </StackPanel>
 
-              <!-- 考场与座号（教务考试条目） -->
+              <!-- 地点（考试显示「考场与座号」，自建事项显示「地点」） -->
               <StackPanel IsVisible="{Binding HasLocation}">
                 <Border Height="1" Background="{DynamicResource TodoBorder}" />
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" Margin="0,8">
-                  <TextBlock Grid.Column="0" Classes="faint" Text="考场与座号" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="0" Classes="faint" Text="{Binding LocationFieldLabel}" VerticalAlignment="Center" />
                   <TextBlock Grid.Column="1" Text="{Binding LocationText}" FontSize="12.5"
                              FontWeight="SemiBold" HorizontalAlignment="Right"
                              TextWrapping="Wrap" TextAlignment="Right"
@@ -258,6 +260,24 @@
             </StackPanel>
           </Border>
 
+          <!-- 雨课堂公告正文与附件按需加载状态提示 -->
+          <Border Classes="detail-card" IsVisible="{Binding ShowAnnouncementDetailStatusCard}">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                <TextBlock Text="正在获取公告正文与附件…" FontSize="12"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           IsVisible="{Binding IsLoadingDetail}" />
+                <TextBlock Text="{Binding DetailStatusMessage}" FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           IsVisible="{Binding HasDetailStatusMessage}" />
+              </StackPanel>
+              <Button Grid.Column="1" Classes="outline" Content="重试"
+                      Padding="10,4" FontSize="11.5" VerticalAlignment="Center"
+                      IsVisible="{Binding ShowRetryDetailButton}"
+                      Click="OnRetryAnnouncementDetailClick" />
+            </Grid>
+          </Border>
+
           <!-- 备注 / 公告内容卡片 -->
           <Border Classes="detail-card" IsVisible="{Binding HasNote}">
             <StackPanel Spacing="5">
@@ -265,6 +285,65 @@
               <TextBlock Text="{Binding NoteText}" FontSize="12.5" TextWrapping="Wrap"
                          LineHeight="20"
                          Foreground="{DynamicResource TodoTextPrimary}" />
+            </StackPanel>
+          </Border>
+
+          <!-- 公告附件卡片（支持雨课堂 / 学习通带鉴权下载并直接打开） -->
+          <Border Classes="detail-card" IsVisible="{Binding HasAttachments}">
+            <StackPanel Spacing="8">
+              <TextBlock Classes="faint" Text="{Binding AttachmentHeaderText}" FontWeight="SemiBold" />
+              <ItemsControl ItemsSource="{Binding Attachments}">
+                <ItemsControl.ItemsPanel>
+                  <ItemsPanelTemplate>
+                    <StackPanel Spacing="6" />
+                  </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="models:TodoAttachment">
+                    <Border Background="{DynamicResource TodoSubtleBg}"
+                            BorderBrush="{DynamicResource TodoBorder}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="10,8">
+                      <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="10">
+                        <Border Grid.Column="0"
+                                Background="{DynamicResource TodoAccentSoft}"
+                                CornerRadius="6"
+                                Padding="6,4"
+                                VerticalAlignment="Center"
+                                MinWidth="40">
+                          <TextBlock Text="{Binding FormatBadgeText}"
+                                     FontSize="10.5" FontWeight="SemiBold"
+                                     HorizontalAlignment="Center"
+                                     Foreground="{DynamicResource TodoAccent}" />
+                        </Border>
+                        <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="{Binding Name}"
+                                     FontSize="12.5" FontWeight="Medium"
+                                     TextWrapping="Wrap"
+                                     Foreground="{DynamicResource TodoTextPrimary}" />
+                          <TextBlock Text="{Binding DisplaySizeText}"
+                                     FontSize="11"
+                                     Foreground="{DynamicResource TodoTextTertiary}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <Button Classes="outline" Content="打开"
+                                  Padding="10,5" FontSize="11.5"
+                                  ToolTip.Tip="下载并使用系统默认应用打开此附件"
+                                  Click="OnOpenAttachmentClick" />
+                          <Button Classes="tool"
+                                  Padding="6,5"
+                                  IsVisible="{Binding $parent[views:TodoDetailView].ShowDesktopChrome}"
+                                  ToolTip.Tip="下载并打开所在文件夹"
+                                  Click="OnRevealAttachmentFolderClick">
+                            <TextBlock Classes="icon" Text="&#xF07C;" FontSize="12" />
+                          </Button>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
             </StackPanel>
           </Border>
 

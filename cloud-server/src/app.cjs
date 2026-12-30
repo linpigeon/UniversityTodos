@@ -7,7 +7,15 @@ const { authenticateContext, extractBearerToken, getClientIp, MIN_TOKEN_LENGTH, 
 const { DEVICE_ID_RE, resolveDeviceContext } = require('./device.cjs');
 const { validateRegistration, validateDeviceSettingsPatch } = require('./validation.cjs');
 const { resolveServiceAllocation } = require('./push-dispatcher.cjs');
-const { dayStart, dueAt, expandScheduleEvents, mergeDeviceWithSyncOverlay } = require('./reminders.cjs');
+const {
+  dayStart,
+  dueAt,
+  examFinishAt,
+  expandScheduleEvents,
+  isExamPassed,
+  isExamTodo,
+  mergeDeviceWithSyncOverlay,
+} = require('./reminders.cjs');
 const { renderAdminHtml } = require('./admin-ui.cjs');
 const { renderFeedbackAdminHtml } = require('./feedback-admin-ui.cjs');
 
@@ -268,10 +276,12 @@ function createCloudApp({
   function listSseClientsForUser(userId) {
     const set = sseClients.get(userId);
     if (!set || set.size === 0) return [];
-    return Array.from(set).map((c) => ({
-      deviceId: c.deviceId,
-      connectedAtMs: c.connectedAtMs,
-    }));
+    return Array.from(set)
+      .filter((c) => !c.observer)
+      .map((c) => ({
+        deviceId: c.deviceId,
+        connectedAtMs: c.connectedAtMs,
+      }));
   }
 
   function writeSseEvent(res, eventName, dataObj) {
@@ -518,6 +528,7 @@ function createCloudApp({
             '/v1/auth/pair-code',
             '/v1/auth/pair-exchange',
             '/v1/auth/logout',
+            '/v1/auth/delete-account',
             '/v1/auth/password',
             '/v1/auth/devices',
             '/v1/admin/users'
@@ -1096,6 +1107,32 @@ function createCloudApp({
           return;
         }
 
+        if (
+          (req.method === 'POST' && pathname === '/v1/auth/delete-account') ||
+          (req.method === 'DELETE' && pathname === '/v1/auth/account')
+        ) {
+          let body = {};
+          try {
+            body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
+          } catch (err) {
+            if (req.method !== 'DELETE') throw err;
+          }
+          const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+          const result = userStore.deleteSelfAccount(auth.userId, currentPassword, {
+            requirePassword: auth.hasPassword !== false,
+          });
+          if (notificationStore) {
+            notificationStore.purgeUser(result.userId);
+          }
+          disconnectSseForDevice(result.userId, null);
+          sendJson(res, 200, {
+            ok: true,
+            ...result,
+            message: '云账号及全部云端数据已永久注销',
+          });
+          return;
+        }
+
         if (req.method === 'POST' && pathname === '/v1/auth/password') {
           const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
           if (auth.authType === 'legacy_token' && !auth.hasPassword) {
@@ -1147,7 +1184,8 @@ function createCloudApp({
             sseOnline: onlineSet.has(s.deviceId),
             hasPushRegistration: pushSet.has(s.deviceId),
           }));
-          sendJson(res, 200, { ok: true, userId: auth.userId, devices });
+          const webLoginRecords = userStore.listWebLoginRecords(auth.userId, auth.tokenHash);
+          sendJson(res, 200, { ok: true, userId: auth.userId, devices, webLoginRecords });
           return;
         }
 
@@ -1280,7 +1318,8 @@ function createCloudApp({
             sseOnline: onlineSet.has(s.deviceId),
             hasPushRegistration: pushSet.has(s.deviceId),
           }));
-          sendJson(res, 200, { ok: true, userId: targetUserId, devices });
+          const webLoginRecords = userStore.listWebLoginRecords(targetUserId, '');
+          sendJson(res, 200, { ok: true, userId: targetUserId, devices, webLoginRecords });
           return;
         }
 
@@ -1374,6 +1413,7 @@ function createCloudApp({
           sseOnline: onlineSet.has(s.deviceId),
           hasPushRegistration: pushSet.has(s.deviceId),
         }));
+        const webLoginRecords = modules.auth ? userStore.listWebLoginRecords(userId, auth.tokenHash) : [];
         const pendingUserCount =
           modules.auth && auth.role === 'admin'
             ? userStore.listAllUsers().filter((u) => u.status === 'pending').length
@@ -1401,6 +1441,7 @@ function createCloudApp({
             pendingUserCount,
           },
           sessions,
+          webLoginRecords,
           sync: modules.sync
             ? {
                 enabled: true,
@@ -1439,12 +1480,8 @@ function createCloudApp({
         }
         const userId = auth.userId;
 
-        if (req.method === 'GET' && pathname === '/v1/device-brief') {
-          const ts = now();
-          const rawLimit = Number(url.searchParams.get('limit') || 12);
-          const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(20, Math.floor(rawLimit))) : 12;
-          const overlay = syncStore.getSyncOverlayForUser(userId);
-          let baseDevice = {
+        const buildUserBaseDevice = () => {
+          const empty = {
             todos: [],
             localState: { done: [] },
             schedule: { schemaVersion: 1, items: [], periods: [] },
@@ -1452,14 +1489,72 @@ function createCloudApp({
             snapshotUpdatedAt: 0,
             updatedAt: 0,
           };
-          if (modules.push && pushStore && typeof pushStore.listDevicesForUser === 'function') {
-            const devices = pushStore.listDevicesForUser(userId);
-            if (devices.length > 0) {
-              devices.sort((a, b) => (Number(b.snapshotUpdatedAt) || Number(b.updatedAt) || 0) -
-                (Number(a.snapshotUpdatedAt) || Number(a.updatedAt) || 0));
-              baseDevice = devices[0];
+          if (!modules.push || !pushStore || typeof pushStore.listDevicesForUser !== 'function') {
+            return empty;
+          }
+          const devices = pushStore.listDevicesForUser(userId);
+          if (!Array.isArray(devices) || devices.length === 0) {
+            return empty;
+          }
+          // 按快照时间升序合并所有推送设备，同 ID 以较新设备为准，绝不让空快照设备冲空有数据的设备
+          const sortedAsc = [...devices].sort(
+            (a, b) => (Number(a.snapshotUpdatedAt) || Number(a.updatedAt) || 0) -
+              (Number(b.snapshotUpdatedAt) || Number(b.updatedAt) || 0)
+          );
+          const todoMap = new Map();
+          const doneSet = new Set();
+          let schedule = empty.schedule;
+          let termStartDate = '';
+          let term;
+          let latestSnapshotAt = 0;
+          let latestUpdatedAt = 0;
+
+          for (const dev of sortedAsc) {
+            if (!dev || typeof dev !== 'object') continue;
+            const snapTs = Number(dev.snapshotUpdatedAt) || 0;
+            const updTs = Number(dev.updatedAt) || 0;
+            if (Array.isArray(dev.todos) && dev.todos.length > 0) {
+              for (const todo of dev.todos) {
+                if (todo && typeof todo.id === 'string' && todo.id) {
+                  todoMap.set(todo.id, todo);
+                }
+              }
+              if (snapTs > latestSnapshotAt) latestSnapshotAt = snapTs;
+              if (updTs > latestUpdatedAt) latestUpdatedAt = updTs;
+            }
+            if (dev.localState && Array.isArray(dev.localState.done)) {
+              for (const id of dev.localState.done) {
+                if (typeof id === 'string' && id) doneSet.add(id);
+              }
+            }
+            if (dev.schedule && Array.isArray(dev.schedule.items) && dev.schedule.items.length > 0) {
+              schedule = dev.schedule;
+              if (dev.termStartDate) termStartDate = dev.termStartDate;
+              if (dev.term) term = dev.term;
+              if (snapTs > latestSnapshotAt) latestSnapshotAt = snapTs;
+              if (updTs > latestUpdatedAt) latestUpdatedAt = updTs;
+            } else if (!termStartDate && dev.termStartDate) {
+              termStartDate = dev.termStartDate;
             }
           }
+
+          return {
+            todos: Array.from(todoMap.values()),
+            localState: { done: Array.from(doneSet) },
+            schedule,
+            termStartDate,
+            term,
+            snapshotUpdatedAt: latestSnapshotAt,
+            updatedAt: latestUpdatedAt,
+          };
+        };
+
+        if (req.method === 'GET' && pathname === '/v1/device-brief') {
+          const ts = now();
+          const rawLimit = Number(url.searchParams.get('limit') || 12);
+          const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(20, Math.floor(rawLimit))) : 12;
+          const overlay = syncStore.getSyncOverlayForUser(userId);
+          const baseDevice = buildUserBaseDevice();
           const merged = mergeDeviceWithSyncOverlay(baseDevice, overlay);
           const doneSet = new Set(
             merged && merged.localState && Array.isArray(merged.localState.done) ? merged.localState.done : []
@@ -1473,6 +1568,7 @@ function createCloudApp({
           function classifySource(item) {
             const id = String(item.id || '');
             const src = String(item.source || '').toLowerCase();
+            if (item.kind === 3 || id.startsWith('exam-')) return { code: 'exam', label: '考试', platform: true };
             if (id.startsWith('hw-cx-') || src.includes('chaoxing')) return { code: 'chaoxing', label: '学习通', platform: true };
             if (id.startsWith('hw-pg-') || src.includes('pigai')) return { code: 'pigai', label: '批改网', platform: true };
             if (id.startsWith('hw-') || id.startsWith('ann-') || src.includes('ykt') || src.includes('yuketang')) {
@@ -1489,23 +1585,31 @@ function createCloudApp({
             const title = String(raw.title || '').trim();
             if (!title) continue;
             const dMs = dueAt(raw);
+            const exam = isExamTodo(raw);
+            const endAtMs = exam ? examFinishAt(raw) : null;
+            // 考试类事项超过结束时间（无 endAt 则看开始时间）自动按已完成处理，不计入逾期
+            if (exam && isExamPassed(raw, ts)) continue;
             const srcInfo = classifySource(raw);
             const subject = String(raw.subject || '').trim();
             const course = subject || String(raw.courseName || raw.course || '').trim();
             const tags = Array.isArray(raw.tags) ? raw.tags.filter((t) => typeof t === 'string' && t.trim()) : [];
-            const meta = course
-              ? `${srcInfo.label}·${course}`
-              : (tags.length > 0 ? `${srcInfo.label}·${tags[0]}` : srcInfo.label);
+            const meta = srcInfo.code === 'exam'
+              ? ''
+              : (course
+                  ? `${srcInfo.label}·${course}`
+                  : (tags.length > 0 ? `${srcInfo.label}·${tags[0]}` : srcInfo.label));
             const priority = typeof raw.priority === 'string' && Object.prototype.hasOwnProperty.call(prioRank, raw.priority)
               ? raw.priority
               : 'normal';
-            const overdue = dMs !== null && dMs < ts;
+            const overdue = !exam && dMs !== null && dMs < ts;
             pending.push({
               id: raw.id.slice(0, 64),
               title: title.slice(0, 80),
               source: srcInfo.code,
               meta: meta.slice(0, 40),
               dueAtMs: dMs,
+              endAtMs: endAtMs && endAtMs > 0 ? endAtMs : null,
+              isExam: exam,
               priority,
               overdue,
               isPlatform: srcInfo.platform,
@@ -1565,22 +1669,7 @@ function createCloudApp({
           const maxEvents = Number.isFinite(rawLimit) ? Math.max(1, Math.min(195, Math.floor(rawLimit))) : 180;
 
           const overlay = syncStore.getSyncOverlayForUser(userId);
-          let baseDevice = {
-            todos: [],
-            localState: { done: [] },
-            schedule: { schemaVersion: 1, items: [], periods: [] },
-            termStartDate: '',
-            snapshotUpdatedAt: 0,
-            updatedAt: 0,
-          };
-          if (modules.push && pushStore && typeof pushStore.listDevicesForUser === 'function') {
-            const devices = pushStore.listDevicesForUser(userId);
-            if (devices.length > 0) {
-              devices.sort((a, b) => (Number(b.snapshotUpdatedAt) || Number(b.updatedAt) || 0) -
-                (Number(a.snapshotUpdatedAt) || Number(a.updatedAt) || 0));
-              baseDevice = devices[0];
-            }
-          }
+          const baseDevice = buildUserBaseDevice();
           const merged = mergeDeviceWithSyncOverlay(baseDevice, overlay);
           const items = expandScheduleEvents(merged, ts, { pastDays, futureDays, maxEvents });
           sendJson(res, 200, {
@@ -1615,6 +1704,7 @@ function createCloudApp({
 
         if (req.method === 'GET' && pathname === '/v1/events') {
           const deviceId = resolveBoundDeviceId(req, auth, url.searchParams.get('deviceId') || '');
+          const observer = url.searchParams.get('observer') === '1' || auth.platform === 'web';
           res.writeHead(200, {
             'Content-Type': 'text/event-stream; charset=utf-8',
             'Cache-Control': 'no-cache, no-transform',
@@ -1623,7 +1713,7 @@ function createCloudApp({
           });
           if (typeof res.flushHeaders === 'function') res.flushHeaders();
           const ts = now();
-          const client = { deviceId, connectedAtMs: ts, res };
+          const client = { deviceId, connectedAtMs: ts, observer, res };
           addSseClient(userId, client);
           writeSseEvent(res, 'connected', {
             protocol: 1,

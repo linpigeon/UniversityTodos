@@ -480,3 +480,40 @@ test('schedule 完整课表条目/配色/调休/多课表与 overview_cards.appC
     store.close();
   }
 });
+
+test('SyncStore preserves optional location and endAtMs on manual_todo payloads', () => {
+  const store = new SyncStore(':memory:');
+  try {
+    const now = 1767000000000;
+    const pushRes = store.sync('lin', 'win-1', 0, [
+      {
+        kind: 'manual_todo',
+        id: 'man-wechat-loc-1',
+        baseRev: 0,
+        updatedAtMs: now,
+        deleted: false,
+        payload: {
+          title: '年级大会',
+          dueAtMs: now + 3600000,
+          endAtMs: now + 7200000,
+          remindAtMs: now + 1800000,
+          location: '博文楼阶梯E303',
+          priority: 'high',
+          tags: ['会议'],
+          note: '带学生证',
+        },
+      },
+    ], now);
+
+    assert.equal(pushRes.acks.length, 1);
+    assert.equal(pushRes.acks[0].accepted, true);
+
+    const pullRes = store.sync('lin', 'android-1', 0, [], now + 1000);
+    const todo = pullRes.changes.find((c) => c.id === 'man-wechat-loc-1');
+    assert.ok(todo);
+    assert.equal(todo.payload.location, '博文楼阶梯E303');
+    assert.equal(todo.payload.endAtMs, now + 7200000);
+  } finally {
+    store.close();
+  }
+});

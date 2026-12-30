@@ -39,6 +39,42 @@ internal sealed class DesktopPlatformServices : IPlatformServices
         }
     }
 
+    public string GetAttachmentSaveDirectory()
+    {
+        try
+        {
+            var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (!string.IsNullOrWhiteSpace(userProfile))
+            {
+                var downloads = Path.Combine(userProfile, "Downloads");
+                if (Directory.Exists(downloads))
+                    return Path.Combine(downloads, "UniversityTodos");
+            }
+        }
+        catch (Exception)
+        {
+            // 回落应用数据目录。
+        }
+
+        return Path.Combine(AppPaths.DataDirectory, "attachments");
+    }
+
+    public string? OpenLocalFile(string filePath)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return "找不到已下载的附件文件";
+
+            Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"无法使用系统应用打开该文件：{ex.Message}";
+        }
+    }
+
     /// <summary>
     /// 为安装更新而退出。
     /// <para>

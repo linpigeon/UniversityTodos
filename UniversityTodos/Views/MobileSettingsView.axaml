@@ -103,7 +103,6 @@
     <DataTemplate x:Key="SubpageTemplate_CloudAccount" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageCloudAccount"
                       IsVisible="{Binding IsMobileSettingsCloudAccount}"
-                      Classes.pagefadein="{Binding IsMobileSettingsCloudAccount}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,4,16,24" Spacing="10"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageCloudAccount}">
@@ -320,7 +319,6 @@
     <DataTemplate x:Key="SubpageTemplate_PlatformAccounts" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpagePlatformAccounts"
                       IsVisible="{Binding IsMobileSettingsPlatformAccounts}"
-                      Classes.pagefadein="{Binding IsMobileSettingsPlatformAccounts}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpagePlatformAccounts}">
@@ -610,7 +608,6 @@
     <DataTemplate x:Key="SubpageTemplate_Campus" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageCampus"
                       IsVisible="{Binding IsMobileSettingsCampus}"
-                      Classes.pagefadein="{Binding IsMobileSettingsCampus}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageCampus}">
@@ -701,7 +698,6 @@
     <DataTemplate x:Key="SubpageTemplate_Timetable" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageTimetable"
                       IsVisible="{Binding IsMobileSettingsTimetable}"
-                      Classes.pagefadein="{Binding IsMobileSettingsTimetable}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageTimetable}">
@@ -943,7 +939,6 @@
     <DataTemplate x:Key="SubpageTemplate_Utility" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageUtility"
                       IsVisible="{Binding IsMobileSettingsUtility}"
-                      Classes.pagefadein="{Binding IsMobileSettingsUtility}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageUtility}">
@@ -1030,7 +1025,6 @@
     <DataTemplate x:Key="SubpageTemplate_Appearance" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageAppearance"
                       IsVisible="{Binding IsMobileSettingsAppearance}"
-                      Classes.pagefadein="{Binding IsMobileSettingsAppearance}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageAppearance}">
@@ -1079,6 +1073,9 @@
                   </Grid>
                   <Slider Minimum="0" Maximum="85" TickFrequency="5" Margin="0,2,0,0"
                           Value="{Binding WallpaperOpacityPercent, Mode=TwoWay}" />
+                  <TextBlock Text="同步作用于待办、月历、课表、考试与水电页；数值越大壁纸越清晰。"
+                             FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -1089,7 +1086,6 @@
     <DataTemplate x:Key="SubpageTemplate_SyncReminder" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageSyncReminder"
                       IsVisible="{Binding IsMobileSettingsSyncReminder}"
-                      Classes.pagefadein="{Binding IsMobileSettingsSyncReminder}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,4,16,24" Spacing="10"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageSyncReminder}">
@@ -1097,7 +1093,7 @@
             <!-- 定时同步与课前提醒 -->
             <Border Classes="settings-card">
               <StackPanel Spacing="10">
-                <TextBlock Text="定时同步与上课提醒" FontSize="15" FontWeight="SemiBold"
+                <TextBlock Text="定时同步、课前提醒与归档" FontSize="15" FontWeight="SemiBold"
                            Foreground="{DynamicResource TodoTextPrimary}" />
 
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
@@ -1106,7 +1102,7 @@
                   <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                     <NumericUpDown Minimum="0" Maximum="1440" FormatString="0" Width="136"
                                    Value="{Binding AutoRefreshMinutes, Mode=TwoWay}" />
-                    <TextBlock Text="分钟一次" FontSize="12" VerticalAlignment="Center"
+                    <TextBlock Text="分钟（0关）" FontSize="12" VerticalAlignment="Center"
                                Foreground="{DynamicResource TodoTextTertiary}" />
                   </StackPanel>
                 </Grid>
@@ -1120,7 +1116,7 @@
                     <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
                       <NumericUpDown Minimum="0" Maximum="120" FormatString="0" Width="136"
                                      Value="{Binding ClassReminderMinutes, Mode=TwoWay}" />
-                      <TextBlock Text="分钟" FontSize="12" VerticalAlignment="Center"
+                      <TextBlock Text="分钟（0关）" FontSize="12" VerticalAlignment="Center"
                                  Foreground="{DynamicResource TodoTextTertiary}" />
                     </StackPanel>
                   </Grid>
@@ -1128,6 +1124,35 @@
                              IsVisible="{Binding HasClassReminderHint}"
                              Foreground="{DynamicResource TodoWarningBorder}"
                              Text="{Binding ClassReminderHint}" />
+                </StackPanel>
+
+                <Border Height="1" Background="{DynamicResource TodoBorderSubtle}" />
+
+                <StackPanel Spacing="8">
+                  <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                    <TextBlock Grid.Column="0" Text="已完成自动归档" FontSize="13.5" VerticalAlignment="Center"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                      <NumericUpDown Minimum="0" Maximum="3650" FormatString="0" Width="136"
+                                     Value="{Binding CompletedAutoArchiveDays, Mode=TwoWay}" />
+                      <TextBlock Text="天（0关）" FontSize="12" VerticalAlignment="Center"
+                                 Foreground="{DynamicResource TodoTextTertiary}" />
+                    </StackPanel>
+                  </Grid>
+                  <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                    <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays7}"
+                            Content="7 天" Padding="10,4" FontSize="11.5" Tag="7" Click="OnArchiveDaysPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays14}"
+                            Content="14 天" Padding="10,4" FontSize="11.5" Tag="14" Click="OnArchiveDaysPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays30}"
+                            Content="30 天" Padding="10,4" FontSize="11.5" Tag="30" Click="OnArchiveDaysPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDays60}"
+                            Content="60 天" Padding="10,4" FontSize="11.5" Tag="60" Click="OnArchiveDaysPresetClick" />
+                    <Button Classes="m3-chip" Classes.active="{Binding IsArchiveDaysOff}"
+                            Content="关闭" Padding="10,4" FontSize="11.5" Tag="0" Click="OnArchiveDaysPresetClick" />
+                  </WrapPanel>
+                  <TextBlock Text="{Binding CompletedArchiveRuleHint}" FontSize="11.5" TextWrapping="Wrap"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
                 </StackPanel>
               </StackPanel>
             </Border>
@@ -1138,10 +1163,10 @@
                 <TextBlock Text="系统通知" FontSize="15" FontWeight="SemiBold"
                            Foreground="{DynamicResource TodoTextPrimary}" />
 
-                <ToggleSwitch Content="发现新作业时发送系统通知"
+                <ToggleSwitch Content="发现新作业或考试时发送系统通知"
                               IsChecked="{Binding NotifyOnNewHomework, Mode=TwoWay}" />
 
-                <ToggleSwitch Content="截止前提醒（临近截止）"
+                <ToggleSwitch Content="截止 / 开考前提醒"
                               IsChecked="{Binding NotifyDueSoon, Mode=TwoWay}" />
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12"
                       IsVisible="{Binding NotifyDueSoon}">
@@ -1171,10 +1196,94 @@
           </StackPanel>
         </ScrollViewer>
     </DataTemplate>
+    <DataTemplate x:Key="SubpageTemplate_SmartParse" x:DataType="vm:MainViewModel">
+        <ScrollViewer x:Name="SubpageSmartParse"
+                      IsVisible="{Binding IsMobileSettingsSmartParse}"
+                      HorizontalScrollBarVisibility="Disabled">
+          <StackPanel Margin="16,4,16,24" Spacing="10"
+                      MaxWidth="{Binding Bounds.Width, ElementName=SubpageSmartParse}">
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="剪贴板与系统入口" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <ToggleSwitch Content="切回应用时自动检测群通知"
+                              IsChecked="{Binding SmartParseAutoDetectClipboard, Mode=TwoWay}" />
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextTertiary}"
+                           Text="复制含时间/地点的微信群通知后，切回应用会弹出顶部轻提示；也可点右下角「+」按钮识别，或在微信中选中文字点「识别为待办」/ 分享到本应用。" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="settings-card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="AI 深度识别（可选 · OpenAI 兼容接口）" FontSize="15" FontWeight="SemiBold"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <ToggleSwitch Content="启用自定义 AI 深度识别"
+                              IsChecked="{Binding SmartParseUseAi, Mode=TwoWay}" />
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Foreground="{DynamicResource TodoTextSecondary}"
+                           Text="{Binding AiParserKeyBadgeText}" />
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="6" LineSpacing="6">
+                  <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderDeepSeek}"
+                          Content="DeepSeek" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="deepseek" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderQwen}"
+                          Content="通义千问" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="qwen" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderSiliconFlow}"
+                          Content="硅基流动" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="siliconflow" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderOpenAi}"
+                          Content="OpenAI" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="openai" />
+                  <Button Classes="m3-chip" Classes.active="{Binding IsAiProviderCustom}"
+                          Content="自定义" Command="{Binding SelectAiParserProviderCommand}" CommandParameter="custom" />
+                </WrapPanel>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="API Base URL" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Classes="m3-form-input"
+                           Text="{Binding AiParserBaseUrl, Mode=TwoWay}"
+                           PlaceholderText="https://api.deepseek.com/v1" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="模型名称" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Classes="m3-form-input"
+                           Text="{Binding AiParserModel, Mode=TwoWay}"
+                           PlaceholderText="deepseek-chat" />
+                </StackPanel>
+
+                <StackPanel Spacing="4">
+                  <TextBlock Text="API Key（AndroidKeyStore 加密）" FontSize="12.5" Foreground="{DynamicResource TodoTextSecondary}" />
+                  <TextBox Classes="m3-form-input"
+                           Text="{Binding AiParserApiKeyInput, Mode=TwoWay}"
+                           PasswordChar="●"
+                           PlaceholderText="sk-…（留空则保持已保存密钥）" />
+                </StackPanel>
+
+                <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="8">
+                  <Button Classes="primary" Content="保存配置"
+                          Command="{Binding SaveAiParserSettingsCommand}" />
+                  <Button Classes="m3-tonal-btn" Content="测试连接"
+                          IsEnabled="{Binding !IsAiParserTesting}"
+                          Command="{Binding TestAiParserConnectionCommand}" />
+                  <Button Classes="m3-subtle-btn" Content="清除密钥"
+                          IsVisible="{Binding HasSavedAiParserKey}"
+                          Command="{Binding ClearAiParserKeyCommand}" />
+                </WrapPanel>
+
+                <TextBlock FontSize="12" TextWrapping="Wrap"
+                           Text="{Binding AiParserStatusText}"
+                           Foreground="{Binding AiParserStatusIsError, Converter={StaticResource ErrorToBrush}}"
+                           IsVisible="{Binding AiParserStatusText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+              </StackPanel>
+            </Border>
+
+          </StackPanel>
+        </ScrollViewer>
+    </DataTemplate>
     <DataTemplate x:Key="SubpageTemplate_CloudPush" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageCloudPush"
                       IsVisible="{Binding IsMobileSettingsCloudPush}"
-                      Classes.pagefadein="{Binding IsMobileSettingsCloudPush}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,4,16,24" Spacing="10"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageCloudPush}">
@@ -1305,7 +1414,6 @@
     <DataTemplate x:Key="SubpageTemplate_Widgets" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageWidgets"
                       IsVisible="{Binding IsMobileSettingsWidgets}"
-                      Classes.pagefadein="{Binding IsMobileSettingsWidgets}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,4,16,24" Spacing="10"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageWidgets}">
@@ -1348,7 +1456,6 @@
     <DataTemplate x:Key="SubpageTemplate_UpdateAbout" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageUpdateAbout"
                       IsVisible="{Binding IsMobileSettingsUpdateAbout}"
-                      Classes.pagefadein="{Binding IsMobileSettingsUpdateAbout}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageUpdateAbout}">
@@ -1448,7 +1555,6 @@
     <DataTemplate x:Key="SubpageTemplate_BackupStatus" x:DataType="vm:MainViewModel">
         <ScrollViewer x:Name="SubpageBackupStatus"
                       IsVisible="{Binding IsMobileSettingsBackupStatus}"
-                      Classes.pagefadein="{Binding IsMobileSettingsBackupStatus}"
                       HorizontalScrollBarVisibility="Disabled">
           <StackPanel Margin="16,6,16,28" Spacing="12"
                       MaxWidth="{Binding Bounds.Width, ElementName=SubpageBackupStatus}">
@@ -1652,9 +1758,27 @@
                   <TextBlock Classes="icon" Text="&#xF0F3;" />
                 </Border>
                 <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
-                  <TextBlock Text="同步与提醒" FontSize="15.5" FontWeight="Medium"
+                  <TextBlock Text="同步、提醒与归档" FontSize="15.5" FontWeight="Medium"
                              Foreground="{DynamicResource TodoTextPrimary}" />
                   <TextBlock Text="{Binding SettingsReminderSummary}" FontSize="12.5"
+                             TextTrimming="CharacterEllipsis"
+                             Foreground="{DynamicResource TodoTextSecondary}" />
+                </StackPanel>
+                <TextBlock Grid.Column="2" Classes="icon" Text="&#xF054;" FontSize="12"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextTertiary}" />
+              </Grid>
+            </Border>
+
+            <Border Classes="m3-group-item m3-middle" Tag="SmartParse" Tapped="OnHubRowTapped">
+              <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="14">
+                <Border Grid.Column="0" Classes="m3-row-icon">
+                  <TextBlock Classes="icon" Text="&#xF0EA;" />
+                </Border>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                  <TextBlock Text="群消息智能识别" FontSize="15.5" FontWeight="Medium"
+                             Foreground="{DynamicResource TodoTextPrimary}" />
+                  <TextBlock Text="{Binding SettingsSmartParseSummary}" FontSize="12.5"
                              TextTrimming="CharacterEllipsis"
                              Foreground="{DynamicResource TodoTextSecondary}" />
                 </StackPanel>

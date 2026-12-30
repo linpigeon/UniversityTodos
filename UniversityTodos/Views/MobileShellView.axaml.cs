@@ -1,10 +1,14 @@
 using System;
 using System.Linq;
+using System.Threading.Tasks;
 using Avalonia;
+using Avalonia.Animation;
+using Avalonia.Animation.Easings;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using UniversityTodos.ViewModels;
@@ -27,6 +31,8 @@ public partial class MobileShellView : UserControl
         InitializeComponent();
         DataContextChanged += (_, _) => HookVm(DataContext as MainViewModel);
         MobileTodoList.AddTodoRequested += (_, _) => OpenManualEditor();
+        MobileTodoList.AddTodoForDateRequested += (_, dueAt) => OpenManualEditor(existing: null, defaultDueAt: dueAt);
+        MobileTodoList.SmartImportRequested += (_, text) => OpenSmartImportOverlay(text);
         MobileTodoList.AddHandler(PointerPressedEvent, OnTodoPointerPressed, RoutingStrategies.Tunnel);
         MobileTodoList.AddHandler(PointerReleasedEvent, OnTodoPointerReleased, RoutingStrategies.Tunnel);
         DrawerPanel.AddHandler(PointerPressedEvent, OnDrawerPointerPressed, RoutingStrategies.Tunnel);
@@ -49,6 +55,7 @@ public partial class MobileShellView : UserControl
     private Avalonia.Point _drawerCloseStart;
     private int _loginDestroyGeneration;
     private int _gcRequestGeneration;
+    private int _drawerAnimGeneration;
     private bool _closingManualEditor;
 
     /// <summary>当前挂上的 PropertyChanged 处理器；退订必须用同一个委托实例。</summary>
@@ -85,40 +92,45 @@ public partial class MobileShellView : UserControl
             else if (e.PropertyName == nameof(MainViewModel.DrawerOpen))
             {
                 UpdateDrawerContent();
-                if (vm.DrawerOpen) SwipeTransition.Play(DrawerPanel, -316);
+                AnimateDrawer(vm.DrawerOpen, instant: false);
+            }
+            else if (e.PropertyName == nameof(MainViewModel.ShowTodoPane))
+            {
+                if (vm.ShowTodoPane && IsLoaded)
+                    ViewMotionHelper.PlayEntrance(MobileTodoList, offsetX: 0, offsetY: 10, durationMs: 185);
             }
             else if (e.PropertyName == nameof(MainViewModel.TimetableOpen))
             {
-                UpdateTimetablePage();
+                UpdateTimetablePage(animate: true);
                 SyncMobileNav();
             }
             else if (e.PropertyName == nameof(MainViewModel.ElectricityOpen))
             {
-                UpdateElectricityPage();
+                UpdateElectricityPage(animate: true);
                 SyncMobileNav();
             }
             else if (e.PropertyName == nameof(MainViewModel.SettingsOpen))
             {
-                UpdateSettingsPage();
+                UpdateSettingsPage(animate: true);
                 SyncMobileNav();
             }
             else if (e.PropertyName == nameof(MainViewModel.ExamInfoOpen))
             {
-                UpdateExamInfoPage();
+                UpdateExamInfoPage(animate: true);
             }
             else if (e.PropertyName == nameof(MainViewModel.YktPptOpen))
             {
-                UpdateYktPptPage();
+                UpdateYktPptPage(animate: true);
             }
             else if (e.PropertyName == nameof(MainViewModel.JwImportOpen))
             {
-                UpdateJwImportPage();
+                UpdateJwImportPage(animate: true);
             }
             else if (e.PropertyName is nameof(MainViewModel.SelectedItem)
                      or nameof(MainViewModel.HasDetailSelection)
                      or nameof(MainViewModel.ShowMobileDetailOverlay))
             {
-                UpdateDetailPage();
+                UpdateDetailPage(animate: e.PropertyName == nameof(MainViewModel.ShowMobileDetailOverlay));
             }
             else if (e.PropertyName is nameof(MainViewModel.SelectedNav)
                      or nameof(MainViewModel.EnableJwAcademic)
@@ -139,6 +151,7 @@ public partial class MobileShellView : UserControl
         UpdateJwImportPage();
         UpdateDetailPage();
         UpdateDrawerContent();
+        AnimateDrawer(vm.DrawerOpen, instant: true);
         UpdateLoginPage();
         if (vm.ExamWebUrl is not null) NavigateExamWeb();
         HookLaunchTarget();
@@ -149,6 +162,7 @@ public partial class MobileShellView : UserControl
 
     private void UnhookVm()
     {
+        ++_drawerAnimGeneration;
         UnhookLaunchTarget();
         if (_vmHandler is null) return;
         if (_hookedVm is not null)
@@ -163,24 +177,57 @@ public partial class MobileShellView : UserControl
         _vmHandler = null;
     }
 
+    private EventHandler<string>? _smartImportHandler;
+
     private void HookLaunchTarget()
     {
         UnhookLaunchTarget();
         _launchTargetHandler = (_, target) => HandleLaunchTarget(target);
         MainViewModel.MobileLaunchTargetRequested += _launchTargetHandler;
+        _smartImportHandler = (_, text) => HandleSmartImportText(text);
+        MainViewModel.SmartImportRequested += _smartImportHandler;
     }
 
     private void UnhookLaunchTarget()
     {
-        if (_launchTargetHandler is null) return;
-        MainViewModel.MobileLaunchTargetRequested -= _launchTargetHandler;
-        _launchTargetHandler = null;
+        if (_launchTargetHandler is not null)
+        {
+            MainViewModel.MobileLaunchTargetRequested -= _launchTargetHandler;
+            _launchTargetHandler = null;
+        }
+        if (_smartImportHandler is not null)
+        {
+            MainViewModel.SmartImportRequested -= _smartImportHandler;
+            _smartImportHandler = null;
+        }
     }
 
     private void ConsumePendingLaunchTarget()
     {
         if (MainViewModel.ConsumePendingMobileLaunchTarget() is { } target)
             HandleLaunchTarget(target);
+        if (MainViewModel.ConsumePendingSmartImportText() is { } text)
+            HandleSmartImportText(text);
+    }
+
+    private void HandleSmartImportText(string rawText)
+    {
+        if (Vm is not { } vm) return;
+        _ = MainViewModel.ConsumePendingSmartImportText();
+
+        CloseManualEditor();
+        if (vm.OnboardingOpen) vm.CloseOnboarding();
+        if (vm.LoginPageOpen is not null) vm.CloseLoginPage();
+        if (vm.ExamWebUrl is not null) vm.CloseExamWeb();
+        vm.DrawerOpen = false;
+        if (vm.SettingsOpen) vm.SettingsOpen = false;
+        if (vm.ExamInfoOpen) vm.CloseExamInfo();
+        if (vm.YktPptOpen) vm.CloseYktPpt();
+        if (vm.JwImportOpen) vm.CloseJwImport();
+        if (vm.ElectricityOpen) vm.CloseElectricityCommand.Execute(null);
+        if (vm.TimetableOpen) vm.TimetableOpen = false;
+
+        OpenSmartImportOverlay(rawText);
     }
 
     private void HandleLaunchTarget(string target)
@@ -535,7 +582,7 @@ public partial class MobileShellView : UserControl
         if (MobileTodoList.CollapseMobileSearchIfOpen()) { e.Handled = true; }
     }
 
-    private void UpdateTimetablePage()
+    private void UpdateTimetablePage(bool animate = false)
     {
         if (Vm?.TimetableOpen != true) return;
 
@@ -543,18 +590,22 @@ public partial class MobileShellView : UserControl
         _timetableView ??= new TimetableView { CompactMode = true };
         if (!ReferenceEquals(TimetableContentHost.Content, _timetableView))
             TimetableContentHost.Content = _timetableView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(TimetablePageContainer, offsetX: 0, offsetY: 12, durationMs: 190);
     }
 
-    private void UpdateElectricityPage()
+    private void UpdateElectricityPage(bool animate = false)
     {
         if (Vm?.ElectricityOpen != true) return;
 
         _electricityView ??= new ElectricityView { CompactMode = true };
         if (!ReferenceEquals(ElectricityContentHost.Content, _electricityView))
             ElectricityContentHost.Content = _electricityView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(ElectricityPageContainer, offsetX: 0, offsetY: 12, durationMs: 190);
     }
 
-    private void UpdateSettingsPage()
+    private void UpdateSettingsPage(bool animate = false)
     {
         if (Vm?.SettingsOpen != true)
         {
@@ -569,9 +620,11 @@ public partial class MobileShellView : UserControl
         _settingsView ??= new MobileSettingsView();
         if (!ReferenceEquals(SettingsContentHost.Content, _settingsView))
             SettingsContentHost.Content = _settingsView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(SettingsPageContainer, offsetX: 0, offsetY: 12, durationMs: 190);
     }
 
-    private void UpdateExamInfoPage()
+    private void UpdateExamInfoPage(bool animate = false)
     {
         if (Vm?.ExamInfoOpen != true)
         {
@@ -586,9 +639,11 @@ public partial class MobileShellView : UserControl
         _examInfoView ??= new ExamInfoView();
         if (!ReferenceEquals(ExamInfoContentHost.Content, _examInfoView))
             ExamInfoContentHost.Content = _examInfoView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(ExamInfoPageContainer, offsetX: 0, offsetY: 12, durationMs: 190);
     }
 
-    private void UpdateYktPptPage()
+    private void UpdateYktPptPage(bool animate = false)
     {
         if (Vm?.YktPptOpen != true)
         {
@@ -603,9 +658,11 @@ public partial class MobileShellView : UserControl
         _yktPptView ??= new YktPptView { CompactMode = true };
         if (!ReferenceEquals(YktPptContentHost.Content, _yktPptView))
             YktPptContentHost.Content = _yktPptView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(YktPptPageContainer, offsetX: 0, offsetY: 12, durationMs: 190);
     }
 
-    private void UpdateJwImportPage()
+    private void UpdateJwImportPage(bool animate = false)
     {
         if (Vm?.JwImportOpen != true)
         {
@@ -620,9 +677,11 @@ public partial class MobileShellView : UserControl
         _jwImportView ??= new JwImportView();
         if (!ReferenceEquals(JwImportContentHost.Content, _jwImportView))
             JwImportContentHost.Content = _jwImportView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(JwImportPageContainer, offsetX: 34, offsetY: 0, durationMs: 210);
     }
 
-    private void UpdateDetailPage()
+    private void UpdateDetailPage(bool animate = false)
     {
         if (Vm?.ShowMobileDetailOverlay != true)
         {
@@ -640,6 +699,8 @@ public partial class MobileShellView : UserControl
         }
         if (!ReferenceEquals(DetailContentHost.Content, _detailView))
             DetailContentHost.Content = _detailView;
+        if (animate && IsLoaded)
+            ViewMotionHelper.PlayEntrance(DetailPageContainer, offsetX: 34, offsetY: 0, durationMs: 210);
     }
 
     /// <summary>卸载重型覆盖层后延迟 700ms 触发一次非阻塞优化 GC，促使 Mono SGen 及时回收空闲托管页而不打断切页动画。</summary>
@@ -661,6 +722,116 @@ public partial class MobileShellView : UserControl
         _sidebarView ??= new SidebarView();
         if (!ReferenceEquals(DrawerContentHost.Content, _sidebarView))
             DrawerContentHost.Content = _sidebarView;
+    }
+
+    private void AnimateDrawer(bool open, bool instant)
+    {
+        const double drawerWidth = 316.0;
+        var gen = ++_drawerAnimGeneration;
+
+        if (instant)
+        {
+            DrawerScrim.Transitions = null;
+            DrawerScrim.Opacity = open ? 1 : 0;
+            DrawerScrim.IsVisible = open;
+            DrawerScrim.IsHitTestVisible = open;
+
+            DrawerPanel.RenderTransform = new TranslateTransform(open ? 0 : -drawerWidth, 0);
+            DrawerPanel.IsVisible = open;
+            DrawerPanel.IsHitTestVisible = open;
+            return;
+        }
+
+        if (open)
+        {
+            var startX = DrawerPanel.IsVisible && DrawerPanel.RenderTransform is TranslateTransform existingT
+                ? existingT.X
+                : -drawerWidth;
+            var startOpacity = DrawerScrim.IsVisible ? DrawerScrim.Opacity : 0.0;
+
+            DrawerScrim.Transitions = null;
+            DrawerScrim.Opacity = startOpacity;
+            DrawerScrim.IsVisible = true;
+            DrawerScrim.IsHitTestVisible = true;
+
+            var transform = new TranslateTransform(startX, 0);
+            DrawerPanel.RenderTransform = transform;
+            DrawerPanel.IsVisible = true;
+            DrawerPanel.IsHitTestVisible = true;
+
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (gen != _drawerAnimGeneration) return;
+                DrawerScrim.Transitions =
+                [
+                    new DoubleTransition
+                    {
+                        Property = Visual.OpacityProperty,
+                        Duration = TimeSpan.FromMilliseconds(210),
+                        Easing = new CubicEaseOut(),
+                    }
+                ];
+                DrawerScrim.Opacity = 1;
+
+                transform.Transitions =
+                [
+                    new DoubleTransition
+                    {
+                        Property = TranslateTransform.XProperty,
+                        Duration = TimeSpan.FromMilliseconds(230),
+                        Easing = new CubicEaseOut(),
+                    }
+                ];
+                transform.X = 0;
+            }, DispatcherPriority.Render);
+        }
+        else
+        {
+            if (!DrawerPanel.IsVisible && !DrawerScrim.IsVisible) return;
+
+            // 收起瞬间归还底层列表触摸，用户无需等待 190ms 滑出完成即可操作。
+            DrawerScrim.IsHitTestVisible = false;
+            DrawerPanel.IsHitTestVisible = false;
+
+            var curX = DrawerPanel.RenderTransform is TranslateTransform existingT ? existingT.X : 0.0;
+            var transform = new TranslateTransform(curX, 0);
+            DrawerPanel.RenderTransform = transform;
+
+            DrawerScrim.Transitions =
+            [
+                new DoubleTransition
+                {
+                    Property = Visual.OpacityProperty,
+                    Duration = TimeSpan.FromMilliseconds(180),
+                    Easing = new CubicEaseOut(),
+                }
+            ];
+            transform.Transitions =
+            [
+                new DoubleTransition
+                {
+                    Property = TranslateTransform.XProperty,
+                    Duration = TimeSpan.FromMilliseconds(190),
+                    Easing = new CubicEaseOut(),
+                }
+            ];
+
+            DrawerScrim.Opacity = 0;
+            transform.X = -drawerWidth;
+
+            _ = HideDrawerAfterDelayAsync(gen, 205);
+        }
+    }
+
+    private async Task HideDrawerAfterDelayAsync(int gen, int delayMs)
+    {
+        await Task.Delay(delayMs).ConfigureAwait(false);
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (gen != _drawerAnimGeneration || Vm?.DrawerOpen == true) return;
+            DrawerScrim.IsVisible = false;
+            DrawerPanel.IsVisible = false;
+        }, DispatcherPriority.Background);
     }
 
     private void UpdateLoginPage()
@@ -833,13 +1004,13 @@ public partial class MobileShellView : UserControl
         SettingsNavButton.Classes.Set("selected", key == "settings");
     }
 
-    private void OpenManualEditor(Models.TodoItem? existing = null)
+    private void OpenManualEditor(Models.TodoItem? existing = null, DateTimeOffset? defaultDueAt = null)
     {
         if (Vm is null) return;
 
         _closingManualEditor = false;
         CloseManualEditorImmediate();
-        var form = new TodoEditorForm(existing, mobile: true);
+        var form = new TodoEditorForm(existing, mobile: true, defaultDueAt: defaultDueAt);
         ManualEditorOverlay.Child = form.View;
         ManualEditorOverlay.Opacity = 1;
         ManualEditorOverlay.IsHitTestVisible = true;
@@ -871,6 +1042,36 @@ public partial class MobileShellView : UserControl
             catch (Exception ex)
             {
                 SidebarView.ReportHandlerFailure(vm, existing is null ? "新建待办" : "编辑待办", ex);
+            }
+        };
+    }
+
+    private void OpenSmartImportOverlay(string? initialText = null)
+    {
+        if (Vm is not { } currentVm) return;
+
+        _closingManualEditor = false;
+        CloseManualEditorImmediate();
+        var form = new SmartImportForm(currentVm, mobile: true, initialText: initialText);
+        ManualEditorOverlay.Child = form.View;
+        ManualEditorOverlay.Opacity = 1;
+        ManualEditorOverlay.IsHitTestVisible = true;
+        ManualEditorOverlay.IsVisible = true;
+        form.Completed += async (_, _) =>
+        {
+            if (_closingManualEditor) return;
+            _closingManualEditor = true;
+            var entries = form.Result;
+            CloseManualEditorDeferred();
+            if (entries is not { Count: > 0 } || Vm is not { } vm) return;
+
+            try
+            {
+                await vm.ImportSmartParsedEntriesAsync(entries);
+            }
+            catch (Exception ex)
+            {
+                SidebarView.ReportHandlerFailure(vm, "群消息智能识别", ex);
             }
         };
     }

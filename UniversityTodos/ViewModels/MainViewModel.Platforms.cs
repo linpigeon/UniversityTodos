@@ -72,7 +72,7 @@ public sealed partial class MainViewModel
 
     /// <summary>当前桌面工具栏是否需要显示（来源筛选、分组/排序、隐藏已完成、或公告分类任一可见）。</summary>
     public bool ShowDesktopFilterBar =>
-        ShowQuickFilterChips || ShowListLayoutControls || ShowHideDoneToggle || ShowAnnouncementFilters;
+        !ShowPlannedCalendar && (ShowQuickFilterChips || ShowListLayoutControls || ShowHideDoneToggle || ShowAnnouncementFilters);
 
     private string _announcementCategoryFilter = AnnouncementClassifier.KeyAll;
 

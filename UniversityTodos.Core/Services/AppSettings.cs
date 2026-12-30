@@ -169,6 +169,20 @@ public sealed class AppSettings
     /// <summary>排序方式归一化。</summary>
     public static int NormalizeListSortMode(int value) => Math.Clamp(value, 0, 1);
 
+    /// <summary>
+    /// 已完成事项自动归档天数（默认 30 天；<c>0</c> = 关闭自动归档）。
+    /// 超过该天数的已完成记录会从「已完成」默认首屏移入「已归档」分栏，显著降低长列表加载与渲染耗时，
+    /// 同时保留完整数据且仍可随时切换查看或通过全局搜索检索。
+    /// </summary>
+    public int CompletedAutoArchiveDays { get; set; } = DefaultCompletedAutoArchiveDays;
+
+    public const int DefaultCompletedAutoArchiveDays = 30;
+    public const int MaxCompletedAutoArchiveDays = 3650;
+
+    /// <summary>归一化已完成自动归档天数：0 表示关闭，否则夹在 1..3650 天。</summary>
+    public static int NormalizeCompletedAutoArchiveDays(int days) =>
+        days <= 0 ? 0 : Math.Clamp(days, 1, MaxCompletedAutoArchiveDays);
+
     // ---------------- 自动同步与通知 ----------------
 
     /// <summary>
@@ -299,6 +313,23 @@ public sealed class AppSettings
     /// <summary>是否显示桌面小组件。</summary>
     public bool WidgetVisible { get; set; }
 
+    // ---------------- 群消息智能识别与可选 AI 解析 ----------------
+
+    /// <summary>切回应用前台时是否自动检测剪贴板中的群通知（命中后顶部轻提示，不自动写入）。</summary>
+    public bool SmartParseAutoDetectClipboard { get; set; } = true;
+
+    /// <summary>是否启用自定义 OpenAI 兼容 API（如 DeepSeek）进行深度识别；关闭或未配置 Key 时走离线本地规则。</summary>
+    public bool SmartParseUseAi { get; set; }
+
+    /// <summary>AI 服务商预设标识：deepseek / qwen / siliconflow / openai / custom。</summary>
+    public string AiParserProvider { get; set; } = OpenAiMessageParserService.ProviderDeepSeek;
+
+    /// <summary>OpenAI 兼容接口 Base URL（例如 https://api.deepseek.com/v1）。</summary>
+    public string AiParserBaseUrl { get; set; } = "https://api.deepseek.com/v1";
+
+    /// <summary>模型名称（例如 deepseek-chat / qwen-plus / gpt-4o-mini）。</summary>
+    public string AiParserModel { get; set; } = "deepseek-chat";
+
     /// <summary>小组件位置。null = 使用默认位置（主屏右下角）。</summary>
     public int? WidgetX { get; set; }
 
@@ -423,6 +454,7 @@ public sealed class AppSettings
     internal static void MigrateLoadedSettings(AppSettings settings, string rawJson)
     {
         settings.YktBaseUrl = YktUrls.NormalizeBaseUrl(settings.YktBaseUrl);
+        settings.CompletedAutoArchiveDays = NormalizeCompletedAutoArchiveDays(settings.CompletedAutoArchiveDays);
 
         var hasProfileField = rawJson.Contains("\"CampusProfile\"", StringComparison.OrdinalIgnoreCase);
         if (!hasProfileField)

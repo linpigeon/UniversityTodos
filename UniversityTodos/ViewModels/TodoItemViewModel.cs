@@ -301,11 +301,9 @@ public partial class TodoItemViewModel : ViewModelBase
         {
             _displayTimeText = pub.ToString("MM-dd HH:mm");
         }
-        else if (Kind == TodoKind.Exam && Model.EffectiveDueAt is { } examStart)
+        else if (Model.EffectiveDueAt is { } start && Model.EndAt is { } end)
         {
-            _displayTimeText = Model.EndAt is { } examEnd
-                ? $"{examStart:MM-dd HH:mm}–{examEnd:HH:mm}"
-                : examStart.ToString("MM-dd HH:mm");
+            _displayTimeText = $"{start:MM-dd HH:mm}–{end:HH:mm}";
         }
         else
         {
@@ -320,7 +318,7 @@ public partial class TodoItemViewModel : ViewModelBase
 
     private void RebuildCardMetaLine()
     {
-        var lead = Kind == TodoKind.Exam
+        var lead = Kind == TodoKind.Exam || (Kind == TodoKind.Custom && !string.IsNullOrWhiteSpace(Model.Location))
             ? (Model.Location ?? string.Empty).Trim()
             : _simplifiedSubject;
         var hasLead = !string.IsNullOrWhiteSpace(lead);
@@ -336,6 +334,10 @@ public partial class TodoItemViewModel : ViewModelBase
         {
             tail = _remainingText;
             overdueHighlight = _isOverdue;
+        }
+        else if (Kind == TodoKind.Announcement && Model.Attachments is { Count: > 0 } att)
+        {
+            tail = $"{att.Count} 个附件";
         }
 
         _isCardMetaOverdue = overdueHighlight;
@@ -659,6 +661,7 @@ public partial class TodoItemViewModel : ViewModelBase
     public bool IsExam => Model.IsExam;
     public bool HasLocation => !string.IsNullOrWhiteSpace(Model.Location);
     public string LocationText => Model.Location ?? string.Empty;
+    public string LocationFieldLabel => Kind == TodoKind.Exam ? "考场与座号" : "地点";
 
     /// <summary>公告语义分类（非公告条目忽略，已缓存）。</summary>
     public AnnouncementCategory AnnouncementCategory => _announcementCategory;
@@ -694,6 +697,42 @@ public partial class TodoItemViewModel : ViewModelBase
     public bool HasNote => !string.IsNullOrWhiteSpace(Model.Note);
 
     public string NoteText => Model.Note ?? string.Empty;
+
+    public System.Collections.Generic.IReadOnlyList<TodoAttachment> Attachments =>
+        Model.Attachments is { Count: > 0 } list ? list : [];
+
+    public bool HasAttachments => Model.Attachments is { Count: > 0 };
+
+    public string AttachmentHeaderText =>
+        Model.Attachments is { Count: > 0 } list ? $"公告附件（{list.Count}）" : "公告附件";
+
+    [ObservableProperty]
+    private bool _isLoadingDetail;
+
+    [ObservableProperty]
+    private string? _detailStatusMessage;
+
+    partial void OnIsLoadingDetailChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ShowAnnouncementDetailStatusCard));
+        OnPropertyChanged(nameof(ShowRetryDetailButton));
+    }
+
+    partial void OnDetailStatusMessageChanged(string? value)
+    {
+        OnPropertyChanged(nameof(HasDetailStatusMessage));
+        OnPropertyChanged(nameof(ShowAnnouncementDetailStatusCard));
+        OnPropertyChanged(nameof(ShowRetryDetailButton));
+    }
+
+    public bool HasDetailStatusMessage => !string.IsNullOrWhiteSpace(DetailStatusMessage);
+
+    /// <summary>雨课堂公告正在拉取或拉取失败时显示轻量提示卡。</summary>
+    public bool ShowAnnouncementDetailStatusCard =>
+        Kind == TodoKind.Announcement && (IsLoadingDetail || HasDetailStatusMessage);
+
+    public bool ShowRetryDetailButton =>
+        Kind == TodoKind.Announcement && IsSourceYkt && !IsLoadingDetail && HasDetailStatusMessage;
 
     public bool HasTags => Model.Tags.Count > 0;
 
@@ -736,6 +775,20 @@ public partial class TodoItemViewModel : ViewModelBase
     public string CourseDisplayName => _courseDisplayName;
 
     public string DueText => Model.DueText;
+
+    /// <summary>仅时间部分（用于月历当日议程，避免与顶部日期重复，如 19:00 / 09:00 / 全天）。</summary>
+    public string DueClockText
+    {
+        get
+        {
+            if (Model.EffectiveDueAt is not { } due) return string.Empty;
+            var local = due.LocalDateTime;
+            if (local.Hour == 23 && local.Minute == 59) return "全天";
+            if (Model.EndAt is { } end && end.LocalDateTime.Date == local.Date && end > due)
+                return $"{local:HH:mm}-{end.LocalDateTime:HH:mm}";
+            return $"{local:HH:mm}";
+        }
+    }
     public string RemainingText => _remainingText;
     public string ProgressText => Model.ProgressText;
     public string StatusText => Model.StatusText;

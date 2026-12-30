@@ -190,6 +190,11 @@ public sealed class SyncService(IYktApi api) : ISyncService
 
         var homework = new List<TodoItem>();
         var announcements = new List<TodoItem>();
+        var prevAnnouncementsById = previous?.Announcements is { Count: > 0 }
+            ? previous.Announcements
+                .GroupBy(a => a.Id)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal)
+            : null;
         var activityCount = 0;
         var reusedCourses = 0;
 
@@ -236,9 +241,13 @@ public sealed class SyncService(IYktApi api) : ISyncService
                 // 跳转同样取 tableData.courseware_id。日志自身的 id 与通知中心
                 // notify_id 都不是这个身份。
                 var noticeId = PositiveId(act.CoursewareId);
+                var annId = $"ann-{course.ClassroomId}-{act.Id}";
+                TodoItem? prevAnn = null;
+                prevAnnouncementsById?.TryGetValue(annId, out prevAnn);
+
                 announcements.Add(new TodoItem
                 {
-                    Id = $"ann-{course.ClassroomId}-{act.Id}",
+                    Id = annId,
                     Kind = TodoKind.Announcement,
                     Title = act.Title,
                     CourseName = course.Name,
@@ -247,6 +256,10 @@ public sealed class SyncService(IYktApi api) : ISyncService
                     PublishedAt = FromUnixMs(act.CreateTime.OrZero),
                     Status = TodoStatus.Unknown,
                     IsRead = act.HasRead ?? false,
+                    // 保留此前按需加载并缓存的正文与附件，避免日常同步覆盖掉。
+                    Note = prevAnn is { DetailLoaded: true } ? prevAnn.Note : null,
+                    Attachments = prevAnn is { DetailLoaded: true, Attachments.Count: > 0 } ? [.. prevAnn.Attachments] : null,
+                    DetailLoaded = prevAnn?.DetailLoaded ?? false,
                     // 落盘 noticeId：下次冷启动可据此重建深链，不依赖链接字符串。
                     NoticeId = noticeId,
                     // 拿不到合法 courseware_id 时回落课程日志页，不拿日志 id 猜。

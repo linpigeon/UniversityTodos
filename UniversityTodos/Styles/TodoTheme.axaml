@@ -1,5 +1,6 @@
 <Styles xmlns="https://github.com/avaloniaui"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="using:UniversityTodos.Views">
 
   <!--
     仿 Microsoft To Do 的控件样式。
@@ -565,6 +566,7 @@
     <Setter Property="BorderThickness" Value="1" />
     <Setter Property="CornerRadius" Value="8" />
     <Setter Property="Padding" Value="0" />
+    <Setter Property="views:ViewMotionHelper.SmoothExpand" Value="True" />
     <Setter Property="Template">
       <ControlTemplate>
         <Border Background="{TemplateBinding Background}"
@@ -588,10 +590,17 @@
                            Foreground="{DynamicResource TodoTextTertiary}"
                            VerticalAlignment="Center"
                            RenderTransform="rotate(0deg)"
-                           RenderTransformOrigin="50%,50%" />
+                           RenderTransformOrigin="50%,50%">
+                  <TextBlock.Transitions>
+                    <Transitions>
+                      <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.20" Easing="CubicEaseOut" />
+                    </Transitions>
+                  </TextBlock.Transitions>
+                </TextBlock>
               </Grid>
             </ToggleButton>
-            <Border IsVisible="{TemplateBinding IsExpanded}"
+            <Border x:Name="PART_ContentBorder"
+                    ClipToBounds="True"
                     BorderBrush="{DynamicResource TodoBorderSubtle}"
                     BorderThickness="0,1,0,0"
                     Padding="16,13,16,15">
@@ -788,10 +797,10 @@
     <Setter Property="RenderTransform" Value="scale(0.97)" />
   </Style>
 
-  <Style Selector="Path.sync-spin">
+  <Style Selector="Viewbox.sync-spin">
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
   </Style>
-  <Style Selector="Path.sync-spin.spinning">
+  <Style Selector="Viewbox.sync-spin.spinning">
     <Setter Property="RenderTransformOrigin" Value="50%,50%" />
     <Style.Animations>
       <Animation Duration="0:0:0.9" IterationCount="Infinite">
@@ -964,14 +973,16 @@
        不用 Opacity 的 DoubleTransition 做淡出——真机上淡出方向的合成动画
        不可靠（淡出后属性停留在 1，页面关不掉）；淡入即使动画不播，
        终态也是不透明，不会出错。 -->
-  <Style Selector="Grid.pagefadein, ScrollViewer.pagefadein, Border.pagefadein, UserControl.pagefadein">
+  <Style Selector="Grid.pagefadein, ScrollViewer.pagefadein, Border.pagefadein, UserControl.pagefadein, ContentControl.pagefadein">
     <Style.Animations>
-      <Animation Duration="0:0:0.18" FillMode="Both">
+      <Animation Duration="0:0:0.20" Easing="CubicEaseOut" FillMode="Both">
         <KeyFrame Cue="0%">
           <Setter Property="Opacity" Value="0" />
+          <Setter Property="TranslateTransform.Y" Value="8" />
         </KeyFrame>
         <KeyFrame Cue="100%">
           <Setter Property="Opacity" Value="1" />
+          <Setter Property="TranslateTransform.Y" Value="0" />
         </KeyFrame>
       </Animation>
     </Style.Animations>
@@ -1000,7 +1011,23 @@
 
   <!-- 主功能页面根底色（桌面保持不透明底；移动端开启壁纸后由 MobileTheme.has-wallpaper 设为透明透出底层壁纸） -->
   <Style Selector="Border.timetable-root, Border.exam-root, Border.electricity-root">
-    <Setter Property="Background" Value="{DynamicResource TodoDialogBackground}" />
+    <Setter Property="Background" Value="Transparent" />
+  </Style>
+  <Style Selector="Border.tt-empty-card">
+    <Setter Property="Background" Value="{DynamicResource TodoCalendarCardBackground}" />
+  </Style>
+  <!-- 课表 / 考试与成绩 / 水电费页统一采用与月历同款的通透玻璃卡片表面，自然透出壁纸与 Mica 材质 -->
+  <Style Selector="Border.exam-root Border.settings-card, Border.exam-root Border.grade-kpi-card, Border.exam-root Border.m3-seg-track, Border.electricity-root Border.settings-card, Border.electricity-root Border.m3-seg-track">
+    <Setter Property="Background" Value="{DynamicResource TodoCalendarCardBackground}" />
+  </Style>
+  <Style Selector="Border.timetable-root Border.tt-period, Border.timetable-root Border.tt-dayhead:not(.today)">
+    <Setter Property="Background" Value="{DynamicResource TodoCalendarCardBackground}" />
+  </Style>
+  <Style Selector="Border.timetable-root.has-wallpaper Border.tt-block">
+    <Setter Property="Opacity" Value="0.90" />
+  </Style>
+  <Style Selector="Border.timetable-root.has-wallpaper Border.tt-block.otherweek">
+    <Setter Property="Opacity" Value="0.48" />
   </Style>
 
   <!-- ============ 课表周视图 ============ -->
@@ -1534,6 +1561,228 @@
   </Style>
   <Style Selector="ListBox.virtual-feed > ListBoxItem:selected:focus /template/ ContentPresenter">
     <Setter Property="Background" Value="Transparent" />
+  </Style>
+
+  <!-- ============ 「计划内 → 月历」轻量校园月历样式 ============ -->
+  <Style Selector="Border.cal-glass-card">
+    <Setter Property="Background" Value="{DynamicResource TodoCalendarCardBackground}" />
+  </Style>
+  <Style Selector="Border.cal-seg-shell">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoCardBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="3" />
+  </Style>
+  <Style Selector="Button.cal-seg">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="6" />
+    <Setter Property="Padding" Value="10,4" />
+    <Setter Property="MinHeight" Value="28" />
+    <Setter Property="FontSize" Value="12" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Cursor" Value="Hand" />
+    <Setter Property="HorizontalContentAlignment" Value="Center" />
+    <Setter Property="VerticalContentAlignment" Value="Center" />
+  </Style>
+  <Style Selector="Button.cal-seg:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+  </Style>
+  <Style Selector="Button.cal-seg.active">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.cal-seg.active TextBlock.icon">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+  </Style>
+
+  <Style Selector="TextBlock.cal-weekday">
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+    <Setter Property="HorizontalAlignment" Value="Center" />
+    <Setter Property="Margin" Value="0,0,0,4" />
+  </Style>
+  <Style Selector="TextBlock.cal-weekday.weekend">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="Opacity" Value="0.78" />
+  </Style>
+
+  <Style Selector="Border.cal-cell">
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="BorderBrush" Value="Transparent" />
+    <Setter Property="BorderThickness" Value="1.5" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="2,6" />
+    <Setter Property="Margin" Value="1.5" />
+    <Setter Property="MinHeight" Value="52" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="views|CalendarMonthView.wide Border.cal-cell">
+    <Setter Property="MinHeight" Value="0" />
+    <Setter Property="Padding" Value="7,6" />
+    <Setter Property="Margin" Value="2" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorderSubtle}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="VerticalAlignment" Value="Stretch" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+  </Style>
+  <Style Selector="Grid.cal-cell-wide-body">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="views|CalendarMonthView.wide Grid.cal-cell-wide-body">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="StackPanel.cal-cell-compact-body">
+    <Setter Property="IsVisible" Value="True" />
+  </Style>
+  <Style Selector="views|CalendarMonthView.wide StackPanel.cal-cell-compact-body">
+    <Setter Property="IsVisible" Value="False" />
+  </Style>
+  <Style Selector="Border.cal-cell:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+  </Style>
+  <Style Selector="Border.cal-cell.outside">
+    <Setter Property="Opacity" Value="0.38" />
+  </Style>
+  <Style Selector="Border.cal-cell.today">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+  </Style>
+  <Style Selector="Border.cal-cell.outside.today">
+    <Setter Property="Opacity" Value="0.68" />
+  </Style>
+  <Style Selector="Border.cal-cell.selected">
+    <Setter Property="Background" Value="{DynamicResource TodoSelected}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="BorderThickness" Value="1.5" />
+  </Style>
+
+  <!-- 宽屏日期格内的迷你日程预览条（紧凑排布，单格最多展示 4 条） -->
+  <Style Selector="Border.cal-mini-pill">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceYktBackground}" />
+    <Setter Property="CornerRadius" Value="4" />
+    <Setter Property="Padding" Value="4,1.5" />
+    <Setter Property="Margin" Value="0,0,0,1.5" />
+  </Style>
+  <Style Selector="Border.cal-mini-pill.exam">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceExamBackground}" />
+  </Style>
+  <Style Selector="Border.cal-mini-pill.manual">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiBackground}" />
+  </Style>
+  <Style Selector="Border.cal-mini-pill.done">
+    <Setter Property="Opacity" Value="0.52" />
+  </Style>
+  <Style Selector="TextBlock.cal-mini-pill-text">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+  </Style>
+  <Style Selector="TextBlock.cal-mini-pill-text.exam">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourceExamForeground}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.cal-mini-pill-text.manual">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+  </Style>
+  <Style Selector="TextBlock.cal-mini-pill-text.done">
+    <Setter Property="TextDecorations" Value="Strikethrough" />
+  </Style>
+
+  <Style Selector="TextBlock.cal-day-num">
+    <Setter Property="FontSize" Value="14" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="views|CalendarMonthView.wide TextBlock.cal-day-num">
+    <Setter Property="FontSize" Value="15" />
+  </Style>
+  <Style Selector="TextBlock.cal-day-num.weekend">
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+  </Style>
+  <Style Selector="TextBlock.cal-day-num.today">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="Bold" />
+  </Style>
+
+  <Style Selector="TextBlock.cal-sub">
+    <Setter Property="FontSize" Value="10" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+  </Style>
+  <Style Selector="TextBlock.cal-sub.holiday">
+    <Setter Property="Foreground" Value="{DynamicResource TodoDanger}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.cal-sub.solarterm">
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="TextBlock.cal-sub.festival">
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <Style Selector="Border.cal-agenda-row">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="CornerRadius" Value="8" />
+    <Setter Property="Padding" Value="10,8" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Border.cal-agenda-row.exam">
+    <Setter Property="Background" Value="{DynamicResource TodoSourceExamBackground}" />
+  </Style>
+  <Style Selector="Border.cal-agenda-row.class">
+    <Setter Property="Cursor" Value="Arrow" />
+  </Style>
+  <Style Selector="TextBlock.cal-agenda-title">
+    <Setter Property="FontSize" Value="13" />
+    <Setter Property="FontWeight" Value="Medium" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextPrimary}" />
+  </Style>
+  <Style Selector="TextBlock.cal-agenda-title.done">
+    <Setter Property="TextDecorations" Value="Strikethrough" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextTertiary}" />
+    <Setter Property="Opacity" Value="0.72" />
+  </Style>
+
+  <Style Selector="Button.cal-milestone-chip">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />
+    <Setter Property="BorderThickness" Value="0" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="9,4" />
+    <Setter Property="MinHeight" Value="24" />
+    <Setter Property="FontSize" Value="11.5" />
+    <Setter Property="Cursor" Value="Hand" />
+  </Style>
+  <Style Selector="Button.cal-milestone-chip:pointerover">
+    <Setter Property="Background" Value="{DynamicResource TodoAccentSoft}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoAccent}" />
+  </Style>
+  <Style Selector="Button.cal-milestone-chip.holiday">
+    <Setter Property="Background" Value="{DynamicResource TodoErrorBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoDanger}" />
+    <Setter Property="FontWeight" Value="SemiBold" />
+  </Style>
+  <Style Selector="Button.cal-milestone-chip.solarterm">
+    <Setter Property="Background" Value="{DynamicResource TodoSourcePigaiBackground}" />
+    <Setter Property="Foreground" Value="{DynamicResource TodoSourcePigaiForeground}" />
+    <Setter Property="FontWeight" Value="Medium" />
+  </Style>
+
+  <Style Selector="Border.cal-quickadd-shell">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoBorder}" />
+    <Setter Property="BorderThickness" Value="1" />
+    <Setter Property="CornerRadius" Value="9" />
+    <Setter Property="Padding" Value="4,2" />
+  </Style>
+  <Style Selector="Border.cal-quickadd-shell:focus-within">
+    <Setter Property="Background" Value="{DynamicResource TodoCardBackground}" />
+    <Setter Property="BorderBrush" Value="{DynamicResource TodoAccent}" />
   </Style>
 
 </Styles>

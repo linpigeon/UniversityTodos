@@ -528,6 +528,7 @@ function validateAppConfigPayload(raw) {
   boolField('openLinksInApp');
   intField('listGroupModeIndex', 0, 10);
   intField('listSortModeIndex', 0, 10);
+  intField('completedAutoArchiveDays', 0, 3650);
   intField('autoRefreshMinutes', 0, 1440);
   intField('classReminderMinutes', 0, 240);
   boolField('notifyOnNewHomework');
@@ -670,7 +671,14 @@ function validateManualTodoPayload(payload) {
     }
   }
   const note = typeof payload.note === 'string' ? payload.note.trim().slice(0, 4000) : '';
-  return { title, dueAtMs, remindAtMs, priority, tags, note };
+  const out = { title, dueAtMs, remindAtMs, priority, tags, note };
+  if (typeof payload.location === 'string' && payload.location.trim()) {
+    out.location = payload.location.trim().slice(0, 200);
+  }
+  if (payload.endAtMs !== null && payload.endAtMs !== undefined && Number.isFinite(Number(payload.endAtMs))) {
+    out.endAtMs = Math.trunc(Number(payload.endAtMs));
+  }
+  return out;
 }
 
 function createBadRequest(message) {

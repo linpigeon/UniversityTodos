@@ -1,8 +1,11 @@
 using System;
+using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using UniversityTodos.ViewModels;
 
@@ -24,6 +27,11 @@ public partial class TodoShellView : UserControl
     private YktPptView? _yktPptView;
     private JwImportView? _jwImportView;
     private string? _activeLoginProvider;
+    private DispatcherTimer? _sidebarAnimTimer;
+    private Stopwatch? _sidebarAnimWatch;
+    private double _sidebarAnimFrom;
+    private double _sidebarAnimTo;
+    private bool _sidebarAnimOpening;
 
     private ColumnDefinition SidebarCol => ShellGrid.ColumnDefinitions[0];
     private ColumnDefinition DetailSplitterCol => TodoPane.ColumnDefinitions[1];
@@ -44,6 +52,7 @@ public partial class TodoShellView : UserControl
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        StopSidebarAnimation();
         if (_vm is not null)
         {
             _vm.PropertyChanged -= OnVmPropertyChanged;
@@ -75,7 +84,7 @@ public partial class TodoShellView : UserControl
 
         _vm.PropertyChanged += OnVmPropertyChanged;
         SyncLazyViews();
-        ApplyWidths();
+        ApplyWidths(animateSidebar: false);
     }
 
     private void OnVmPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -83,12 +92,14 @@ public partial class TodoShellView : UserControl
         switch (e.PropertyName)
         {
             case nameof(MainViewModel.SidebarColumnWidth):
+                ApplyWidths(animateSidebar: true);
+                break;
             case nameof(MainViewModel.ListColumnWidth):
-                ApplyWidths();
+                ApplyWidths(animateSidebar: false);
                 break;
             case nameof(MainViewModel.HasDetailSelection):
                 EnsureDetailView();
-                ApplyWidths();
+                ApplyWidths(animateSidebar: false);
                 break;
             case nameof(MainViewModel.SettingsOpen):
                 EnsureSettingsView();
@@ -200,11 +211,33 @@ public partial class TodoShellView : UserControl
         };
     }
 
-    private void ApplyWidths()
+    private void ApplyWidths(bool animateSidebar = false)
     {
         if (_vm is null) return;
-        SidebarCol.Width = _vm.SidebarColumnWidth;
+        var targetSidebarWidth = _vm.SidebarColumnWidth.GridUnitType == GridUnitType.Pixel
+            ? _vm.SidebarColumnWidth.Value
+            : 240;
 
+        if (animateSidebar && IsLoaded)
+        {
+            AnimateDesktopSidebar(targetSidebarWidth);
+        }
+        else
+        {
+            StopSidebarAnimation();
+            SidebarCol.Width = _vm.SidebarColumnWidth;
+            var visible = targetSidebarWidth > 0.5;
+            DesktopSidebar.IsVisible = visible;
+            DesktopSidebar.Opacity = visible ? 1 : 0;
+            DesktopSidebar.RenderTransform = new TranslateTransform(0, 0);
+        }
+
+        ApplyDetailPaneWidth(targetSidebarWidth);
+    }
+
+    private void ApplyDetailPaneWidth(double sidebarPx)
+    {
+        if (_vm is null) return;
         if (!_vm.HasDetailSelection)
         {
             DetailSplitterCol.Width = new GridLength(0);
@@ -213,7 +246,6 @@ public partial class TodoShellView : UserControl
             return;
         }
 
-        var sidebarPx = _vm.SidebarCollapsed ? 0 : SidebarCol.Width.Value;
         var available = Bounds.Width > 1 ? Math.Max(0, Bounds.Width - sidebarPx - 8) : 900;
         var maxDetail = Math.Max(280, available - 310);
         var targetDetail = Math.Clamp(_vm.DetailPaneWidth, 280, maxDetail);
@@ -221,6 +253,69 @@ public partial class TodoShellView : UserControl
         DetailSplitterCol.Width = new GridLength(0);
         DetailCol.MinWidth = 280;
         DetailCol.Width = new GridLength(targetDetail);
+    }
+
+    private void AnimateDesktopSidebar(double targetWidth)
+    {
+        var currentWidth = SidebarCol.Width.GridUnitType == GridUnitType.Pixel
+            ? SidebarCol.Width.Value
+            : 240;
+        if (Math.Abs(currentWidth - targetWidth) < 1.0)
+        {
+            SidebarCol.Width = new GridLength(targetWidth);
+            var open = targetWidth > 0.5;
+            DesktopSidebar.IsVisible = open;
+            DesktopSidebar.Opacity = open ? 1 : 0;
+            DesktopSidebar.RenderTransform = new TranslateTransform(0, 0);
+            return;
+        }
+
+        StopSidebarAnimation();
+        _sidebarAnimFrom = currentWidth;
+        _sidebarAnimTo = targetWidth;
+        _sidebarAnimOpening = targetWidth > currentWidth;
+        DesktopSidebar.IsVisible = true;
+        _sidebarAnimWatch = Stopwatch.StartNew();
+
+        const double durationMs = 210.0;
+        var slideTransform = new TranslateTransform(_sidebarAnimOpening ? -24 : 0, 0);
+        DesktopSidebar.RenderTransform = slideTransform;
+
+        _sidebarAnimTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(14), DispatcherPriority.Render, (_, _) =>
+        {
+            var elapsed = _sidebarAnimWatch?.Elapsed.TotalMilliseconds ?? durationMs;
+            var t = Math.Clamp(elapsed / durationMs, 0.0, 1.0);
+            // CubicEaseOut：开头响应干脆，收尾柔顺刹停
+            var ease = 1.0 - Math.Pow(1.0 - t, 3);
+            var w = _sidebarAnimFrom + (_sidebarAnimTo - _sidebarAnimFrom) * ease;
+            SidebarCol.Width = new GridLength(Math.Max(0, w));
+
+            var progress = _sidebarAnimOpening ? ease : (1.0 - ease);
+            DesktopSidebar.Opacity = progress;
+            slideTransform.X = -24.0 * (1.0 - progress);
+
+            if (t >= 1.0)
+            {
+                StopSidebarAnimation();
+                SidebarCol.Width = new GridLength(_sidebarAnimTo);
+                var open = _sidebarAnimTo > 0.5;
+                DesktopSidebar.IsVisible = open;
+                DesktopSidebar.Opacity = open ? 1 : 0;
+                DesktopSidebar.RenderTransform = new TranslateTransform(0, 0);
+                ApplyDetailPaneWidth(_sidebarAnimTo);
+            }
+        });
+        _sidebarAnimTimer.Start();
+    }
+
+    private void StopSidebarAnimation()
+    {
+        if (_sidebarAnimTimer is not null)
+        {
+            _sidebarAnimTimer.Stop();
+            _sidebarAnimTimer = null;
+        }
+        _sidebarAnimWatch = null;
     }
 
     private void OnSplitterDragCompleted(object? sender, VectorEventArgs e)

@@ -12,10 +12,19 @@ public partial class TodoDetailView : UserControl
     public static readonly Avalonia.StyledProperty<bool> CompactModeProperty =
         Avalonia.AvaloniaProperty.Register<TodoDetailView, bool>(nameof(CompactMode));
 
+    public static readonly Avalonia.StyledProperty<bool> ShowDesktopChromeProperty =
+        Avalonia.AvaloniaProperty.Register<TodoDetailView, bool>(nameof(ShowDesktopChrome), defaultValue: !OperatingSystem.IsAndroid());
+
     public bool CompactMode
     {
         get => GetValue(CompactModeProperty);
         set => SetValue(CompactModeProperty, value);
+    }
+
+    public bool ShowDesktopChrome
+    {
+        get => GetValue(ShowDesktopChromeProperty);
+        private set => SetValue(ShowDesktopChromeProperty, value);
     }
 
     /// <summary>移动端（非桌面 Window 宿主）点击「编辑」自建待办时触发，由 MobileShellView 弹出全屏编辑器。</summary>
@@ -36,6 +45,7 @@ public partial class TodoDetailView : UserControl
     private void ApplyCompactMode()
     {
         var showDesktopChrome = !OperatingSystem.IsAndroid() && !CompactMode;
+        ShowDesktopChrome = showDesktopChrome;
         var showNativeAppBtn = MainViewModel.PlatformServices?.SupportsNativePlatformApps == true;
         CourseDetailDesktopHeader.IsVisible = showDesktopChrome;
         TodoDetailDesktopHeader.IsVisible = showDesktopChrome;
@@ -142,6 +152,47 @@ public partial class TodoDetailView : UserControl
     private void OnOpenExamInfoClick(object? sender, RoutedEventArgs e)
     {
         Vm?.OpenExamInfoFromTodoDetail();
+    }
+
+    private async void OnRetryAnnouncementDetailClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { SelectedItem: { } item } vm) return;
+        try
+        {
+            await vm.EnsureAnnouncementDetailLoadedAsync(item, forceRefresh: true);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "加载公告详情", ex);
+        }
+    }
+
+    private async void OnOpenAttachmentClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { SelectedItem: { } item } vm) return;
+        if ((sender as Control)?.DataContext is not Models.TodoAttachment attachment) return;
+        try
+        {
+            await vm.DownloadAndOpenAttachmentAsync(item, attachment, openFolderOnly: false);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "打开附件", ex);
+        }
+    }
+
+    private async void OnRevealAttachmentFolderClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { SelectedItem: { } item } vm) return;
+        if ((sender as Control)?.DataContext is not Models.TodoAttachment attachment) return;
+        try
+        {
+            await vm.DownloadAndOpenAttachmentAsync(item, attachment, openFolderOnly: true);
+        }
+        catch (Exception ex)
+        {
+            SidebarView.ReportHandlerFailure(vm, "打开附件目录", ex);
+        }
     }
 
     private void OnOpenInNativeAppClick(object? sender, RoutedEventArgs e)

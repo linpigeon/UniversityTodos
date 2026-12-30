@@ -14,7 +14,7 @@ namespace UniversityTodos.Views;
 /// <summary>自建待办的共享表单；桌面窗口与 Android 全屏页共用字段和校验。</summary>
 internal sealed class TodoEditorForm
 {
-    public TodoEditorForm(TodoItem? existing, bool mobile)
+    public TodoEditorForm(TodoItem? existing, bool mobile, DateTimeOffset? defaultDueAt = null)
     {
         var title = new TextBox
         {
@@ -30,14 +30,33 @@ internal sealed class TodoEditorForm
             title.Padding = new Thickness(14, 10);
         }
 
+        var location = new TextBox
+        {
+            Text = existing?.Location ?? string.Empty,
+            PlaceholderText = "可选，例如：博文楼 E303 / 腾讯会议 123-456-789",
+            MaxLength = 120,
+        };
+        if (mobile)
+        {
+            location.Classes.Add("m3-form-input");
+            location.MinHeight = 46;
+            location.FontSize = 14;
+            location.Padding = new Thickness(14, 10);
+        }
+
         var now = DateTime.Now;
+        var initialDue = existing?.DueAt ?? defaultDueAt;
         var tomorrowSameTime = now.AddDays(1);
+        var defaultDate = initialDue?.LocalDateTime.Date ?? tomorrowSameTime.Date;
+        var defaultTime = initialDue is { } initDue
+            ? initDue.LocalDateTime.TimeOfDay
+            : new TimeSpan(tomorrowSameTime.Hour, tomorrowSameTime.Minute, 0);
         var dueField = new DateTimeField(
             "截止时间",
-            existing?.DueAt,
-            initiallySet: existing is null,
-            tomorrowSameTime.Date,
-            new TimeSpan(tomorrowSameTime.Hour, tomorrowSameTime.Minute, 0),
+            initialDue,
+            initiallySet: existing is null || defaultDueAt.HasValue,
+            defaultDate,
+            defaultTime,
             "Due",
             mobile);
         var remindDefault = DateTimeSelection.NextHalfHour(now);
@@ -192,6 +211,7 @@ internal sealed class TodoEditorForm
                     Children =
                     {
                         Field("标题", title, mobile: true),
+                        Field("地点", location, mobile: true),
                         Field("截止时间", dueField.View, mobile: true),
                         Field("提醒时间", remindField.View, mobile: true),
                         Field("优先级", priorityInput, mobile: true),
@@ -265,6 +285,7 @@ internal sealed class TodoEditorForm
                         Foreground = Res("TodoTextPrimary", "#1B1B1B"),
                     },
                     Field("标题", title, mobile: false),
+                    Field("地点", location, mobile: false),
                     Field("截止时间", dueField.View, mobile: false),
                     Field("提醒时间", remindField.View, mobile: false),
                     Field("优先级", priorityInput, mobile: false),
@@ -330,6 +351,11 @@ internal sealed class TodoEditorForm
                 }
                 : selectedPriority;
 
+            var locationText = string.IsNullOrWhiteSpace(location.Text) ? null : location.Text.Trim();
+            var preservedEndAt = existing?.EndAt is { } oldEnd && dueAt is { } newDue && oldEnd > newDue
+                ? oldEnd
+                : (DateTimeOffset?)null;
+
             isSubmitted = true;
             save.IsEnabled = false;
             cancel.IsEnabled = false;
@@ -339,7 +365,9 @@ internal sealed class TodoEditorForm
                 priorityValue,
                 SplitTags(tags.Text),
                 string.IsNullOrWhiteSpace(note.Text) ? null : note.Text.Trim(),
-                remindAt);
+                remindAt,
+                locationText,
+                preservedEndAt);
             Completed?.Invoke(this, EventArgs.Empty);
         };
 

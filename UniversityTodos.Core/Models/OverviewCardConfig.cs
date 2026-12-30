@@ -24,6 +24,7 @@ public sealed class OverviewCardConfig
     public const string KindWater = "water";
     public const string KindExams = "exams";
     public const string KindAnnouncements = "announcements";
+    public const string KindCalendar = "calendar";
     public const string KindCustom = "custom";
 
     /// <summary>卡片唯一标识（内置卡片可用类型名或短 ID，自定义卡片用 GUID）。</summary>
@@ -65,6 +66,7 @@ public sealed class OverviewCardConfig
         KindUtility or KindElectricity or KindWater => new OverviewCardConfig { Id = "preset-utility", Kind = KindUtility, Title = "宿舍水电费" },
         KindExams => new OverviewCardConfig { Id = "preset-exams", Kind = KindExams, Title = "近期考试" },
         KindAnnouncements => new OverviewCardConfig { Id = "preset-announcements", Kind = KindAnnouncements, Title = "未读公告" },
+        KindCalendar => new OverviewCardConfig { Id = "preset-calendar", Kind = KindCalendar, Title = "节气与节假日" },
         _ => new OverviewCardConfig { Kind = KindCustom, Title = "自定义卡片" },
     };
 

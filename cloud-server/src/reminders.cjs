@@ -285,6 +285,29 @@ function expandScheduleEvents(device, nowMs = Date.now(), options = {}) {
   return events;
 }
 
+function isExamTodo(todo) {
+  if (!todo || typeof todo !== 'object') return false;
+  if (todo.kind === 3 || todo.kind === 'exam') return true;
+  const id = String(todo.id || '').toLowerCase();
+  if (id.startsWith('exam-') || id.startsWith('hw-cx-exam-')) return true;
+  const title = String(todo.title || '');
+  if (title.includes('考试') || title.includes('期末考') || title.includes('期中考')) return true;
+  const tags = Array.isArray(todo.tags) ? todo.tags : [];
+  return tags.some((t) => typeof t === 'string' && t.includes('考试'));
+}
+
+function examFinishAt(todo) {
+  const end = Number(todo && todo.endAt);
+  if (Number.isFinite(end) && end > 0) return end;
+  return dueAt(todo);
+}
+
+function isExamPassed(todo, nowMs) {
+  if (!isExamTodo(todo)) return false;
+  const finish = examFinishAt(todo);
+  return finish !== null && finish <= nowMs;
+}
+
 function collectReminders(device, now = Date.now(), syncOverlay = null) {
   const effective = syncOverlay ? mergeDeviceWithSyncOverlay(device, syncOverlay) : device;
   const rules = effective.reminders || {};
@@ -296,7 +319,7 @@ function collectReminders(device, now = Date.now(), syncOverlay = null) {
   };
   if (rules.notifyDueSoon ?? true) {
     for (const todo of effective.todos || []) {
-      if (todo.kind === 1 || todo.status === 3 || done.has(todo.id)) continue;
+      if (todo.kind === 1 || todo.status === 3 || done.has(todo.id) || isExamPassed(todo, now)) continue;
       const due = dueAt(todo);
       const hasCustomRemind = Number.isFinite(todo.remindAt);
       if (!hasCustomRemind && due === null) continue;
@@ -316,6 +339,7 @@ function collectReminders(device, now = Date.now(), syncOverlay = null) {
     const match = /^(\d{2}):(\d{2})$/.exec(rules.overdueDigestTime || '08:00');
     if (match) {
       const overdue = (effective.todos || []).filter((todo) => {
+        if (isExamTodo(todo)) return false;
         const due = dueAt(todo);
         return todo.kind !== 1 && todo.status !== 3 && !done.has(todo.id) && due !== null && due < now;
       }).length;
@@ -371,4 +395,7 @@ module.exports = {
   dateKey,
   toSyncTargetId,
   mergeDeviceWithSyncOverlay,
+  isExamTodo,
+  examFinishAt,
+  isExamPassed,
 };

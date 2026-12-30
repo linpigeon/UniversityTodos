@@ -1,3 +1,4 @@
+using System;
 using System.Threading.Tasks;
 using Avalonia;
 using Avalonia.Controls;
@@ -11,9 +12,10 @@ namespace UniversityTodos.Views;
 internal static class TodoEditorWindow
 {
     /// <summary>打开编辑框；用户取消时返回 null。</summary>
-    public static async Task<MainViewModel.ManualTodoDraft?> ShowAsync(Window owner, TodoItem? existing)
+    public static async Task<MainViewModel.ManualTodoDraft?> ShowAsync(
+        Window owner, TodoItem? existing, DateTimeOffset? defaultDueAt = null)
     {
-        var form = new TodoEditorForm(existing, mobile: false);
+        var form = new TodoEditorForm(existing, mobile: false, defaultDueAt: defaultDueAt);
         var window = new Window
         {
             Title = existing is null ? "新建待办" : "编辑待办",

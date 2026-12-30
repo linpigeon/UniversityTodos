@@ -185,6 +185,92 @@ test('GET /v1/device-brief fuses manual_todo + push platform todos, filters done
     assert.equal(brief.todos[3].id, 'man-nodue');
     assert.equal(brief.todos[3].dueAtMs, null);
 
+    // 3b. A newer secondary device uploading an empty snapshot must NOT wipe platform todos
+    const emptyPutRes = await fetch(`${baseUrl}/v1/devices/android-empty-02`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        contractVersion: 2,
+        pushToken: 'android-empty-token',
+        pushEnabled: false,
+        sessions: {},
+        term: 202601,
+        universityId: 3214,
+        todos: [],
+        localState: { done: [] },
+        snapshotUpdatedAt: nowMs + 60_000,
+      }),
+    });
+    assert.equal(emptyPutRes.status, 200);
+    const briefAfterEmpty = await fetch(`${baseUrl}/v1/device-brief?limit=10`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    }).then((r) => r.json());
+    assert.equal(briefAfterEmpty.stats.totalPending, 4);
+    assert.equal(briefAfterEmpty.todos[0].id, 'hw-cx-work-1001');
+
+    // 3c. Exams whose time has passed are treated as completed (not overdue); in-progress exams stay pending without overdue
+    const examPutRes = await fetch(`${baseUrl}/v1/devices/harmony-01`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${tokenA}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        contractVersion: 2,
+        pushToken: 'test-device-push-token',
+        pushEnabled: false,
+        sessions: {},
+        term: 202601,
+        universityId: 3214,
+        todos: [
+          {
+            id: 'exam-jw-passed',
+            kind: 3,
+            status: 1, // snapshot hasn't synced status=3 yet, but endAt is in the past
+            title: '概率论与数理统计B · 期末考试',
+            courseName: '概率论与数理统计B',
+            dueAt: nowMs - 3 * 3600_000,
+            endAt: nowMs - 1 * 3600_000,
+          },
+          {
+            id: 'exam-jw-ongoing',
+            kind: 3,
+            status: 1, // currently taking exam: dueAt < now < endAt -> still visible, NOT overdue
+            title: '大学物理BⅡ · 期末考试',
+            courseName: '大学物理BⅡ',
+            dueAt: nowMs - 1800_000,
+            endAt: nowMs + 5400_000,
+          },
+          {
+            id: 'hw-cx-work-1001',
+            kind: 0,
+            status: 0,
+            title: '复变函数第五章作业',
+            source: 'chaoxing',
+            courseName: '复变函数',
+            dueAt: nowMs - 3600_000,
+          },
+        ],
+        localState: { done: [] },
+        snapshotUpdatedAt: nowMs + 120_000,
+      }),
+    });
+    assert.equal(examPutRes.status, 200);
+    const briefAfterExams = await fetch(`${baseUrl}/v1/device-brief?limit=10`, {
+      headers: { Authorization: `Bearer ${tokenA}` },
+    }).then((r) => r.json());
+    assert.equal(briefAfterExams.todos.some((t) => t.id === 'exam-jw-passed'), false);
+    const ongoingExam = briefAfterExams.todos.find((t) => t.id === 'exam-jw-ongoing');
+    assert.ok(ongoingExam);
+    assert.equal(ongoingExam.overdue, false);
+    assert.equal(ongoingExam.isExam, true);
+    assert.equal(ongoingExam.endAtMs, nowMs + 5400_000);
+    // Only hw-cx-work-1001 should count as overdue
+    assert.equal(briefAfterExams.stats.overdue, 1);
+
     // 4. Test pair-code + pair-exchange with platform: esp32
     const reg = await fetch(`${baseUrl}/v1/auth/register`, {
       method: 'POST',

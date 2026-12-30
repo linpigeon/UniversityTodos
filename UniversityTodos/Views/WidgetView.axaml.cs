@@ -61,6 +61,7 @@ public partial class WidgetView : UserControl
         AddToggle(Models.OverviewCardConfig.KindPending, "待办进度");
         AddToggle(Models.OverviewCardConfig.KindExams, "近期考试");
         AddToggle(Models.OverviewCardConfig.KindAnnouncements, "未读公告");
+        AddToggle(Models.OverviewCardConfig.KindCalendar, "节气与节假日");
         if (vm.CanToggleUtilityMiniCard)
             AddToggle(Models.OverviewCardConfig.KindUtility, vm.UtilityCardTitle);
 
