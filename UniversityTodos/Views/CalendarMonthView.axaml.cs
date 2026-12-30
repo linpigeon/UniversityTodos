@@ -115,12 +115,12 @@ public partial class CalendarMonthView : UserControl
 
     private void OnAgendaTodoTapped(object? sender, TappedEventArgs e)
     {
-        if (e.Source is Control c && c is CheckBox) return;
+        if (e.Handled) return;
         if (sender is Control { DataContext: TodoItemViewModel item } && Vm is { } vm)
             vm.SelectedItem = item;
     }
 
-    private async void OnAgendaCheckboxClick(object? sender, RoutedEventArgs e)
+    private async void OnAgendaCheckCircleTapped(object? sender, TappedEventArgs e)
     {
         e.Handled = true;
         if (sender is Control { DataContext: TodoItemViewModel item } && Vm is { } vm)

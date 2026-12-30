@@ -40,7 +40,34 @@ public sealed class AdaptFeedbackResponse
     [JsonPropertyName("category")] public string Category { get; set; } = string.Empty;
     [JsonPropertyName("pageUrl")] public string PageUrl { get; set; } = string.Empty;
     [JsonPropertyName("status")] public string Status { get; set; } = string.Empty;
+    [JsonPropertyName("aiQueued")] public bool AiQueued { get; set; }
     [JsonPropertyName("message")] public string Message { get; set; } = string.Empty;
+    [JsonPropertyName("error")] public string Error { get; set; } = string.Empty;
+}
+
+/// <summary>服务端公开的工单 AI 适配进度查询响应（零隐私数据）。</summary>
+public sealed class AdaptFeedbackStatusResponse
+{
+    [JsonPropertyName("ok")] public bool Ok { get; set; }
+    [JsonPropertyName("ticketNo")] public string TicketNo { get; set; } = string.Empty;
+    [JsonPropertyName("schoolName")] public string SchoolName { get; set; } = string.Empty;
+    [JsonPropertyName("category")] public string Category { get; set; } = string.Empty;
+    [JsonPropertyName("ticketStatus")] public string TicketStatus { get; set; } = string.Empty;
+    [JsonPropertyName("aiEnabled")] public bool AiEnabled { get; set; }
+    [JsonPropertyName("stage")] public string Stage { get; set; } = string.Empty;
+    [JsonPropertyName("stageLabel")] public string StageLabel { get; set; } = string.Empty;
+    [JsonPropertyName("progressPercent")] public int ProgressPercent { get; set; }
+    [JsonPropertyName("done")] public bool Done { get; set; }
+    [JsonPropertyName("succeeded")] public bool Succeeded { get; set; }
+    [JsonPropertyName("model")] public string Model { get; set; } = string.Empty;
+    [JsonPropertyName("detectedSystem")] public string DetectedSystem { get; set; } = string.Empty;
+    [JsonPropertyName("strategy")] public string Strategy { get; set; } = string.Empty;
+    [JsonPropertyName("confidence")] public double Confidence { get; set; }
+    [JsonPropertyName("attempts")] public int Attempts { get; set; }
+    [JsonPropertyName("coursesCount")] public int CoursesCount { get; set; }
+    [JsonPropertyName("matchedTables")] public int MatchedTables { get; set; }
+    [JsonPropertyName("publishedRulesVersion")] public string PublishedRulesVersion { get; set; } = string.Empty;
+    [JsonPropertyName("summary")] public string Summary { get; set; } = string.Empty;
     [JsonPropertyName("error")] public string Error { get; set; } = string.Empty;
 }
 
@@ -260,6 +287,55 @@ public static partial class AdaptFeedbackService
         catch (Exception ex)
         {
             return new AdaptFeedbackResponse { Ok = false, Error = $"发送失败：{ex.Message}" };
+        }
+    }
+
+    /// <summary>查询已提交反馈工单的 DeepSeek AI 自动适配实时进度（公开只读接口，仅凭工单号查询）。</summary>
+    public static async Task<AdaptFeedbackStatusResponse> GetStatusAsync(
+        string ticketNo,
+        string? baseUrl = null,
+        HttpClient? http = null,
+        CancellationToken ct = default)
+    {
+        var clean = (ticketNo ?? string.Empty).Trim().ToUpperInvariant();
+        if (clean.Length == 0)
+            return new AdaptFeedbackStatusResponse { Ok = false, Error = "工单号为空" };
+
+        var root = string.IsNullOrWhiteSpace(baseUrl)
+            ? DefaultEndpointBaseUrl
+            : baseUrl.Trim().TrimEnd('/');
+        var endpoint = $"{root}/v1/adapt-feedback/status/{Uri.EscapeDataString(clean)}";
+
+        using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+
+        var client = http ?? SharedHttp;
+        try
+        {
+            using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseContentRead, ct).ConfigureAwait(false);
+            var text = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            AdaptFeedbackStatusResponse? parsed = null;
+            if (!string.IsNullOrWhiteSpace(text))
+            {
+                try { parsed = JsonSerializer.Deserialize(text, AppJsonContext.Default.AdaptFeedbackStatusResponse); }
+                catch (JsonException) { }
+            }
+
+            if (resp.IsSuccessStatusCode && parsed is { Ok: true })
+                return parsed;
+
+            var errMsg = !string.IsNullOrWhiteSpace(parsed?.Error)
+                ? parsed!.Error
+                : $"查询进度返回 HTTP {(int)resp.StatusCode}";
+            return new AdaptFeedbackStatusResponse { Ok = false, Error = errMsg };
+        }
+        catch (TaskCanceledException) when (!ct.IsCancellationRequested)
+        {
+            return new AdaptFeedbackStatusResponse { Ok = false, Error = "查询适配进度超时，稍后将自动重试" };
+        }
+        catch (Exception ex)
+        {
+            return new AdaptFeedbackStatusResponse { Ok = false, Error = $"查询适配进度失败：{ex.Message}" };
         }
     }
 

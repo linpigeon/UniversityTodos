@@ -238,11 +238,78 @@ function loadConfig(env = process.env) {
 
   const sseHeartbeatMs = Math.max(5000, Number(env.SSE_HEARTBEAT_MS || 25000) || 25000);
 
+  // 高校教务反馈 DeepSeek 自动化适配流水线（默认对接 DeepSeek V4.1 Flash: deepseek-flash）
+  const adaptAiApiKey = String(env.ADAPT_AI_API_KEY || env.DEEPSEEK_API_KEY || '').trim();
+  const adaptAiMode = parseMode(env.ENABLE_ADAPT_AI, 'auto');
+  const adaptAiEnabled = adaptAiMode === 'on'
+    ? Boolean(adaptAiApiKey)
+    : (adaptAiMode === 'auto' ? Boolean(adaptAiApiKey) : false);
+  const adaptAiBaseUrl = String(env.ADAPT_AI_BASE_URL || env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com/v1').trim()
+    || 'https://api.deepseek.com/v1';
+  const adaptAiModel = String(env.ADAPT_AI_MODEL || env.DEEPSEEK_MODEL || 'deepseek-flash').trim()
+    || 'deepseek-flash';
+  const adaptAiAutoAnalyze = parseBool(env.ADAPT_AI_AUTO_ANALYZE, true);
+  const rawAutoPublish = String(env.ADAPT_AI_AUTO_PUBLISH || 'all').trim().toLowerCase();
+  const adaptAiAutoPublish = (rawAutoPublish === 'all' || rawAutoPublish === 'aliases' || rawAutoPublish === 'off')
+    ? rawAutoPublish
+    : 'all';
+  const adaptAiMinConfidenceRaw = Number(env.ADAPT_AI_MIN_CONFIDENCE ?? 0.72);
+  const adaptAiMinConfidence = Number.isFinite(adaptAiMinConfidenceRaw)
+    ? Math.max(0.1, Math.min(1, adaptAiMinConfidenceRaw))
+    : 0.72;
+  const adaptAiMaxRetries = Math.max(0, Math.min(3, Number.parseInt(String(env.ADAPT_AI_MAX_RETRIES ?? '1'), 10) || 0));
+  const adaptAiTimeoutMs = Math.max(5000, Math.min(600_000, Number(env.ADAPT_AI_TIMEOUT_MS || 120_000) || 120_000));
+
+  const adaptAi = {
+    enabled: adaptAiEnabled,
+    apiKey: adaptAiApiKey,
+    baseUrl: adaptAiBaseUrl,
+    model: adaptAiModel,
+    autoAnalyze: adaptAiAutoAnalyze,
+    autoPublish: adaptAiAutoPublish,
+    minConfidence: adaptAiMinConfidence,
+    maxRetries: adaptAiMaxRetries,
+    timeoutMs: adaptAiTimeoutMs,
+  };
+
+  let sharedEncryptionKey = null;
+  if (push && push.encryptionKey) {
+    sharedEncryptionKey = push.encryptionKey;
+  } else if (rawEncKey.length >= 32) {
+    try {
+      const buf = Buffer.from(rawEncKey, 'base64');
+      if (buf.length === 32) sharedEncryptionKey = buf;
+    } catch (_) {}
+  }
+
+  const smtpPortRaw = Number.parseInt(String(env.SMTP_PORT || '465'), 10);
+  const smtpPort = Number.isInteger(smtpPortRaw) && smtpPortRaw >= 1 && smtpPortRaw <= 65535 ? smtpPortRaw : 465;
+  const rawSmtpSecure = String(env.SMTP_SECURE || (smtpPort === 465 ? 'ssl' : (smtpPort === 587 ? 'starttls' : 'none'))).trim().toLowerCase();
+  const smtpSecure = (rawSmtpSecure === 'ssl' || rawSmtpSecure === 'tls' || rawSmtpSecure === 'true' || rawSmtpSecure === '1')
+    ? 'ssl'
+    : (rawSmtpSecure === 'starttls' ? 'starttls' : 'none');
+  const smtpHost = String(env.SMTP_HOST || '').trim();
+  const smtpTo = String(env.ADAPT_NOTIFY_EMAIL || env.SMTP_TO || '').trim();
+  const adaptMail = {
+    enabled: parseBool(env.ADAPT_MAIL_ENABLED, Boolean(smtpHost && smtpTo)),
+    host: smtpHost,
+    port: smtpPort,
+    secure: smtpSecure,
+    username: String(env.SMTP_USER || '').trim(),
+    password: String(env.SMTP_PASS || '').trim(),
+    from: String(env.SMTP_FROM || env.SMTP_USER || '').trim(),
+    to: smtpTo,
+    adminUrl: String(env.ADAPT_ADMIN_URL || 'https://feeback.pigeon-lin.top/').trim(),
+    notifyOnPublished: parseBool(env.ADAPT_MAIL_ON_PUBLISHED, true),
+    notifyOnManualNeeded: parseBool(env.ADAPT_MAIL_ON_MANUAL, true),
+  };
+
   return {
     port,
     host,
     dataDir,
     dbPath,
+    encryptionKey: sharedEncryptionKey,
     tokenHashes,
     allowLegacyTokens,
     adminUsers,
@@ -252,6 +319,8 @@ function loadConfig(env = process.env) {
     enableAdminUi,
     sseHeartbeatMs,
     push,
+    adaptAi,
+    adaptMail,
   };
 }
 

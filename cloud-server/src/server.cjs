@@ -8,6 +8,9 @@ const { PushStore } = require('./push-store.cjs');
 const { NotificationStore } = require('./notification-store.cjs');
 const { AdaptFeedbackStore } = require('./adapt-store.cjs');
 const { AcademicRulesStore } = require('./academic-rules-store.cjs');
+const { AdaptAiJobStore } = require('./adapt-ai-store.cjs');
+const { AdaptSettingsStore } = require('./adapt-settings-store.cjs');
+const { AdaptAiService } = require('./adapt-ai-service.cjs');
 const { PlatformClient } = require('./platforms.cjs');
 const { UtilityClient } = require('./utilities.cjs');
 const {
@@ -35,6 +38,22 @@ function bootstrapServer(config, overrides = {}) {
   const notificationStore = new NotificationStore(db);
   const adaptFeedbackStore = new AdaptFeedbackStore(db);
   const academicRulesStore = new AcademicRulesStore(db);
+  const adaptAiJobStore = new AdaptAiJobStore(db);
+  const adaptSettingsStore = new AdaptSettingsStore(db, {
+    encryptionKey: config.encryptionKey || (config.push && config.push.encryptionKey) || null,
+    dbPath: config.dbPath,
+  });
+  const adaptAiService = new AdaptAiService({
+    config: config.adaptAi || { enabled: false },
+    mailDefaults: config.adaptMail || {},
+    settingsStore: adaptSettingsStore,
+    adaptFeedbackStore,
+    academicRulesStore,
+    aiJobStore: adaptAiJobStore,
+    fetchImpl: overrides.adaptAiFetch || overrides.fetch,
+    mailSender: overrides.mailSender,
+    now,
+  });
   let pushStore = null;
   let poller = null;
   let pushClient = null;
@@ -125,6 +144,9 @@ function bootstrapServer(config, overrides = {}) {
     notificationStore,
     adaptFeedbackStore,
     academicRulesStore,
+    adaptAiJobStore,
+    adaptSettingsStore,
+    adaptAiService,
     poller,
     pushClient,
     huaweiRouter,
@@ -159,11 +181,14 @@ function bootstrapServer(config, overrides = {}) {
     if (poller) {
       await poller.stop();
     }
+    if (adaptAiService) {
+      await adaptAiService.close();
+    }
     await serverClosed;
     try { db.close(); } catch (_) {}
   }
 
-  return { server, db, userStore, syncStore, pushStore, notificationStore, adaptFeedbackStore, academicRulesStore, poller, huaweiRouter, modules, migrationReport, close };
+  return { server, db, userStore, syncStore, pushStore, notificationStore, adaptFeedbackStore, academicRulesStore, adaptAiJobStore, adaptSettingsStore, adaptAiService, poller, huaweiRouter, modules, migrationReport, close };
 }
 
 function main() {

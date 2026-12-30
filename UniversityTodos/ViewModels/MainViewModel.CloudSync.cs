@@ -28,6 +28,7 @@ public partial class MainViewModel
     private string _lastEnqueuedCloudAppConfigJson = string.Empty;
     private readonly object _cloudEnqueueGate = new();
     private Task _cloudEnqueueChain = Task.CompletedTask;
+    private long _localScheduleMutationSeq;
 
     /// <summary>远端云同步拉取并应用了应用配置或小组件迷你卡配置后触发。</summary>
     public event Action? CloudConfigPulled;
@@ -791,21 +792,24 @@ public partial class MainViewModel
         });
     }
 
-    internal void EnqueueCloudScheduleUpsert()
+    internal void EnqueueCloudScheduleUpsert(bool includeCourses = true, bool immediate = false)
     {
         if (_suppressCloudSyncHooks || !CloudSyncPeriodSchedules) return;
+        Interlocked.Increment(ref _localScheduleMutationSeq);
         ScheduleStore.SyncActiveTimetable(_scheduleFile);
         var termStart = AppSettings.Current.TermStartDate;
         var periods = Services.Timetable.ClonePeriods(_scheduleFile.Periods);
         var profiles = Services.Timetable.NormalizePeriodSchedules(_scheduleFile.PeriodSchedules, _scheduleFile.Periods);
-        var items = CloneScheduleItems(_scheduleFile.Items);
-        var overrides = CloneScheduleOverrides(_scheduleFile.Overrides);
-        var totalWeeks = _scheduleFile.TotalWeeks;
-        var activeId = _scheduleFile.ActiveTimetableId;
-        var timetables = CloneNamedTimetables(_scheduleFile.Timetables);
-        QueueCloudMutation(() => _cloudSyncEngine.RecordScheduleUpsertAsync(
-            termStart, periods, profiles,
-            items, overrides, totalWeeks, activeId, timetables));
+        List<ScheduleItem>? items = includeCourses ? CloneScheduleItems(_scheduleFile.Items) : null;
+        List<ScheduleOverride>? overrides = includeCourses ? CloneScheduleOverrides(_scheduleFile.Overrides) : null;
+        int? totalWeeks = includeCourses ? _scheduleFile.TotalWeeks : null;
+        string? activeId = includeCourses ? _scheduleFile.ActiveTimetableId : null;
+        List<NamedTimetable>? timetables = includeCourses ? CloneNamedTimetables(_scheduleFile.Timetables) : null;
+        QueueCloudMutation(
+            () => _cloudSyncEngine.RecordScheduleUpsertAsync(
+                termStart, periods, profiles,
+                items, overrides, totalWeeks, activeId, timetables),
+            triggerImmediate: immediate);
     }
 
     private static List<ScheduleItem> CloneScheduleItems(IEnumerable<ScheduleItem> source) =>
@@ -940,6 +944,7 @@ public partial class MainViewModel
 
             // 先排空本地入队队列，确保刚发生的修改已写入 Pending 再发 /v1/sync。
             await DrainCloudEnqueueQueueAsync().ConfigureAwait(true);
+            var scheduleSeqBeforeSync = Volatile.Read(ref _localScheduleMutationSeq);
 
             ScheduleStore.SyncActiveTimetable(_scheduleFile);
             var bag = new CloudSyncDataBag
@@ -997,7 +1002,16 @@ public partial class MainViewModel
 
             if (outcome.ScheduleChanged)
             {
-                await ApplyPulledCloudScheduleAsync(bag).ConfigureAwait(true);
+                // 若本轮网络同步在途期间用户又修改/删除/导入了本地课表，绝不用滞后的远端快照反冲本地，
+                // 交由下一轮紧随其后的同步把最新本地变更推上云端。
+                if (Volatile.Read(ref _localScheduleMutationSeq) == scheduleSeqBeforeSync)
+                {
+                    await ApplyPulledCloudScheduleAsync(bag).ConfigureAwait(true);
+                }
+                else
+                {
+                    _cloudSyncFollowUpRequested = true;
+                }
             }
 
             if (outcome.OverviewCardsChanged)

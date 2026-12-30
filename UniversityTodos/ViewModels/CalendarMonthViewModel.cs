@@ -90,16 +90,17 @@ public sealed partial class CalendarDayCellViewModel : ViewModelBase
     }
 }
 
-/// <summary>右侧议程底部「临近节气与节假日」可点击快捷胶囊。</summary>
+/// <summary>月视图「临近节气与节假日」可点击倒计时胶囊。</summary>
 public sealed class CalendarMilestoneChip(CalendarMilestone milestone)
 {
     public DateOnly Date { get; } = milestone.Date;
     public string Name { get; } = milestone.Name;
+    public int DaysUntil { get; } = milestone.DaysUntil;
     public bool IsHoliday { get; } = milestone.Kind == CalendarMilestoneKind.LegalHoliday;
     public bool IsSolarTerm { get; } = milestone.Kind == CalendarMilestoneKind.SolarTerm;
     public string Label { get; } = milestone.DaysUntil == 0
         ? $"{milestone.Name} · 今天"
-        : $"{milestone.Name} · {milestone.DaysUntil}天后";
+        : $"距{milestone.Name} {milestone.DaysUntil}天";
     public string Tooltip { get; } = $"{milestone.Date:yyyy年M月d日}（点击跳转到当天）";
 }
 
@@ -143,6 +144,9 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
     private string _headerSubtitle = string.Empty;
 
     [ObservableProperty]
+    private string _todayLunarText = string.Empty;
+
+    [ObservableProperty]
     private string _monthSummaryText = string.Empty;
 
     [ObservableProperty]
@@ -165,10 +169,12 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
     public ObservableCollection<TodoItemViewModel> SelectedTodos { get; } = [];
     public ObservableCollection<ClassSessionViewModel> SelectedClasses { get; } = [];
     public ObservableCollection<CalendarMilestoneChip> UpcomingMilestones { get; } = [];
+    public ObservableCollection<CalendarMilestoneChip> HeaderCountdownChips { get; } = [];
 
     public string MonthTitle => $"{DisplayYear} 年 {DisplayMonth} 月";
     public string SelectedShortDateText => $"{SelectedDate:M月d日}";
     public string QuickAddPlaceholder => $"在 {SelectedDate:M月d日} 新建待办，按 Enter 添加…";
+    public bool HasTodayLunar => !string.IsNullOrEmpty(TodayLunarText);
     public bool HasSelectedMilestone => !string.IsNullOrEmpty(SelectedMilestoneBadge);
     public bool HasSelectedLunar => !string.IsNullOrEmpty(SelectedLunarBadge);
     public bool HasSelectedWeek => !string.IsNullOrEmpty(SelectedWeekBadge);
@@ -177,9 +183,11 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
     public bool HasSelectedClasses => SelectedClasses.Count > 0;
     public bool HasNoSelectedAgenda => SelectedExams.Count == 0 && SelectedTodos.Count == 0 && SelectedClasses.Count == 0;
     public bool HasUpcomingMilestones => UpcomingMilestones.Count > 0;
+    public bool HasHeaderCountdown => HeaderCountdownChips.Count > 0;
 
     partial void OnDisplayYearChanged(int value) => OnPropertyChanged(nameof(MonthTitle));
     partial void OnDisplayMonthChanged(int value) => OnPropertyChanged(nameof(MonthTitle));
+    partial void OnTodayLunarTextChanged(string value) => OnPropertyChanged(nameof(HasTodayLunar));
     partial void OnSelectedDateChanged(DateOnly value)
     {
         OnPropertyChanged(nameof(SelectedShortDateText));
@@ -255,6 +263,9 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
         var lunarPart = string.IsNullOrEmpty(todaySnap.LunarDateText) ? string.Empty : $" · 农历{todaySnap.LunarDateText}";
         var hitPart = todaySnap.TodayMilestone is { } todayHit ? $" · {todayHit.Name}" : string.Empty;
         HeaderSubtitle = $"今日 {today:M月d日} {todaySnap.WeekdayText}{lunarPart}{hitPart}";
+        TodayLunarText = string.IsNullOrEmpty(todaySnap.LunarDateText)
+            ? string.Empty
+            : $"农历{todaySnap.LunarDateText}";
 
         UpcomingMilestones.Clear();
         if (todaySnap.TodayMilestone is { } hitM)
@@ -262,6 +273,32 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
         foreach (var m in todaySnap.Upcoming.Take(UpcomingMilestones.Count == 0 ? 3 : 2))
             UpcomingMilestones.Add(new CalendarMilestoneChip(m));
         OnPropertyChanged(nameof(HasUpcomingMilestones));
+
+        // 右上角节日倒计时（最多 2 枚：优先展示当天节点 + 最近节假日/传统节日，再补最近节气，按天数升序）
+        HeaderCountdownChips.Clear();
+        var picked = new List<CalendarMilestone>(2);
+        if (todaySnap.TodayMilestone is { } todayM)
+            picked.Add(todayM);
+
+        var nearestFestival = todaySnap.Upcoming.FirstOrDefault(
+            m => m.Kind is CalendarMilestoneKind.LegalHoliday or CalendarMilestoneKind.Festival);
+        if (!string.IsNullOrEmpty(nearestFestival.Name)
+            && picked.Count < 2
+            && !picked.Any(x => x.Date == nearestFestival.Date && x.Name == nearestFestival.Name))
+        {
+            picked.Add(nearestFestival);
+        }
+
+        foreach (var m in todaySnap.Upcoming)
+        {
+            if (picked.Count >= 2) break;
+            if (picked.Any(x => x.Date == m.Date && x.Name == m.Name)) continue;
+            picked.Add(m);
+        }
+
+        foreach (var m in picked.OrderBy(x => x.DaysUntil))
+            HeaderCountdownChips.Add(new CalendarMilestoneChip(m));
+        OnPropertyChanged(nameof(HasHeaderCountdown));
 
         var gridMeta = ChineseCalendarService.GetMonthGridMetadata(DisplayYear, DisplayMonth);
         GridRows = Math.Max(5, gridMeta.Count / 7);
@@ -326,7 +363,7 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
             {
                 var orderedForPreview = dayItems
                     .OrderBy(it => (it.IsExam || it.Model.Source == TodoSource.Exam) ? 0 : 1)
-                    .ThenBy(it => it.IsDone ? 1 : 0)
+                    .ThenBy(it => it.IsEffectivelyCompleted ? 1 : 0)
                     .ThenBy(it => it.Model.EffectiveDueAt)
                     .ToList();
 
@@ -339,7 +376,7 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
                     else taskCount++;
 
                     if (previewItems.Count < 4)
-                        previewItems.Add(new CalendarCellPreviewItem(it.CardTitle, isExam, isManual, it.IsDone));
+                        previewItems.Add(new CalendarCellPreviewItem(it.CardTitle, isExam, isManual, it.IsEffectivelyCompleted));
                     else
                         overflowCount++;
                 }
@@ -397,7 +434,7 @@ public sealed partial class CalendarMonthViewModel : ViewModelBase
         if (_itemsByDate.TryGetValue(d, out var items))
         {
             var ordered = items
-                .OrderBy(i => i.IsDone)
+                .OrderBy(i => i.IsEffectivelyCompleted)
                 .ThenBy(i => i.Model.EffectiveDueAt)
                 .ToList();
             foreach (var it in ordered)

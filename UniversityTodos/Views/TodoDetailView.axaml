@@ -64,11 +64,16 @@
           </Border>
 
           <StackPanel Spacing="8" Margin="0,4,0,0">
-            <Button x:Name="OpenChaoxingAppButton" Classes="primary" Content="直接打开学习通 App"
+            <Button Classes="primary" Content="查看课程资料与课件"
+                    HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
+                    IsEnabled="{Binding CanOpenCourse}"
+                    ToolTip.Tip="切到「学习通 → 资料」查看并下载该课的课程资料"
+                    Click="OnOpenChaoxingCourseMaterialsClick" />
+            <Button x:Name="OpenChaoxingAppButton" Classes="outline" Content="直接打开学习通 App"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     IsVisible="False"
                     Click="OnOpenChaoxingAppClick" />
-            <Button Classes="primary" Content="在学习通中打开该课程"
+            <Button Classes="outline" Content="在学习通中打开该课程"
                     HorizontalAlignment="Stretch" HorizontalContentAlignment="Center"
                     IsEnabled="{Binding CanOpenCourse}"
                     ToolTip.Tip="{Binding OpenCourseToolTip}"

@@ -28,9 +28,9 @@
                 Classes="settings-card cal-glass-card" Padding="14,12">
           <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
 
-            <!-- 月份切换顶栏：左对齐年月与统计，右侧集中「今天 / 上月 / 下月」 -->
-            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1">
+            <!-- 月份切换顶栏：左对齐年月与统计，右上角集中当天农历、节日倒计时与「今天 / 上月 / 下月」 -->
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="10">
+              <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="2">
                 <TextBlock Text="{Binding Calendar.MonthTitle}"
                            FontSize="16.5" FontWeight="SemiBold"
                            Foreground="{DynamicResource TodoTextPrimary}" />
@@ -39,22 +39,56 @@
                            Foreground="{DynamicResource TodoTextTertiary}" />
               </StackPanel>
 
-              <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                <Button Classes="outline" Padding="10,4" FontSize="11.5"
-                        VerticalAlignment="Center"
-                        Click="OnGoTodayClick" Content="今天" />
-                <Button Classes="tool card-remove" Width="28" Height="28" Padding="0"
-                        VerticalAlignment="Center"
-                        Click="OnPrevMonthClick" ToolTip.Tip="上个月">
-                  <TextBlock Classes="icon" Text="&#xF053;" FontSize="11"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                </Button>
-                <Button Classes="tool card-remove" Width="28" Height="28" Padding="0"
-                        VerticalAlignment="Center"
-                        Click="OnNextMonthClick" ToolTip.Tip="下个月">
-                  <TextBlock Classes="icon" Text="&#xF054;" FontSize="11"
-                             Foreground="{DynamicResource TodoTextSecondary}" />
-                </Button>
+              <StackPanel Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Spacing="5">
+                <!-- 第一行（右上角）：当天农历 + 节日倒计时快跳胶囊 -->
+                <WrapPanel Orientation="Horizontal" HorizontalAlignment="Right" ItemSpacing="5" LineSpacing="4">
+                  <Border Classes="cal-today-lunar-pill"
+                          IsVisible="{Binding Calendar.HasTodayLunar}"
+                          ToolTip.Tip="{Binding Calendar.HeaderSubtitle}"
+                          VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Calendar.TodayLunarText}"
+                               FontSize="11" FontWeight="Medium"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </Border>
+                  <ItemsControl VerticalAlignment="Center"
+                                IsVisible="{Binding Calendar.HasHeaderCountdown}"
+                                ItemsSource="{Binding Calendar.HeaderCountdownChips}">
+                    <ItemsControl.ItemsPanel>
+                      <ItemsPanelTemplate>
+                        <WrapPanel Orientation="Horizontal" ItemSpacing="5" LineSpacing="4" />
+                      </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:CalendarMilestoneChip">
+                        <Button Classes="cal-milestone-chip"
+                                Classes.holiday="{Binding IsHoliday}"
+                                Classes.solarterm="{Binding IsSolarTerm}"
+                                Content="{Binding Label}"
+                                ToolTip.Tip="{Binding Tooltip}"
+                                Click="OnMilestoneChipClick" />
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </WrapPanel>
+
+                <!-- 第二行：月份切换控件 -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="4">
+                  <Button Classes="outline" Padding="10,4" FontSize="11.5"
+                          VerticalAlignment="Center"
+                          Click="OnGoTodayClick" Content="今天" />
+                  <Button Classes="tool card-remove" Width="28" Height="28" Padding="0"
+                          VerticalAlignment="Center"
+                          Click="OnPrevMonthClick" ToolTip.Tip="上个月">
+                    <TextBlock Classes="icon" Text="&#xF053;" FontSize="11"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </Button>
+                  <Button Classes="tool card-remove" Width="28" Height="28" Padding="0"
+                          VerticalAlignment="Center"
+                          Click="OnNextMonthClick" ToolTip.Tip="下个月">
+                    <TextBlock Classes="icon" Text="&#xF054;" FontSize="11"
+                               Foreground="{DynamicResource TodoTextSecondary}" />
+                  </Button>
+                </StackPanel>
               </StackPanel>
             </Grid>
 
@@ -167,48 +201,26 @@
               </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <!-- 底部极简图例 + 临近节气节假日快跳 -->
-            <Grid Grid.Row="3" ColumnDefinitions="Auto,*" ColumnSpacing="10" Margin="0,2,0,0">
-              <WrapPanel Grid.Column="0" Orientation="Horizontal" ItemSpacing="10" LineSpacing="4"
-                         VerticalAlignment="Center">
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <Ellipse Width="6" Height="6" Fill="{DynamicResource TodoSourceExamForeground}" VerticalAlignment="Center" />
-                  <TextBlock Text="考试" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <Ellipse Width="6" Height="6" Fill="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
-                  <TextBlock Text="作业" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <Ellipse Width="6" Height="6" Fill="{DynamicResource TodoSourcePigaiForeground}" VerticalAlignment="Center" />
-                  <TextBlock Text="自建" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-                <StackPanel Orientation="Horizontal" Spacing="4">
-                  <Ellipse Width="5" Height="5" Opacity="0.45" Fill="{DynamicResource TodoTextTertiary}" VerticalAlignment="Center" />
-                  <TextBlock Text="有课" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
-                </StackPanel>
-              </WrapPanel>
-
-              <ItemsControl Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center"
-                            IsVisible="{Binding Calendar.HasUpcomingMilestones}"
-                            ItemsSource="{Binding Calendar.UpcomingMilestones}">
-                <ItemsControl.ItemsPanel>
-                  <ItemsPanelTemplate>
-                    <WrapPanel Orientation="Horizontal" ItemSpacing="5" LineSpacing="4" />
-                  </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                  <DataTemplate x:DataType="vm:CalendarMilestoneChip">
-                    <Button Classes="cal-milestone-chip"
-                            Classes.holiday="{Binding IsHoliday}"
-                            Classes.solarterm="{Binding IsSolarTerm}"
-                            Content="{Binding Label}"
-                            ToolTip.Tip="{Binding Tooltip}"
-                            Click="OnMilestoneChipClick" />
-                  </DataTemplate>
-                </ItemsControl.ItemTemplate>
-              </ItemsControl>
-            </Grid>
+            <!-- 底部极简图例 -->
+            <WrapPanel Grid.Row="3" Orientation="Horizontal" ItemSpacing="10" LineSpacing="4"
+                       VerticalAlignment="Center" Margin="0,2,0,0">
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource TodoSourceExamForeground}" VerticalAlignment="Center" />
+                <TextBlock Text="考试" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource TodoAccent}" VerticalAlignment="Center" />
+                <TextBlock Text="作业" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Ellipse Width="6" Height="6" Fill="{DynamicResource TodoSourcePigaiForeground}" VerticalAlignment="Center" />
+                <TextBlock Text="自建" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+              <StackPanel Orientation="Horizontal" Spacing="4">
+                <Ellipse Width="5" Height="5" Opacity="0.45" Fill="{DynamicResource TodoTextTertiary}" VerticalAlignment="Center" />
+                <TextBlock Text="有课" FontSize="11" Foreground="{DynamicResource TodoTextTertiary}" />
+              </StackPanel>
+            </WrapPanel>
           </Grid>
         </Border>
 
@@ -293,13 +305,30 @@
                           <Border Classes="cal-agenda-row" Margin="0,0,0,6"
                                   Tapped="OnAgendaTodoTapped">
                             <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                              <CheckBox Grid.Column="0" Classes="todo" VerticalAlignment="Center"
-                                        IsChecked="{Binding IsDone, Mode=OneWay}"
-                                        Click="OnAgendaCheckboxClick" />
+                              <!-- 与主列表统一口径的完成圆圈（平台已完成绿勾 / 本地勾选主题色勾 / 未完成空圈） -->
+                              <Border Grid.Column="0"
+                                      Width="26" Height="26"
+                                      Background="Transparent"
+                                      VerticalAlignment="Center"
+                                      Cursor="Hand"
+                                      ToolTip.Tip="{Binding CheckBoxTooltip}"
+                                      Tapped="OnAgendaCheckCircleTapped">
+                                <Border Width="20" Height="20" CornerRadius="10"
+                                        BorderThickness="1.5"
+                                        HorizontalAlignment="Center" VerticalAlignment="Center"
+                                        Background="{Binding CheckCircleBackground}"
+                                        BorderBrush="{Binding CheckCircleBorderBrush}">
+                                  <TextBlock FontFamily="{StaticResource TodoIconFont}"
+                                             Text="&#xF00C;" FontSize="10.5"
+                                             HorizontalAlignment="Center" VerticalAlignment="Center"
+                                             Foreground="{Binding CheckTickForeground}"
+                                             IsVisible="{Binding IsCheckedForDisplay}" />
+                                </Border>
+                              </Border>
                               <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
                                 <TextBlock Text="{Binding CardTitle}" Classes="cal-agenda-title"
                                            TextTrimming="CharacterEllipsis"
-                                           Classes.done="{Binding IsDone}" />
+                                           Classes.done="{Binding IsEffectivelyCompleted}" />
                                 <TextBlock Text="{Binding CourseDisplayName}" FontSize="11"
                                            IsVisible="{Binding CourseDisplayName, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"
                                            TextTrimming="CharacterEllipsis"

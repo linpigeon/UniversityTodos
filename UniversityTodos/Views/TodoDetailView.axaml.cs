@@ -219,6 +219,15 @@ public partial class TodoDetailView : UserControl
         if (item is not null) vm.OpenSourceExternal(item);
     }
 
+    private void OnOpenChaoxingCourseMaterialsClick(object? sender, RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+
+        var course = (sender as Control)?.DataContext as ChaoxingCourseViewModel
+                     ?? vm.List.SelectedCourse;
+        vm.OpenChaoxingCourseMaterials(course);
+    }
+
     private void OnOpenChaoxingAppClick(object? sender, RoutedEventArgs e)
     {
         if (Vm is not { } vm) return;

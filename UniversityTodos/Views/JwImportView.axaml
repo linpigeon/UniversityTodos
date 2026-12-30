@@ -35,13 +35,61 @@
       </WrapPanel>
     </Grid>
 
-    <!-- 状态反馈条 -->
-    <Border Grid.Row="1" Margin="20,10,20,0" Padding="12,9" CornerRadius="6"
-            Background="{DynamicResource TodoAccentSoft}"
-            IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-      <TextBlock Text="{Binding TimetableStatus}" FontSize="12" TextWrapping="Wrap"
-                 Foreground="{DynamicResource TodoTextPrimary}" />
-    </Border>
+    <!-- 状态反馈条 + DeepSeek AI 自动适配实时进度卡片 -->
+    <StackPanel Grid.Row="1" Margin="20,10,20,0" Spacing="8">
+      <Border Padding="12,8" CornerRadius="6"
+              Background="{DynamicResource TodoAccentSoft}"
+              IsVisible="{Binding TimetableStatus, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+          <TextBlock Grid.Column="0" Text="{Binding TimetableStatus}" FontSize="12" TextWrapping="Wrap"
+                     VerticalAlignment="Center"
+                     Foreground="{DynamicResource TodoTextPrimary}" />
+          <Button Grid.Column="1" Classes="tool" Padding="4" Width="22" Height="22"
+                  VerticalAlignment="Center"
+                  Command="{Binding DismissTimetableStatusCommand}"
+                  ToolTip.Tip="关闭提示">
+            <TextBlock Classes="icon" Text="&#xF00D;" FontSize="10.5"
+                       Foreground="{DynamicResource TodoTextTertiary}" />
+          </Button>
+        </Grid>
+      </Border>
+
+      <Border Classes="detail-card" Padding="12,10"
+              BorderBrush="{DynamicResource TodoAccent}"
+              IsVisible="{Binding AdaptFeedback.IsTrackingAiProgress}">
+        <StackPanel Spacing="6">
+          <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <TextBlock Grid.Column="0" Text="{Binding AdaptFeedback.AiProgressTitle}"
+                       FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                       VerticalAlignment="Center"
+                       Foreground="{DynamicResource TodoTextPrimary}" />
+            <TextBlock Grid.Column="1" Text="{Binding AdaptFeedback.AiProgressPercentText}"
+                       FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                       Foreground="{DynamicResource TodoAccent}" />
+            <Button Grid.Column="2" Classes="tool" Padding="4" Width="22" Height="22"
+                    VerticalAlignment="Center"
+                    Click="OnDismissAiProgressClick" ToolTip.Tip="隐藏进度卡片">
+              <TextBlock Classes="icon" Text="&#xF00D;" FontSize="10.5"
+                         Foreground="{DynamicResource TodoTextTertiary}" />
+            </Button>
+          </Grid>
+          <ProgressBar Minimum="0" Maximum="100" Height="5"
+                       Value="{Binding AdaptFeedback.AiProgressPercent}"
+                       IsIndeterminate="{Binding AdaptFeedback.AiProgressIndeterminate}" />
+          <TextBlock Text="{Binding AdaptFeedback.AiProgressDetail}"
+                     FontSize="11.5" TextWrapping="Wrap"
+                     Foreground="{DynamicResource TodoTextSecondary}" />
+          <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+            <Button Classes="primary" Content="立即刷新规则并重试" Padding="10,4" FontSize="11.5"
+                    IsVisible="{Binding AdaptFeedback.AiAdaptPublished}"
+                    Click="OnApplyPublishedRulesClick" />
+            <Button Classes="outline" Content="刷新进度" Padding="9,4" FontSize="11.5"
+                    IsVisible="{Binding !AdaptFeedback.AiProgressDone}"
+                    Click="OnRefreshAiProgressClick" />
+          </WrapPanel>
+        </StackPanel>
+      </Border>
+    </StackPanel>
 
     <!-- 视图 A：全国高校索引 + 自行输入教务网址兜底（默认进入） -->
     <Grid Grid.Row="2" RowDefinitions="Auto,*" IsVisible="{Binding ShowSchoolIndexPicker}">
@@ -284,6 +332,43 @@
                   IsVisible="{Binding AdaptFeedback.HasStatusMessage}">
             <TextBlock Text="{Binding AdaptFeedback.StatusMessage}" FontSize="12" TextWrapping="Wrap"
                        Foreground="{DynamicResource TodoTextPrimary}" />
+          </Border>
+
+          <!-- DeepSeek AI 自动适配实时进度 -->
+          <Border Classes="detail-card" Padding="12,10"
+                  BorderBrush="{DynamicResource TodoAccent}"
+                  IsVisible="{Binding AdaptFeedback.IsTrackingAiProgress}">
+            <StackPanel Spacing="6">
+              <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                <TextBlock Grid.Column="0" Text="{Binding AdaptFeedback.AiProgressTitle}"
+                           FontSize="12.5" FontWeight="SemiBold" TextWrapping="Wrap"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoTextPrimary}" />
+                <TextBlock Grid.Column="1" Text="{Binding AdaptFeedback.AiProgressPercentText}"
+                           FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TodoAccent}" />
+                <Button Grid.Column="2" Classes="tool" Padding="4" Width="22" Height="22"
+                        VerticalAlignment="Center"
+                        Click="OnDismissAiProgressClick" ToolTip.Tip="隐藏进度">
+                  <TextBlock Classes="icon" Text="&#xF00D;" FontSize="10.5"
+                             Foreground="{DynamicResource TodoTextTertiary}" />
+                </Button>
+              </Grid>
+              <ProgressBar Minimum="0" Maximum="100" Height="5"
+                           Value="{Binding AdaptFeedback.AiProgressPercent}"
+                           IsIndeterminate="{Binding AdaptFeedback.AiProgressIndeterminate}" />
+              <TextBlock Text="{Binding AdaptFeedback.AiProgressDetail}"
+                         FontSize="11.5" TextWrapping="Wrap"
+                         Foreground="{DynamicResource TodoTextSecondary}" />
+              <WrapPanel Orientation="Horizontal" ItemSpacing="8" LineSpacing="6">
+                <Button Classes="primary" Content="立即应用新规则并返回" Padding="10,5" FontSize="12"
+                        IsVisible="{Binding AdaptFeedback.AiAdaptPublished}"
+                        Click="OnApplyPublishedRulesClick" />
+                <Button Classes="outline" Content="刷新进度" Padding="9,5" FontSize="11.5"
+                        IsVisible="{Binding !AdaptFeedback.AiProgressDone}"
+                        Click="OnRefreshAiProgressClick" />
+              </WrapPanel>
+            </StackPanel>
           </Border>
 
           <!-- 基本信息 -->

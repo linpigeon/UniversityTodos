@@ -32,6 +32,21 @@ public static class JsonSelfTest
 {
     public static async Task<int> RunAsync()
     {
+        // 硬性防呆：严禁离线自检触碰真实用户数据目录（否则 MainViewModel 测试会覆写 schedule.json 并把测试课表推到云端）。
+        var resolvedDataDir = Path.GetFullPath(AppPaths.DataDirectory)
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var defaultLocalDir = Path.GetFullPath(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UniversityTodos"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var portableDir = Path.GetFullPath(Path.Combine(AppPaths.ApplicationDirectory, "Data"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        if (string.Equals(resolvedDataDir, defaultLocalDir, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(resolvedDataDir, portableDir, StringComparison.OrdinalIgnoreCase))
+        {
+            Console.Error.WriteLine($"[FATAL] --jsoncheck 拒绝在真实用户数据目录运行：{resolvedDataDir}。请通过 UNIVERSITYTODOS_DATA_DIR 指定临时沙箱目录。");
+            return 2;
+        }
+
         var failures = new List<string>();
         // 离线自检需与本机开发者 settings.json 隔离（仅在内存中固定为默认基准，结束时原样还原，不写盘）。
         var savedYktBaseUrl = AppSettings.Current.YktBaseUrl;
@@ -4965,10 +4980,10 @@ public static class JsonSelfTest
             Assert(vm.SelectedNav?.Key == MainViewModel.NavKeyYkt && vm.ShowEmbeddedYktPpt && !vm.YktPptOpen,
                 "OpenYktPpt 应直接切到「雨课堂 → 课堂课件」内嵌小项");
 
-            // 学习通：作业（含分组与讨论）/ 考试 / 网课 / 公告
+            // 学习通：作业（含分组与讨论）/ 考试 / 网课 / 资料 / 公告
             vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabHomework);
-            Assert(vm.ListTitle == "学习通" && vm.ActivePlatformTabs.Count == 4,
-                $"学习通页应有 4 个小项 Tab，实际 {vm.ActivePlatformTabs.Count}");
+            Assert(vm.ListTitle == "学习通" && vm.ActivePlatformTabs.Count == 5,
+                $"学习通页应有 5 个小项 Tab，实际 {vm.ActivePlatformTabs.Count}");
             Assert(vm.List.Count == 3 && vm.List.VisibleItems.All(i => !MainViewModel.IsChaoxingExam(i)),
                 $"学习通作业 Tab 应含普通作业+分组+讨论共 3 条，实际 {vm.List.Count}");
 
@@ -9475,6 +9490,218 @@ public static class JsonSelfTest
                 else if (!origKeyExists && File.Exists(keyFilePath))
                     File.Delete(keyFilePath);
             }
+        });
+
+        Check("calendar/completion-sync-and-header-lunar-countdown", () =>
+        {
+            var cal = new CalendarMonthViewModel(() => { });
+            var today = new DateOnly(2026, 12, 30);
+            var targetDay = new DateOnly(2026, 12, 28);
+            cal.GoToday(targetDay);
+
+            var serverDoneHw = new TodoItemViewModel(new TodoItem
+            {
+                Id = "ykt-done-16",
+                Kind = TodoKind.Homework,
+                Title = "大学物理BII第十六章作业",
+                DueAt = new DateTimeOffset(2026, 12, 28, 23, 59, 0, TimeSpan.FromHours(8)),
+                Status = TodoStatus.Completed,
+            });
+            var pendingManual = new TodoItemViewModel(new TodoItem
+            {
+                Id = "man-pending-1",
+                Kind = TodoKind.Custom,
+                Title = "交实验报告",
+                DueAt = new DateTimeOffset(2026, 12, 28, 18, 0, 0, TimeSpan.FromHours(8)),
+                Status = TodoStatus.NotStarted,
+            });
+            var localDoneManual = new TodoItemViewModel(new TodoItem
+            {
+                Id = "man-done-1",
+                Kind = TodoKind.Custom,
+                Title = "买洗衣液",
+                DueAt = new DateTimeOffset(2026, 12, 28, 10, 0, 0, TimeSpan.FromHours(8)),
+                Status = TodoStatus.NotStarted,
+            }) { IsDone = true };
+
+            cal.Rebuild(
+                allItems: [serverDoneHw, pendingManual, localDoneManual],
+                expandClasses: (_, _) => [],
+                termStartDate: "2026-09-01",
+                todayOverride: today);
+
+            Assert(serverDoneHw.IsEffectivelyCompleted && serverDoneHw.IsCheckedForDisplay && !serverDoneHw.CanToggleDone,
+                "雨课堂已完成作业应走统一已完成口径且不可在本地取消勾选");
+            Assert(cal.SelectedTodos.Count == 3 && cal.SelectedTodos[0].Id == "man-pending-1",
+                "未完成待办应排在平台已完成与本地已完成项之前");
+            var cell = cal.Days.First(d => d.Date == targetDay);
+            var serverPreview = cell.PreviewItems.First(p => p.Title == "大学物理BII第十六章作业");
+            var pendingPreview = cell.PreviewItems.First(p => p.Title == "交实验报告");
+            Assert(serverPreview.IsDone && !pendingPreview.IsDone,
+                "月视图格子预览条必须同步平台已完成状态（IsEffectivelyCompleted）");
+
+            Assert(cal.HasTodayLunar && cal.TodayLunarText == "农历冬月廿二",
+                $"月视图右上角当天农历应为「农历冬月廿二」，实际：{cal.TodayLunarText}");
+            Assert(cal.HasHeaderCountdown && cal.HeaderCountdownChips.Any(c => c.Label == "距元旦 2天" && c.IsHoliday),
+                $"月视图右上角节日倒计时应包含「距元旦 2天」，实际：{string.Join(" / ", cal.HeaderCountdownChips.Select(c => c.Label))}");
+        });
+
+        Check("adapt-ai-progress-and-timetable-banner-and-schedule-guard", () =>
+        {
+            // 1) AdaptFeedbackStatusResponse 源生成反序列化 + ViewModel 进度状态机
+            const string statusJson = """
+                {"ok":true,"ticketNo":"AD-20261230-AB12CD","schoolName":"测试大学","category":"schedule","ticketStatus":"done","aiEnabled":true,"stage":"published","stageLabel":"AI 自动适配完成并已热发布（2026.12.30.2）","progressPercent":100,"done":true,"succeeded":true,"model":"deepseek-flash","detectedSystem":"强智教务","strategy":"schedule_script","confidence":0.94,"attempts":1,"coursesCount":12,"matchedTables":0,"publishedRulesVersion":"2026.12.30.2","summary":"沙箱实测抽出 12 条课程，已自动热发布"}
+                """;
+            var parsed = JsonSerializer.Deserialize(statusJson, AppJsonContext.Default.AdaptFeedbackStatusResponse);
+            Assert(parsed is { Ok: true, Stage: "published", CoursesCount: 12, PublishedRulesVersion: "2026.12.30.2" },
+                "AdaptFeedbackStatusResponse 应完整反序列化");
+
+            var fbVm = new AdaptFeedbackViewModel();
+            var callbackHits = 0;
+            string? callbackVer = null;
+            fbVm.StartTrackingAiProgress("AD-20261230-AB12CD", aiQueued: true, onPublished: ver =>
+            {
+                callbackHits++;
+                callbackVer = ver;
+                return Task.CompletedTask;
+            });
+            // 立即停止后台真实网络轮询，改用直接喂响应校验状态机
+            fbVm.DismissAiProgress();
+            fbVm.IsTrackingAiProgress = true;
+            var finished = fbVm.ApplyAiStatusOnUiAsync(parsed!).GetAwaiter().GetResult();
+            Assert(finished && fbVm.AiAdaptPublished && fbVm.AiProgressPercent == 100
+                   && fbVm.AiPublishedRulesVersion == "2026.12.30.2" && callbackHits == 1 && callbackVer == "2026.12.30.2",
+                "AI 进度进入 published 后应触发一次热更新回调并更新进度到 100%");
+
+            // 2) 课表横幅支持主动关闭
+            var vm = new MainViewModel();
+            vm.SetTimetableStatus("已删除课程「高等数学」。");
+            Assert(vm.TimetableStatus == "已删除课程「高等数学」。", "设置课表状态文案应生效");
+            vm.DismissTimetableStatusCommand.Execute(null);
+            Assert(string.IsNullOrEmpty(vm.TimetableStatus), "点击关闭按钮应立即清空课表横幅");
+
+            // 3) 自检数据目录沙箱隔离校验：绝不触碰真实用户 %LOCALAPPDATA%\UniversityTodos
+            var dataDirNorm = Path.GetFullPath(AppPaths.DataDirectory)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            var realLocalDir = Path.GetFullPath(
+                    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "UniversityTodos"))
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            Assert(!string.Equals(dataDirNorm, realLocalDir, StringComparison.OrdinalIgnoreCase),
+                $"--jsoncheck 必须隔离在临时沙箱目录，禁止指向真实目录：{dataDirNorm}");
+        });
+
+        Check("chaoxing/course-materials-parser-and-ui-wiring", () =>
+        {
+            // 1) 从课程首页提取带签名资料页入口 & 子文件夹参数拼装
+            const string courseHtml = """
+                <div class="nav">
+                  <a data-url="/mooc2-ans/coursedata/stu-datalist?courseid=21001&amp;clazzid=31002&amp;cpi=41003&amp;ut=s&amp;enc=abc123456789">资料</a>
+                </div>
+                """;
+            var extracted = ChaoxingApiClient.ExtractCourseDataUrl(courseHtml);
+            Assert(extracted == "https://mooc2-ans.chaoxing.com/mooc2-ans/coursedata/stu-datalist?courseid=21001&clazzid=31002&cpi=41003&ut=s&enc=abc123456789",
+                $"资料入口提取不符：{extracted}");
+            var subUrl = ChaoxingApiClient.AppendOrReplaceFolderQuery(extracted!, "99881", "第1章课件", "subenc987654321");
+            Assert(subUrl.Contains("dataId=99881", StringComparison.Ordinal)
+                   && subUrl.Contains("enc=subenc987654321", StringComparison.Ordinal)
+                   && subUrl.Contains("courseid=21001", StringComparison.Ordinal),
+                $"子文件夹 URL 拼接不符：{subUrl}");
+
+            // 2) MOOC 2.0 HTML 表格解析（文件夹置顶 + 文件扩展名/大小/上传者/时间 + 页面 enc）
+            const string mooc2Html = """
+                <html><body>
+                <input type="hidden" id="stuenc" value="pageenc12345678" />
+                <table class="dataTable">
+                  <thead><tr><th>名称</th><th>大小</th><th>上传者</th><th>上传时间</th></tr></thead>
+                  <tbody id="dataBody">
+                    <tr data-id="5001" data-type="file" objectid="a1b2c3d4e5f6a1b2c3d4">
+                      <td><a class="file-name" title="第一章 信号与系统概论.pptx" href="javascript:void(0)" onclick="downloadData('5001')">第一章 信号...</a></td>
+                      <td>4.2 MB</td>
+                      <td>张教授</td>
+                      <td>2026-09-12 10:20</td>
+                    </tr>
+                    <tr data-id="5002" data-type="folder">
+                      <td><span class="icon-folder"></span><a class="data-name" onclick="openFolder('5002','实验指导书','fenc87654321')">实验指导书</a></td>
+                      <td>—</td>
+                      <td>张教授</td>
+                      <td>2026-09-10 08:00</td>
+                    </tr>
+                  </tbody>
+                </table>
+                </body></html>
+                """;
+            var parsedHtml = ChaoxingApiClient.ParseCourseMaterials(mooc2Html, 21001, 31002, 41003, extracted, extracted);
+            Assert(parsedHtml.PageEnc == "pageenc12345678", $"页面 enc 提取不符：{parsedHtml.PageEnc}");
+            Assert(parsedHtml.Items.Count == 2, $"应解析出 2 条资料，实际 {parsedHtml.Items.Count}");
+            Assert(parsedHtml.Items[0].IsFolder && parsedHtml.Items[0].DataId == "5002"
+                   && parsedHtml.Items[0].Name == "实验指导书" && parsedHtml.Items[0].Enc == "fenc87654321",
+                "文件夹应排在首位并解析出 dataId/名称/enc");
+            Assert(!parsedHtml.Items[1].IsFolder && parsedHtml.Items[1].DataId == "5001"
+                   && parsedHtml.Items[1].Name == "第一章 信号与系统概论.pptx"
+                   && parsedHtml.Items[1].FileExtension == "pptx"
+                   && parsedHtml.Items[1].ObjectId == "a1b2c3d4e5f6a1b2c3d4"
+                   && parsedHtml.Items[1].SizeText == "4.2 MB"
+                   && parsedHtml.Items[1].Uploader == "张教授",
+                "文件行字段解析不符");
+
+            // 3) MOOC 1.x / mooc-ans/coursedata 真实 <tr type="afolder" id="纯数字"> + toOpen(...) 文件夹与外链解析
+            const string mooc1Html = """
+                <table><tbody>
+                  <tr type="afolder" id="1069827741" isdown="1" isOpen="0" loadurl="" objectId="" url="" source="1">
+                    <td></td>
+                    <td>
+                      <div onclick="toOpen('2026-2027-1-%E4%BF%A1%E5%8F%B7PPT','afolder',1069827741,'','','',2,1,'153050293','71d11c14e7e20e498de6be9344ab9131','','');">
+                        <img src="//mooc1-2.chaoxing.com/mooc-ans/space/new/images/data/folder.gif" />
+                        <a href="javascript:void(0)" title="2026-2027-1-信号PPT">2026-2027-1-信号PPT</a>
+                      </div>
+                    </td>
+                    <td>邱杨</td>
+                    <td> - - </td>
+                    <td>2026-12-26</td>
+                  </tr>
+                  <tr type="url" id="1308179999" url="https://example.edu.cn/ai-demo">
+                    <td></td>
+                    <td><a href="javascript:void(0)" title="测试链接">测试链接</a></td>
+                    <td>李老师</td>
+                    <td> - - </td>
+                    <td>2026-05-21</td>
+                  </tr>
+                </tbody></table>
+                """;
+            var parsedMooc1 = ChaoxingApiClient.ParseCourseMaterials(mooc1Html, 244459960, 153050293, 500602665);
+            Assert(parsedMooc1.Items.Count == 2, $"MOOC 1.x 应解析出 2 项（文件夹+外链），实际 {parsedMooc1.Items.Count}");
+            Assert(parsedMooc1.Items[0].IsFolder
+                   && parsedMooc1.Items[0].DataId == "1069827741"
+                   && parsedMooc1.Items[0].Name == "2026-2027-1-信号PPT"
+                   && parsedMooc1.Items[0].Enc == "71d11c14e7e20e498de6be9344ab9131"
+                   && parsedMooc1.Items[0].Uploader == "邱杨",
+                "MOOC 1.x afolder 文件夹解析不符");
+            Assert(parsedMooc1.Items[1].IsLink
+                   && parsedMooc1.Items[1].OpenUrl == "https://example.edu.cn/ai-demo",
+                "MOOC 1.x url 外链解析不符");
+
+            // 4) JSON 格式兜底解析
+            const string jsonMaterials = """
+                {"data":[{"id":"7001","name":"复习提纲.pdf","type":"file","size":2097152,"creator":"李老师","uploadTime":"2026-12-01 18:00"}]}
+                """;
+            var parsedJson = ChaoxingApiClient.ParseCourseMaterials(jsonMaterials, 21001, 31002, 41003);
+            Assert(parsedJson.Items.Count == 1 && parsedJson.Items[0].Name == "复习提纲.pdf"
+                   && parsedJson.Items[0].FileExtension == "pdf" && parsedJson.Items[0].CanDownload,
+                "JSON 课程资料解析不符");
+
+            // 4) 超星 CDN Latin-1 错编 UTF-8 文件名修正
+            var utf8Name = "第1章_信号与系统.pdf";
+            var mojibake = System.Text.Encoding.Latin1.GetString(System.Text.Encoding.UTF8.GetBytes(utf8Name));
+            Assert(ChaoxingApiClient.RecoverLatin1Utf8FileName(mojibake) == utf8Name,
+                "Latin-1 错编 UTF-8 中文文件名应能无损还原");
+
+            // 5) 平台二级 Tab 切到「学习通 → 资料」联动校验
+            var vm = new MainViewModel();
+            vm.NavigateToPlatform(MainViewModel.NavKeyChaoxing, MainViewModel.SubTabMaterials);
+            Assert(vm.ShowEmbeddedChaoxingMaterials && !vm.ShowEmptyState,
+                "切到「学习通 → 资料」后应显示内嵌课程资料页并隐藏空状态");
+            Assert(vm.ActivePlatformTabs.Any(t => t.Key == MainViewModel.SubTabMaterials && t.IsSelected),
+                "学习通顶部小项应包含并高亮「资料」");
         });
 
         await Task.CompletedTask.ConfigureAwait(false);

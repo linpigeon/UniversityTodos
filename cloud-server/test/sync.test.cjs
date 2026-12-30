@@ -517,3 +517,108 @@ test('SyncStore preserves optional location and endAtMs on manual_todo payloads'
     store.close();
   }
 });
+
+test('SyncStore prevents stale empty schedule or period-only updates from wiping existing cloud courses', () => {
+  const store = new SyncStore(':memory:');
+  try {
+    const t0 = 1_798_200_000_000;
+    // 1) 设备 A 拉完课表推上云端（含 1 门课，rev=1）
+    const p1 = store.sync('lin', 'win-a', 0, [
+      {
+        kind: 'schedule',
+        id: 'periods-bundle',
+        baseRev: 0,
+        updatedAtMs: t0,
+        deleted: false,
+        payload: {
+          termStartDate: '2026-09-01',
+          periods: [{ period: 1, startTime: '08:00', endTime: '08:45' }],
+          periodSchedules: [],
+          totalWeeks: 20,
+          activeTimetableId: 'default',
+          items: [
+            {
+              id: 'c1',
+              name: '信号与系统',
+              weekday: 2,
+              startPeriod: 1,
+              endPeriod: 2,
+              startWeek: 1,
+              endWeek: 16,
+              weekParity: 'Every',
+              startTime: '08:00',
+              endTime: '09:40',
+            },
+          ],
+        },
+      },
+    ], t0);
+    assert.equal(p1.serverRev, 1);
+
+    // 2) 未同步过的设备 B（baseRev=0）改动开学日期并推了空 items: []（时间戳更新）
+    const p2 = store.sync('lin', 'android-b', 0, [
+      {
+        kind: 'schedule',
+        id: 'periods-bundle',
+        baseRev: 0,
+        updatedAtMs: t0 + 5000,
+        deleted: false,
+        payload: {
+          termStartDate: '2026-09-07',
+          periods: [{ period: 1, startTime: '08:00', endTime: '08:45' }],
+          periodSchedules: [],
+          items: [],
+        },
+      },
+    ], t0 + 5000);
+    // 服务端合并了新开学日期并保留了设备 A 的课程，同时立即回传给设备 B
+    const returnedToB = p2.changes.find((c) => c.kind === 'schedule' && c.id === 'periods-bundle');
+    assert.ok(returnedToB, '合并保留课程后的快照必须回传给推送端 B');
+    assert.equal(returnedToB.payload.termStartDate, '2026-09-07');
+    assert.equal(returnedToB.payload.items.length, 1);
+    assert.equal(returnedToB.payload.items[0].name, '信号与系统');
+
+    // 3) 设备 B 仅改作息（不含 items 字段）也必须保留既有课程
+    const p3 = store.sync('lin', 'android-b', p2.serverRev, [
+      {
+        kind: 'schedule',
+        id: 'periods-bundle',
+        baseRev: p2.serverRev,
+        updatedAtMs: t0 + 10000,
+        deleted: false,
+        payload: {
+          termStartDate: '2026-09-07',
+          periods: [{ period: 1, startTime: '08:30', endTime: '09:15' }],
+          periodSchedules: [],
+        },
+      },
+    ], t0 + 10000);
+    const pullCheck = store.sync('lin', 'win-c', 0, [], t0 + 11000);
+    const sched = pullCheck.changes.find((c) => c.kind === 'schedule' && c.id === 'periods-bundle');
+    assert.equal(sched.payload.periods[0].startTime, '08:30');
+    assert.equal(sched.payload.items.length, 1);
+    assert.equal(sched.payload.items[0].name, '信号与系统');
+
+    // 4) 已经持有最新 rev 的设备主动清空课表仍被允许
+    const p4 = store.sync('lin', 'win-a', p3.serverRev, [
+      {
+        kind: 'schedule',
+        id: 'periods-bundle',
+        baseRev: p3.serverRev,
+        updatedAtMs: t0 + 20000,
+        deleted: false,
+        payload: {
+          termStartDate: '2026-09-07',
+          periods: [{ period: 1, startTime: '08:30', endTime: '09:15' }],
+          periodSchedules: [],
+          items: [],
+        },
+      },
+    ], t0 + 20000);
+    const pullAfterClear = store.sync('lin', 'win-c', p3.serverRev, [], t0 + 21000);
+    const cleared = pullAfterClear.changes.find((c) => c.kind === 'schedule' && c.id === 'periods-bundle');
+    assert.equal(cleared.payload.items.length, 0);
+  } finally {
+    store.close();
+  }
+});

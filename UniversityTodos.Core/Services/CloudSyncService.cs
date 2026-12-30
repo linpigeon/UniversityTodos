@@ -582,12 +582,15 @@ public sealed class CloudSyncEngine
             var appliedManualDeltas = new List<CloudSyncRemoteChange>();
             var appliedFlagDeltas = new List<CloudSyncRemoteChange>();
 
-            void ApplyRemoteBatch(IEnumerable<CloudSyncRemoteChange>? remotes, HashSet<string>? seenKeys)
+            var remoteScheduleHadCourses = false;
+
+            void ApplyRemoteBatch(IEnumerable<CloudSyncRemoteChange>? remotes, HashSet<string>? seenKeys, bool isInitialPull = false)
             {
                 foreach (var remote in remotes ?? [])
                 {
                     var key = CloudSyncProtocol.RecordKey(remote.Kind, remote.Id);
                     seenKeys?.Add(key);
+                    var hadPrevRev = _state.RecordRevs.ContainsKey(key);
                     if (remote.Rev > 0) _state.RecordRevs[key] = remote.Rev;
 
                     if (!IsAllowedByScope(remote.Kind, scope)) continue;
@@ -614,8 +617,10 @@ public sealed class CloudSyncEngine
                     else if (string.Equals(remote.Kind, CloudSyncProtocol.KindSchedule, StringComparison.Ordinal)
                              && string.Equals(remote.Id, CloudSyncProtocol.ScheduleRecordId, StringComparison.Ordinal))
                     {
-                        if (ApplyRemoteSchedule(bag, remote))
+                        if (ApplyRemoteSchedule(bag, remote, protectNonEmptyLocalCourses: isInitialPull || !hadPrevRev, out var remoteHasNonEmptyCourses))
                             scheduleChanged = true;
+                        if (remoteHasNonEmptyCourses)
+                            remoteScheduleHadCourses = true;
                     }
                     else if (string.Equals(remote.Kind, CloudSyncProtocol.KindOverviewCards, StringComparison.Ordinal)
                              && string.Equals(remote.Id, CloudSyncProtocol.OverviewCardsRecordId, StringComparison.Ordinal))
@@ -645,11 +650,11 @@ public sealed class CloudSyncEngine
                     ct).ConfigureAwait(false);
 
                 var remoteKeys = new HashSet<string>(StringComparer.Ordinal);
-                ApplyRemoteBatch(pullResp.Changes, remoteKeys);
+                ApplyRemoteBatch(pullResp.Changes, remoteKeys, isInitialPull: true);
                 if (pullResp.ServerRev > _state.CursorRev)
                     _state.CursorRev = pullResp.ServerRev;
 
-                SeedInitialPending(bag, scope, _nowMs(), remoteKeys);
+                SeedInitialPending(bag, scope, _nowMs(), remoteKeys, remoteScheduleHadCourses);
                 _state.InitialSeeded = true;
 
                 // 若本机没有任何需要上推的条目，一轮 Pull-First 即已完成，省去一次空 POST。
@@ -762,7 +767,11 @@ public sealed class CloudSyncEngine
     };
 
     private void SeedInitialPending(
-        CloudSyncDataBag bag, CloudSyncScope scope, long nowMs, HashSet<string>? existingRemoteKeys = null)
+        CloudSyncDataBag bag,
+        CloudSyncScope scope,
+        long nowMs,
+        HashSet<string>? existingRemoteKeys = null,
+        bool remoteScheduleHadCourses = false)
     {
         bool Skip(string key) =>
             _state.Pending.ContainsKey(key)
@@ -801,13 +810,16 @@ public sealed class CloudSyncEngine
                 || bag.NamedTimetables is { Count: > 0 }))
         {
             var skey = CloudSyncProtocol.RecordKey(CloudSyncProtocol.KindSchedule, CloudSyncProtocol.ScheduleRecordId);
-            if (!Skip(skey))
+            var localHasCourses = (bag.ScheduleItems is { Count: > 0 })
+                                  || (bag.NamedTimetables is { Count: > 0 } && bag.NamedTimetables.Any(t => t.Items.Count > 0));
+            var shouldPromoteLocalCourses = localHasCourses && !remoteScheduleHadCourses && !_state.Pending.ContainsKey(skey);
+            if (!Skip(skey) || shouldPromoteLocalCourses)
             {
                 _state.Pending[skey] = new CloudSyncPendingEntry
                 {
                     Kind = CloudSyncProtocol.KindSchedule,
                     Id = CloudSyncProtocol.ScheduleRecordId,
-                    BaseRev = 0,
+                    BaseRev = _state.RecordRevs.GetValueOrDefault(skey),
                     UpdatedAtMs = nowMs,
                     Deleted = false,
                     Schedule = ToSchedulePayload(
@@ -1167,8 +1179,13 @@ public sealed class CloudSyncEngine
         AppConfig = appConfig,
     };
 
-    private static bool ApplyRemoteSchedule(CloudSyncDataBag bag, CloudSyncRemoteChange remote)
+    private static bool ApplyRemoteSchedule(
+        CloudSyncDataBag bag,
+        CloudSyncRemoteChange remote,
+        bool protectNonEmptyLocalCourses,
+        out bool remoteHasNonEmptyCourses)
     {
+        remoteHasNonEmptyCourses = false;
         if (remote.Deleted || remote.Payload is not { ValueKind: JsonValueKind.Object } el)
             return false;
         var payload = el.Deserialize(AppJsonContext.Default.CloudSyncSchedulePayload);
@@ -1246,11 +1263,19 @@ public sealed class CloudSyncEngine
         }
 
         // 3) 具体课表条目、自定义配色、单次停课/调休与多课表（仅当远端载荷显式携带时覆盖，兼容只同步作息表的旧版/鸿蒙端）
-        var hasRemoteCourses = payload.Items is not null
-                               || payload.Overrides is not null
-                               || payload.Timetables is not null
-                               || payload.TotalWeeks is not null
-                               || !string.IsNullOrWhiteSpace(payload.ActiveTimetableId);
+        var remoteItemCount = (payload.Items?.Count(i => !string.IsNullOrWhiteSpace(i.Name)) ?? 0)
+                              + (payload.Timetables?.Sum(t => t.Items?.Count(i => !string.IsNullOrWhiteSpace(i.Name)) ?? 0) ?? 0);
+        remoteHasNonEmptyCourses = remoteItemCount > 0;
+        var localItemCount = (bag.ScheduleItems?.Count(i => !string.IsNullOrWhiteSpace(i.Name)) ?? 0)
+                             + (bag.NamedTimetables?.Sum(t => t.Items?.Count(i => !string.IsNullOrWhiteSpace(i.Name)) ?? 0) ?? 0);
+        var skipEmptyRemoteWipe = protectNonEmptyLocalCourses && localItemCount > 0 && remoteItemCount == 0;
+
+        var hasRemoteCourses = !skipEmptyRemoteWipe
+                               && (payload.Items is not null
+                                   || payload.Overrides is not null
+                                   || payload.Timetables is not null
+                                   || payload.TotalWeeks is not null
+                                   || !string.IsNullOrWhiteSpace(payload.ActiveTimetableId));
         if (hasRemoteCourses)
         {
             var beforeCourseJson = JsonSerializer.Serialize(

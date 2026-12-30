@@ -24,6 +24,7 @@ public partial class TodoListView : UserControl
 
     private bool _mobileSearchExpanded;
     private YktPptView? _embeddedYktPptView;
+    private ChaoxingMaterialsView? _embeddedChaoxingMaterialsView;
     private CalendarMonthView? _plannedCalendarView;
     private MainViewModel? _hookedVm;
     private PropertyChangedEventHandler? _vmHandler;
@@ -60,6 +61,8 @@ public partial class TodoListView : UserControl
             : _overviewDesktopPanelTemplate;
         if (_embeddedYktPptView is not null)
             _embeddedYktPptView.CompactMode = DrawerMode;
+        if (_embeddedChaoxingMaterialsView is not null)
+            _embeddedChaoxingMaterialsView.CompactMode = DrawerMode;
         if (_plannedCalendarView is not null)
             _plannedCalendarView.CompactMode = DrawerMode;
         UpdateMobileSearchVisibility();
@@ -69,14 +72,17 @@ public partial class TodoListView : UserControl
     private void UpdateScrollHostVisibility(bool animate = false)
     {
         var showPpt = Vm?.ShowEmbeddedYktPpt == true;
+        var showMaterials = Vm?.ShowEmbeddedChaoxingMaterials == true;
         var showCal = Vm?.ShowPlannedCalendar == true;
-        var nextMode = showPpt ? "ppt" : (showCal ? "cal" : "list");
+        var nextMode = showPpt ? "ppt" : (showMaterials ? "materials" : (showCal ? "cal" : "list"));
         var prevMode = _activeHostMode;
         _activeHostMode = nextMode;
 
-        TodoListHost.IsVisible = !showPpt && !showCal;
+        TodoListHost.IsVisible = !showPpt && !showMaterials && !showCal;
         if (showPpt)
             EnsureEmbeddedYktPptView();
+        if (showMaterials)
+            EnsureEmbeddedChaoxingMaterialsView();
         if (showCal)
             EnsurePlannedCalendarView();
 
@@ -87,6 +93,8 @@ public partial class TodoListView : UserControl
             ViewMotionHelper.PlayEntrance(PlannedCalendarHost, offsetX: 18, offsetY: 0, durationMs: 190);
         else if (nextMode == "ppt")
             ViewMotionHelper.PlayEntrance(EmbeddedYktPptHost, offsetX: 0, offsetY: 10, durationMs: 190);
+        else if (nextMode == "materials")
+            ViewMotionHelper.PlayEntrance(EmbeddedChaoxingMaterialsHost, offsetX: 0, offsetY: 10, durationMs: 190);
         else if (prevMode == "cal")
             ViewMotionHelper.PlayEntrance(TodoListHost, offsetX: -18, offsetY: 0, durationMs: 190);
         else
@@ -177,6 +185,19 @@ public partial class TodoListView : UserControl
             EmbeddedYktPptHost.Content = _embeddedYktPptView;
     }
 
+    private void EnsureEmbeddedChaoxingMaterialsView()
+    {
+        if (Vm?.ShowEmbeddedChaoxingMaterials != true) return;
+        _embeddedChaoxingMaterialsView ??= new ChaoxingMaterialsView
+        {
+            EmbeddedMode = true,
+            CompactMode = DrawerMode,
+        };
+        _embeddedChaoxingMaterialsView.CompactMode = DrawerMode;
+        if (!ReferenceEquals(EmbeddedChaoxingMaterialsHost.Content, _embeddedChaoxingMaterialsView))
+            EmbeddedChaoxingMaterialsHost.Content = _embeddedChaoxingMaterialsView;
+    }
+
     private void UpdateResponsiveOverviewLayout()
     {
         TodayOverviewPanel.Margin = DrawerMode ? new Thickness(0, 0, 0, 2) : new Thickness(0, 0, 0, 0);
@@ -226,6 +247,7 @@ public partial class TodoListView : UserControl
             if (e.PropertyName is nameof(MainViewModel.IsSearching) or nameof(MainViewModel.SearchText))
                 UpdateMobileSearchVisibility();
             if (e.PropertyName is nameof(MainViewModel.ShowEmbeddedYktPpt)
+                or nameof(MainViewModel.ShowEmbeddedChaoxingMaterials)
                 or nameof(MainViewModel.ShowPlannedCalendar)
                 or nameof(MainViewModel.IsSearching))
             {

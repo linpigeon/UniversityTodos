@@ -672,10 +672,16 @@ public partial class JwImportView : UserControl
                     if (resp.Ok)
                     {
                         var ticket = string.IsNullOrWhiteSpace(resp.TicketNo) ? "已收到" : resp.TicketNo;
-                        vm.ShowToast($"适配反馈已提交（工单 {ticket}）");
-                        vm.SetTimetableStatus($"已一键发送当前页脱敏 HTML 反馈（工单 {ticket}），感谢协助适配！");
-                        JwCaptureService.Log($"feedback ball: ok ticket={ticket}");
-                        return $"已发送反馈 ✓ {ticket}";
+                        vm.ShowToast(resp.AiQueued
+                            ? $"适配反馈已提交（{ticket}），AI 正在自动适配…"
+                            : $"适配反馈已提交（工单 {ticket}）");
+                        vm.SetTimetableStatus(resp.AiQueued
+                            ? $"已发送脱敏反馈（工单 {ticket}），DeepSeek 正在自动解析适配…"
+                            : $"已一键发送当前页脱敏 HTML 反馈（工单 {ticket}），感谢协助适配！");
+                        if (!string.IsNullOrWhiteSpace(resp.TicketNo))
+                            StartAiProgressTracking(vm, resp);
+                        JwCaptureService.Log($"feedback ball: ok ticket={ticket} aiQueued={resp.AiQueued}");
+                        return resp.AiQueued ? $"AI 自动适配中… {ticket}" : $"已发送反馈 ✓ {ticket}";
                     }
 
                     var errMsg = string.IsNullOrWhiteSpace(resp.Error) ? "提交失败，请稍后重试" : resp.Error;
@@ -1016,13 +1022,64 @@ public partial class JwImportView : UserControl
         {
             var resp = await vm.AdaptFeedback.SubmitAsync().ConfigureAwait(true);
             if (resp.Ok)
-                vm.ShowToast($"适配申请已提交（工单 {resp.TicketNo}）");
+            {
+                vm.ShowToast(resp.AiQueued
+                    ? $"适配申请已提交（{resp.TicketNo}），AI 正在自动解析…"
+                    : $"适配申请已提交（工单 {resp.TicketNo}）");
+                if (!string.IsNullOrWhiteSpace(resp.TicketNo))
+                    StartAiProgressTracking(vm, resp);
+            }
         }
         catch (Exception ex)
         {
             vm.AdaptFeedback.StatusMessage = $"提交失败：{ex.Message}";
         }
     }
+
+    private void StartAiProgressTracking(MainViewModel vm, AdaptFeedbackResponse resp)
+    {
+        vm.AdaptFeedback.StartTrackingAiProgress(
+            resp.TicketNo,
+            resp.AiQueued,
+            onPublished: async ver =>
+            {
+                await Avalonia.Threading.Dispatcher.UIThread.InvokeAsync(async () =>
+                {
+                    try
+                    {
+                        await vm.RefreshSchoolIndexAsync();
+                        var verLabel = string.IsNullOrWhiteSpace(ver) ? "最新版" : ver;
+                        vm.ShowToast($"AI 自动适配完成并已热更新（{verLabel}），可立即重试导入");
+                    }
+                    catch { }
+                });
+            });
+    }
+
+    private async void OnRefreshAiProgressClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try { await vm.AdaptFeedback.RefreshAiProgressOnceAsync().ConfigureAwait(true); }
+        catch { }
+    }
+
+    private async void OnApplyPublishedRulesClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (Vm is not { } vm) return;
+        try
+        {
+            await vm.RefreshSchoolIndexAsync().ConfigureAwait(true);
+            vm.AdaptFeedback.Close();
+            vm.ShowToast("已应用最新 AI 适配规则，请重新尝试导入");
+        }
+        catch (Exception ex)
+        {
+            vm.SetTimetableStatus($"刷新适配规则失败：{ex.Message}");
+        }
+    }
+
+    private void OnDismissAiProgressClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+        => Vm?.AdaptFeedback.DismissAiProgress();
 
     private async void OnExportAdaptFeedbackJsonClick(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {

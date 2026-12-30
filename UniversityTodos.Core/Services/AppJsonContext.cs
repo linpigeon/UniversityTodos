@@ -178,6 +178,7 @@ namespace UniversityTodos.Services;
 [JsonSerializable(typeof(CloudPushPollResponse))]
 [JsonSerializable(typeof(AdaptFeedbackRequest))]
 [JsonSerializable(typeof(AdaptFeedbackResponse))]
+[JsonSerializable(typeof(AdaptFeedbackStatusResponse))]
 [JsonSerializable(typeof(RemoteSchoolAdapter))]
 [JsonSerializable(typeof(List<RemoteSchoolAdapter>))]
 [JsonSerializable(typeof(RemoteSchoolEntry))]

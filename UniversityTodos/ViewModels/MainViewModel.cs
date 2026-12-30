@@ -171,6 +171,7 @@ public sealed partial class MainViewModel : ViewModelBase
         InitCampusFromSettings();
         InitCloudSyncFromSettings();
         InitYktPpt();
+        InitChaoxingMaterials();
         _listGroupModeIndex = AppSettings.NormalizeListGroupMode(settings.ListGroupModeIndex);
         _listSortModeIndex = AppSettings.NormalizeListSortMode(settings.ListSortModeIndex);
         if (Avalonia.Application.Current is { } appForTheme)
@@ -549,6 +550,52 @@ public sealed partial class MainViewModel : ViewModelBase
     [ObservableProperty]
     private string _timetableStatus = string.Empty;
 
+    private CancellationTokenSource? _timetableStatusDismissCts;
+
+    partial void OnTimetableStatusChanged(string value)
+    {
+        var prev = Interlocked.Exchange(ref _timetableStatusDismissCts, null);
+        if (prev is not null)
+        {
+            try { prev.Cancel(); } catch { }
+            prev.Dispose();
+        }
+
+        var trimmed = (value ?? string.Empty).Trim();
+        if (trimmed.Length == 0) return;
+
+        // 正在进行中的进度提示（以省略号结尾）或错误/阻塞提示不自动消失（仍可点右侧 × 手动关闭）；
+        // 其余瞬态操作反馈（如「已删除课程」「课表已更新」「已导入 X 门课」）4.5 秒后自动收起。
+        var isOngoing = trimmed.EndsWith("…", StringComparison.Ordinal) || trimmed.EndsWith("...", StringComparison.Ordinal);
+        var isError = trimmed.Contains("失败", StringComparison.Ordinal)
+                      || trimmed.Contains("出错", StringComparison.Ordinal)
+                      || trimmed.Contains("无效", StringComparison.Ordinal)
+                      || trimmed.Contains("必须", StringComparison.Ordinal)
+                      || trimmed.Contains("未打开", StringComparison.Ordinal)
+                      || trimmed.Contains("请先", StringComparison.Ordinal);
+        if (isOngoing || isError) return;
+
+        var cts = new CancellationTokenSource();
+        _timetableStatusDismissCts = cts;
+        var expected = value;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(TimeSpan.FromSeconds(4.5), cts.Token).ConfigureAwait(false);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (!cts.IsCancellationRequested && string.Equals(TimetableStatus, expected, StringComparison.Ordinal))
+                        TimetableStatus = string.Empty;
+                });
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    [RelayCommand]
+    private void DismissTimetableStatus() => TimetableStatus = string.Empty;
+
     /// <summary>教务系统登录页网址（设置页可编辑）。</summary>
     [ObservableProperty]
     private string _jwLoginUrlInput = string.Empty;
@@ -597,7 +644,8 @@ public sealed partial class MainViewModel : ViewModelBase
 
         AppSettings.Current.TermStartDate = normalized;
         AppSettings.Current.Save();
-        EnqueueCloudScheduleUpsert();
+        // 仅改开学第一周时绝不携带本地课程列表，避免未拉过课表的设备用空课表覆写云端已有课程
+        EnqueueCloudScheduleUpsert(includeCourses: false);
         RebuildTimetable();
         RefreshTodayClasses();
         RaiseClassReminderHint();
@@ -1556,6 +1604,7 @@ public sealed partial class MainViewModel : ViewModelBase
     {
         await _chaoxingStore.SaveAsync(session).ConfigureAwait(true);
         _chaoxingCookie = session.CookieHeader;
+        ChaoxingMaterials.BindCookie(_chaoxingCookie);
         HasChaoxingSession = true;
         ChaoxingStatusText = $"已登录（uid {session.Uid} · {session.SavedAt:MM-dd HH:mm}）";
         LoginBackground = false;
@@ -1576,6 +1625,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 逃逸到 UI 线程后直接终止进程（本应用没有全局 UI 异常处理器）。
         await _chaoxingStore.ClearAsync().ConfigureAwait(true);
         _chaoxingCookie = null;
+        ChaoxingMaterials.BindCookie(null);
         HasChaoxingSession = false;
         ChaoxingStatusText = "未登录";
 
@@ -1603,6 +1653,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (saved is { HasValue: true })
         {
             _chaoxingCookie = saved.CookieHeader;
+            ChaoxingMaterials.BindCookie(_chaoxingCookie);
             HasChaoxingSession = true;
             ChaoxingStatusText = $"已登录（uid {saved.Uid} · {saved.SavedAt:MM-dd HH:mm}）";
         }
@@ -1973,7 +2024,8 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
-            EnqueueCloudScheduleUpsert();
+            // 仅修改作息时间表时只同步作息，避免空课表设备反写覆盖云端课程
+            EnqueueCloudScheduleUpsert(includeCourses: false);
         }
         catch (Exception ex)
         {
@@ -2243,7 +2295,7 @@ public sealed partial class MainViewModel : ViewModelBase
 
     /// <summary>是否展示「今天的课」数据存在标志（供课程卡片刷新使用）。</summary>
     public bool ShowTodayClasses => !IsSearching && SelectedNav?.Key == "myday" && TodayClasses.Count > 0;
-    public bool ShowEmptyState => !ShowEmbeddedYktPpt && !ShowPlannedCalendar && !List.HasAnyContent;
+    public bool ShowEmptyState => !ShowEmbeddedYktPpt && !ShowEmbeddedChaoxingMaterials && !ShowPlannedCalendar && !List.HasAnyContent;
 
     /// <summary>重算今天的课程（课表变化、跨天时调用）。</summary>
     private void RefreshTodayClasses()
@@ -2288,7 +2340,8 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
-            EnqueueCloudScheduleUpsert();
+            // 刚导入课表立刻推送到云端，防止其他设备在防抖窗口内以旧版本反向覆写
+            EnqueueCloudScheduleUpsert(includeCourses: true, immediate: true);
         }
         catch (Exception ex)
         {
@@ -2319,7 +2372,7 @@ public sealed partial class MainViewModel : ViewModelBase
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
-            EnqueueCloudScheduleUpsert();
+            EnqueueCloudScheduleUpsert(includeCourses: true, immediate: true);
             TimetableStatus = "课表已更新。";
         }
         catch (Exception ex)
@@ -2756,8 +2809,6 @@ public sealed partial class MainViewModel : ViewModelBase
 
         await Task.WhenAll(localStateTask, manualTodoTask, todoCacheTask).ConfigureAwait(true);
         _localState = localStateTask.Result;
-        if (!OperatingSystem.IsAndroid() || App.DeferInitialLoad)
-            _ = InitializeCloudSyncAsync();
 
         // 待办先上缓存：首屏列表秒开，网络同步在后台追平。
         // 缓存加载时已做合法性校验（坏条目在 TodoCacheStore 里被丢弃）。
@@ -2833,6 +2884,11 @@ public sealed partial class MainViewModel : ViewModelBase
             // 走统一的写入口——它会一并刷新上课提醒的前提提示。
             SetScheduleFile(loadedSchedule);
         }
+
+        // 等本地课表、教务配置与考试缓存全部加载完毕后再启动桌面端云同步，
+        // 避免冷启动同步拿到空课表/空配置，或后完成的本地读盘反冲刚拉下来的云端课表。
+        if (!OperatingSystem.IsAndroid() || App.DeferInitialLoad)
+            _ = InitializeCloudSyncAsync();
 
         var jwSession = jwSessionTask.Result;
         if (jwSession is not null)
@@ -5098,6 +5154,7 @@ public sealed partial class MainViewModel : ViewModelBase
         if (batch.ChaoxingAuthExpired)
         {
             _chaoxingCookie = null;
+            ChaoxingMaterials.BindCookie(null);
             HasChaoxingSession = false;
             ChaoxingStatusText = "登录已过期，请到 设置 → 账号 重新登录";
         }
@@ -5493,6 +5550,7 @@ public sealed partial class MainViewModel : ViewModelBase
         OnPropertyChanged(nameof(IsPlatformView));
         OnPropertyChanged(nameof(ShowPlatformTabs));
         OnPropertyChanged(nameof(ShowEmbeddedYktPpt));
+        OnPropertyChanged(nameof(ShowEmbeddedChaoxingMaterials));
         OnPropertyChanged(nameof(ShowPlannedViewSwitch));
         OnPropertyChanged(nameof(ShowPlannedCalendar));
         OnPropertyChanged(nameof(ShowMarkAllReadButton));
@@ -5538,6 +5596,7 @@ public sealed partial class MainViewModel : ViewModelBase
         // 全局搜索态下均切回待办列表展示全部匹配事项。
         var isCourseView = !isSearching && SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab == SubTabCourse;
         var isEmbeddedPpt = !isSearching && SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabPpt;
+        var isEmbeddedMaterials = !isSearching && SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab == SubTabMaterials;
 
         IEnumerable<TodoItemViewModel> source = _cache;
         if (isSearching)
@@ -5571,7 +5630,7 @@ public sealed partial class MainViewModel : ViewModelBase
                     ? DateTimeOffset.MaxValue
                     : (i.Model.EffectiveDueAt ?? DateTimeOffset.MaxValue))
                 .ThenByDescending(i => i.Model.EffectiveDueAt ?? i.Model.PublishedAt ?? DateTimeOffset.MinValue)
-            : isCourseView || isEmbeddedPpt
+            : isCourseView || isEmbeddedPpt || isEmbeddedMaterials
                 ? []
                 : SelectedNav?.Key switch
         {
@@ -5746,6 +5805,8 @@ public sealed partial class MainViewModel : ViewModelBase
         YktPptOpen = false;
         if (ShowEmbeddedYktPpt) EnsureYktPptEmbeddedLoaded();
         else YktPpt.CancelExport();
+        if (ShowEmbeddedChaoxingMaterials) EnsureChaoxingMaterialsEmbeddedLoaded();
+        else ChaoxingMaterials.CancelDownload();
         NotifyPlannedCalendarChanged();
         if (ShowPlannedCalendar) RefreshCalendar(force: true);
 
@@ -6136,6 +6197,7 @@ public sealed partial class MainViewModel : ViewModelBase
                     && !string.Equals(fresh.CookieHeader, _chaoxingCookie, StringComparison.Ordinal))
                 {
                     _chaoxingCookie = fresh.CookieHeader;
+                    ChaoxingMaterials.BindCookie(_chaoxingCookie);
                     HasChaoxingSession = true;
                     ChaoxingStatusText = $"已登录（uid {fresh.Uid}）";
                     await _chaoxingStore.SaveAsync(fresh).ConfigureAwait(true);

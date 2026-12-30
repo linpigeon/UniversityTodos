@@ -837,6 +837,10 @@
       <ContentControl Name="EmbeddedYktPptHost" Grid.Row="2"
                       IsVisible="{Binding ShowEmbeddedYktPpt}" />
 
+      <!-- 学习通 → 课程资料内嵌宿主（首次切到「资料」小项时懒加载 ChaoxingMaterialsView） -->
+      <ContentControl Name="EmbeddedChaoxingMaterialsHost" Grid.Row="2"
+                      IsVisible="{Binding ShowEmbeddedChaoxingMaterials}" />
+
       <!-- 计划内 → 月历内嵌宿主（首次切到「月历」或点节气卡片时懒加载 CalendarMonthView） -->
       <ContentControl Name="PlannedCalendarHost" Grid.Row="2"
                       IsVisible="{Binding ShowPlannedCalendar}" />

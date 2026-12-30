@@ -33,14 +33,77 @@ sealed class Program
         }
     }
 
+    private static readonly HashSet<string> OfflineSelfCheckFlags = new(StringComparer.Ordinal)
+    {
+        "--jsoncheck",
+        "--installercheck",
+        "--selfcheck",
+        "--selfcheck-widget",
+        "--selfcheck-login",
+        "--selfcheck-settings",
+        "--ttcheck",
+        "--androidcheck",
+        "--todoeditorcheck",
+        "--synccheck",
+        "--syncbench",
+        "--toastcheck",
+        "--electricity-toastcheck",
+        "--updatecheck",
+    };
+
+    private static string? ConfigureOfflineSelfCheckSandbox(string[] args)
+    {
+        if (!args.Any(OfflineSelfCheckFlags.Contains)) return null;
+
+        // 调用方已显式指定隔离目录时尊重调用方，不覆盖。
+        if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AppPaths.DataDirEnvironmentVariable))
+            || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(AppPaths.LegacyDataDirEnvironmentVariable)))
+            return null;
+
+        var sandboxDir = Path.Combine(
+            Path.GetTempPath(),
+            $"utodo-selfcheck-{Environment.ProcessId}-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(sandboxDir);
+        Environment.SetEnvironmentVariable(AppPaths.DataDirEnvironmentVariable, sandboxDir);
+        return sandboxDir;
+    }
+
+    private static void CleanupSandboxDirectory(string? sandboxDir)
+    {
+        if (string.IsNullOrWhiteSpace(sandboxDir)) return;
+        try
+        {
+            if (Directory.Exists(sandboxDir))
+                Directory.Delete(sandboxDir, recursive: true);
+        }
+        catch { }
+    }
+
     [STAThread]
     public static void Main(string[] args)
     {
-        ConfigurePortablePaths();
+        var sandboxDir = ConfigureOfflineSelfCheckSandbox(args);
+        if (sandboxDir is not null)
+            AppDomain.CurrentDomain.ProcessExit += (_, _) => CleanupSandboxDirectory(sandboxDir);
+
+        if (sandboxDir is null)
+            ConfigurePortablePaths();
         ViewModels.MainViewModel.PlatformServices = new DesktopPlatformServices();
 
         if (args.Contains("--jsoncheck"))
-            Environment.Exit(JsonSelfTest.RunAsync().GetAwaiter().GetResult());
+        {
+            App.DeferInitialLoad = true;
+            var exitCode = 1;
+            try
+            {
+                exitCode = JsonSelfTest.RunAsync().GetAwaiter().GetResult();
+            }
+            finally
+            {
+                CleanupSandboxDirectory(sandboxDir);
+            }
+            Environment.Exit(exitCode);
+        }
 
         var installerCheckIndex = Array.IndexOf(args, "--installercheck");
         if (installerCheckIndex >= 0)
@@ -194,6 +257,9 @@ sealed class Program
 
         if (args.Contains("--cxcheck"))
             Environment.Exit(ChaoxingCheck.Run());
+
+        if (args.Contains("--cxmatcheck"))
+            Environment.Exit(ChaoxingCheck.RunMaterialsCheck());
 
         var pigaiTestIndex = Array.IndexOf(args, "--pigaitest");
         var pigaiLoginIndex = Array.IndexOf(args, "--pigailogin");

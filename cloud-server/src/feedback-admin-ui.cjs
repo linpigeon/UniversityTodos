@@ -212,12 +212,14 @@ function renderFeedbackAdminHtml() {
     <div class="topbar">
       <div>
         <h1>高校教务适配反馈管理</h1>
-        <div class="muted">接收客户端脱敏上传的课表 / 考试 / 成绩 HTML 样本，支持在线查看、导出与状态跟踪</div>
+        <div class="muted">接收客户端脱敏上传的课表 / 考试 / 成绩 HTML 样本，支持 DeepSeek V4.1 Flash 自动解析、沙箱验证与热更新发布</div>
+        <div id="aiStatusBanner" class="muted" style="margin-top:4px;"></div>
       </div>
       <div class="row">
         <span id="adminIdentity" class="muted"></span>
         <button id="tabFeedbackBtn" class="primary">适配反馈工单</button>
         <button id="tabRulesBtn">适配资源包热更新</button>
+        <button id="tabSettingsBtn">AI 与邮件设置</button>
         <button id="refreshBtn">刷新</button>
         <a href="/admin" style="text-decoration:none;"><button type="button">统一云控制台</button></a>
         <button id="logoutBtn" class="danger">退出登录</button>
@@ -307,6 +309,39 @@ function renderFeedbackAdminHtml() {
             <textarea id="editAdminNote" rows="2" style="width:100%;" placeholder="填写管理员处理备注（例如：已在 v1.7.4 接入强智适配）"></textarea>
           </div>
 
+          <div id="aiPanel" style="border-top:1px solid var(--border);padding-top:12px;margin:12px 0;">
+            <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+              <strong>DeepSeek 自动适配与离线沙箱验证</strong>
+              <span id="aiJobStatusBadge" class="badge b-ignored">未分析</span>
+            </div>
+            <div class="row" style="margin-bottom:8px;">
+              <select id="aiModelSelect" style="width:180px;">
+                <option value="deepseek-flash">deepseek-flash (V4.1 Flash)</option>
+                <option value="deepseek-reasoner">deepseek-reasoner (R1)</option>
+                <option value="deepseek-chat">deepseek-chat</option>
+              </select>
+              <select id="aiPublishModeSelect" style="width:170px;">
+                <option value="">按服务端自动发布策略</option>
+                <option value="all">校验通过即自动热发布</option>
+                <option value="off">仅生成并校验草稿</option>
+              </select>
+              <button id="aiRunBtn" class="primary" type="button">立即 AI 解析</button>
+              <button id="aiPublishDraftBtn" type="button" class="hidden">一键合入并热发布</button>
+              <button id="aiRollbackBtn" type="button" class="danger hidden">一键回滚此自动版本</button>
+            </div>
+            <div id="aiActionMsg" class="muted" style="margin-bottom:6px;"></div>
+            <div id="aiReportBox" class="hidden" style="background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;">
+              <div id="aiReportMeta" class="muted" style="margin-bottom:6px;"></div>
+              <div id="aiReportSummary" style="margin-bottom:6px;"></div>
+              <div id="aiReportChecks" class="mono" style="font-size:12px;white-space:pre-wrap;margin-bottom:6px;"></div>
+              <div id="aiReportError" class="msg-err hidden" style="margin:4px 0;"></div>
+              <details id="aiPatchDetails" style="margin-top:6px;">
+                <summary class="muted" style="cursor:pointer;">查看生成的补丁 JSON 与推理摘录</summary>
+                <pre id="aiPatchCode" class="code-box mono" style="max-height:260px;margin-top:6px;"></pre>
+              </details>
+            </div>
+          </div>
+
           <div class="row" style="justify-content:space-between;margin-bottom:6px;">
             <strong>脱敏 HTML 样本内容</strong>
             <span id="detailHtmlSize" class="muted"></span>
@@ -364,6 +399,171 @@ function renderFeedbackAdminHtml() {
         </div>
       </div>
     </div>
+
+    <!-- AI 与邮件通知设置区 -->
+    <div id="settingsSection" class="hidden">
+      <div class="split" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));">
+        <!-- 左卡：DeepSeek API 配置 -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <strong>DeepSeek 自动适配 API 配置</strong>
+            <span id="cfgAiBadge" class="badge b-ignored">未配置</span>
+          </div>
+          <div class="muted" style="margin-bottom:12px;">
+            保存后立即生效（无需重启服务端），API Key 使用 AES-256-GCM 加密落盘，页面绝不回显明文密钥。
+          </div>
+
+          <div class="field">
+            <label for="cfgAiApiKey">DeepSeek API Key</label>
+            <input id="cfgAiApiKey" type="password" placeholder="粘贴 sk-...（留空保存则保留已存密钥）" autocomplete="off">
+            <div id="cfgAiKeyHint" class="muted" style="margin-top:4px;">当前未保存密钥</div>
+          </div>
+
+          <div class="field">
+            <label for="cfgAiBaseUrl">API Base URL（OpenAI 兼容地址）</label>
+            <input id="cfgAiBaseUrl" type="text" placeholder="https://api.deepseek.com/v1">
+          </div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <div style="flex:1;min-width:170px;">
+              <label for="cfgAiModel" class="muted" style="display:block;margin-bottom:4px;">默认模型</label>
+              <input id="cfgAiModel" type="text" list="deepseekModelPresets" style="width:100%;" placeholder="deepseek-flash">
+              <datalist id="deepseekModelPresets">
+                <option value="deepseek-flash"></option>
+                <option value="deepseek-reasoner"></option>
+                <option value="deepseek-chat"></option>
+              </datalist>
+            </div>
+            <div style="flex:1;min-width:170px;">
+              <label for="cfgAiAutoPublish" class="muted" style="display:block;margin-bottom:4px;">自动发布策略</label>
+              <select id="cfgAiAutoPublish" style="width:100%;">
+                <option value="all">全自动热发布（校验通过即发）</option>
+                <option value="aliases">仅表头别名自动发（脚本待审）</option>
+                <option value="off">仅生成草稿（人工确认发布）</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <div style="flex:1;min-width:140px;">
+              <label for="cfgAiMinConf" class="muted" style="display:block;margin-bottom:4px;">最低自动发布置信度 (0.1~1.0)</label>
+              <input id="cfgAiMinConf" type="text" style="width:100%;" placeholder="0.72">
+            </div>
+            <div style="flex:1;min-width:140px;">
+              <label for="cfgAiMaxRetries" class="muted" style="display:block;margin-bottom:4px;">沙箱报错自修复重试次数 (0~3)</label>
+              <input id="cfgAiMaxRetries" type="text" style="width:100%;" placeholder="1">
+            </div>
+          </div>
+
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+              <input id="cfgAiAutoAnalyze" type="checkbox" checked>
+              <span>收到新的高校适配工单后，自动进入 DeepSeek 解析队列</span>
+            </label>
+          </div>
+
+          <div class="row" style="margin-top:12px;">
+            <button id="cfgAiSaveBtn" class="primary" type="button">保存 DeepSeek 配置</button>
+            <button id="cfgAiTestBtn" type="button">测试 API 连通</button>
+            <button id="cfgAiClearKeyBtn" class="danger" type="button">清除已存密钥</button>
+          </div>
+          <div id="cfgAiMsg" class="muted" style="margin-top:8px;"></div>
+        </div>
+
+        <!-- 右卡：SMTP 邮件通知配置 -->
+        <div class="card">
+          <div class="row" style="justify-content:space-between;margin-bottom:10px;">
+            <strong>自动化完成 / 人工介入邮件通知（SMTP）</strong>
+            <span id="cfgMailBadge" class="badge b-ignored">未启用</span>
+          </div>
+          <div class="muted" style="margin-bottom:10px;">
+            自动适配热发布完成，或草稿待审核 / 校验失败 / 需要人工介入时，自动发邮件提醒你。QQ / 163 邮箱请使用「SMTP 授权码」。
+          </div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <span class="muted">快速预设：</span>
+            <button type="button" id="presetQqMailBtn" style="padding:4px 9px;font-size:12px;">QQ 邮箱 (465)</button>
+            <button type="button" id="preset163MailBtn" style="padding:4px 9px;font-size:12px;">163 邮箱 (465)</button>
+            <button type="button" id="presetAliMailBtn" style="padding:4px 9px;font-size:12px;">阿里企业邮 (465)</button>
+            <button type="button" id="presetGmailBtn" style="padding:4px 9px;font-size:12px;">Gmail (465)</button>
+          </div>
+
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+              <input id="cfgMailEnabled" type="checkbox">
+              <span>启用邮件通知</span>
+            </label>
+          </div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <div style="flex:2;min-width:180px;">
+              <label for="cfgMailHost" class="muted" style="display:block;margin-bottom:4px;">SMTP 服务器</label>
+              <input id="cfgMailHost" type="text" style="width:100%;" placeholder="smtp.qq.com">
+            </div>
+            <div style="width:90px;">
+              <label for="cfgMailPort" class="muted" style="display:block;margin-bottom:4px;">端口</label>
+              <input id="cfgMailPort" type="text" style="width:100%;" placeholder="465">
+            </div>
+            <div style="width:130px;">
+              <label for="cfgMailSecure" class="muted" style="display:block;margin-bottom:4px;">加密方式</label>
+              <select id="cfgMailSecure" style="width:100%;">
+                <option value="ssl">SSL/TLS (465)</option>
+                <option value="starttls">STARTTLS (587)</option>
+                <option value="none">无加密 (25)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <div style="flex:1;min-width:170px;">
+              <label for="cfgMailUser" class="muted" style="display:block;margin-bottom:4px;">发件邮箱账号 (SMTP User)</label>
+              <input id="cfgMailUser" type="text" style="width:100%;" placeholder="your_account@qq.com">
+            </div>
+            <div style="flex:1;min-width:170px;">
+              <label for="cfgMailPass" class="muted" style="display:block;margin-bottom:4px;">邮箱授权码 / 密码</label>
+              <input id="cfgMailPass" type="password" style="width:100%;" placeholder="留空保存则保留已存授权码" autocomplete="off">
+            </div>
+          </div>
+          <div id="cfgMailPassHint" class="muted" style="margin:-6px 0 10px 0;">当前未保存授权码</div>
+
+          <div class="row" style="margin-bottom:12px;">
+            <div style="flex:1;min-width:170px;">
+              <label for="cfgMailFrom" class="muted" style="display:block;margin-bottom:4px;">发件人邮箱（可选，留空同账号）</label>
+              <input id="cfgMailFrom" type="text" style="width:100%;" placeholder="留空则使用发件邮箱账号">
+            </div>
+            <div style="flex:1;min-width:170px;">
+              <label for="cfgMailTo" class="muted" style="display:block;margin-bottom:4px;">接收通知邮箱（支持逗号分隔多个）</label>
+              <input id="cfgMailTo" type="text" style="width:100%;" placeholder="you@example.com">
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="cfgMailAdminUrl">邮件内「打开后台」直达链接</label>
+            <input id="cfgMailAdminUrl" type="text" placeholder="https://feeback.pigeon-lin.top/">
+          </div>
+
+          <div class="field">
+            <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;margin-bottom:6px;">
+              <input id="cfgMailOnPublished" type="checkbox" checked>
+              <span>自动化适配通过并热发布完成后通知我</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;color:var(--text);cursor:pointer;">
+              <input id="cfgMailOnManual" type="checkbox" checked>
+              <span>需要人工介入时通知我（草稿待审核 / 校验未通过 / API 异常 / 未配 Key 新工单）</span>
+            </label>
+          </div>
+
+          <div id="cfgMailLastStatus" class="muted" style="margin-bottom:10px;"></div>
+
+          <div class="row">
+            <button id="cfgMailSaveBtn" class="primary" type="button">保存邮件配置</button>
+            <button id="cfgMailTestBtn" type="button">发送测试邮件</button>
+            <button id="cfgMailClearPassBtn" class="danger" type="button">清除授权码</button>
+          </div>
+          <div id="cfgMailMsg" class="muted" style="margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -377,6 +577,23 @@ function renderFeedbackAdminHtml() {
   let token = sessionStorage.getItem(TOKEN_KEY) || '';
   let currentId = null;
   let currentDetail = null;
+  let currentLatestJob = null;
+  let aiStatusCache = null;
+
+  const AI_STATUS_LABELS = {
+    running: '分析中',
+    published: '已自动热发布',
+    verified_draft: '草稿已过审',
+    verification_failed: '校验未通过',
+    failed: '调用失败',
+  };
+  const AI_STATUS_CLASS = {
+    running: 'b-in_progress',
+    published: 'b-done',
+    verified_draft: 'b-in_progress',
+    verification_failed: 'b-pending',
+    failed: 'b-pending',
+  };
 
   function getDeviceId() {
     let id = localStorage.getItem(DEVICE_KEY);
@@ -462,6 +679,7 @@ function renderFeedbackAdminHtml() {
         token = data.token;
       }
       sessionStorage.setItem(TOKEN_KEY, token);
+      await loadAiStatus().catch(() => {});
       await loadList();
       showApp(userId || '已认证');
     } catch (err) {
@@ -550,12 +768,112 @@ function renderFeedbackAdminHtml() {
     }
   }
 
+  async function loadAiStatus() {
+    const data = await apiFetch('/v1/admin/adapt-ai/status');
+    aiStatusCache = data;
+    const banner = $('aiStatusBanner');
+    if (data.enabled) {
+      const pubText = data.autoPublish === 'all'
+        ? '全自动无人值守热发布'
+        : (data.autoPublish === 'aliases' ? '仅表头别名自动热发布' : '仅生成草稿待审核');
+      banner.textContent = 'DeepSeek 自动适配已启用 · 模型：' + (data.model || 'deepseek-flash')
+        + ' · 新工单自动分析：' + (data.autoAnalyze ? '开' : '关')
+        + ' · 策略：' + pubText
+        + ' · 邮件通知：' + (data.mailReady ? '已就绪' : (data.mailEnabled ? '配置不完整' : '未启用'))
+        + (data.stats ? (' · 累计自动热发布 ' + (data.stats.published || 0) + ' 次') : '');
+      const sel = $('aiModelSelect');
+      if (data.model && !Array.from(sel.options).some((o) => o.value === data.model)) {
+        const opt = document.createElement('option');
+        opt.value = data.model;
+        opt.textContent = data.model;
+        sel.insertBefore(opt, sel.firstChild);
+      }
+      if (data.model) sel.value = data.model;
+      $('aiRunBtn').disabled = false;
+    } else {
+      banner.textContent = 'DeepSeek 自动适配未启用 · 邮件通知：' + (data.mailReady ? '已就绪' : '未启用') + '（请点右上角「AI 与邮件设置」直接填写 API Key）';
+      $('aiRunBtn').disabled = true;
+    }
+  }
+
+  function renderAiJobPanel(jobs) {
+    const list = Array.isArray(jobs) ? jobs : [];
+    const job = list.length > 0 ? list[0] : null;
+    currentLatestJob = job;
+    $('aiActionMsg').textContent = '';
+
+    const badge = $('aiJobStatusBadge');
+    const reportBox = $('aiReportBox');
+    const pubBtn = $('aiPublishDraftBtn');
+    const rbBtn = $('aiRollbackBtn');
+    pubBtn.classList.add('hidden');
+    rbBtn.classList.add('hidden');
+
+    if (!job) {
+      badge.className = 'badge b-ignored';
+      badge.textContent = '未分析';
+      reportBox.classList.add('hidden');
+      return;
+    }
+
+    badge.className = 'badge ' + (AI_STATUS_CLASS[job.status] || 'b-ignored');
+    badge.textContent = (AI_STATUS_LABELS[job.status] || job.status)
+      + (job.publishedRulesVersion ? (' · ' + job.publishedRulesVersion) : '');
+
+    if (job.status === 'verified_draft' && job.verification && job.verification.ok) {
+      pubBtn.classList.remove('hidden');
+    }
+    if (job.status === 'published' && job.publishedPackId > 0) {
+      rbBtn.classList.remove('hidden');
+    }
+
+    reportBox.classList.remove('hidden');
+    const metaParts = [
+      '模型 ' + (job.model || '-'),
+      '触发 ' + (job.triggerMode === 'auto' ? '自动' : '手动'),
+      '轮次 ' + (job.attempts || 0),
+      '耗时 ' + ((job.elapsedMs || 0) / 1000).toFixed(1) + 's',
+      'Token ' + (job.promptTokens || 0) + '+' + (job.completionTokens || 0),
+    ];
+    if (job.detectedSystem) metaParts.push('识别：' + job.detectedSystem);
+    if (job.strategy) metaParts.push('策略：' + job.strategy);
+    if (job.confidence) metaParts.push('置信度 ' + Math.round(job.confidence * 100) + '%');
+    $('aiReportMeta').textContent = metaParts.join(' · ');
+    $('aiReportSummary').textContent = job.analysisSummary || '（无摘要）';
+
+    const checkLines = [];
+    if (job.verification && Array.isArray(job.verification.checks)) {
+      for (const ch of job.verification.checks) {
+        checkLines.push((ch.ok ? '[通过] ' : '[拦截] ') + ch.name + '：' + (ch.detail || ''));
+      }
+    }
+    if (job.verification && job.verification.dryRunSummary && Object.keys(job.verification.dryRunSummary).length > 0) {
+      checkLines.push('沙箱实测摘要：' + JSON.stringify(job.verification.dryRunSummary));
+    }
+    $('aiReportChecks').textContent = checkLines.join('\\n');
+
+    const errEl = $('aiReportError');
+    if (job.errorMessage) {
+      errEl.textContent = '错误/阻断原因：' + job.errorMessage;
+      errEl.classList.remove('hidden');
+    } else {
+      errEl.textContent = '';
+      errEl.classList.add('hidden');
+    }
+
+    const detailPayload = {};
+    if (job.patch) detailPayload.patch = job.patch;
+    if (job.reasoningExcerpt) detailPayload.reasoningExcerpt = job.reasoningExcerpt;
+    $('aiPatchCode').textContent = JSON.stringify(detailPayload, null, 2);
+  }
+
   async function loadDetail(id) {
     currentId = id;
     $('saveMsg').textContent = '';
     const data = await apiFetch('/v1/admin/adapt-feedback/' + id);
     const item = data.item;
     currentDetail = item;
+    renderAiJobPanel(data.aiJobs || []);
 
     $('detailEmpty').classList.add('hidden');
     $('detailView').classList.remove('hidden');
@@ -613,15 +931,257 @@ function renderFeedbackAdminHtml() {
   function switchTab(tab) {
     activeTab = tab;
     const isFb = tab === 'feedback';
+    const isRules = tab === 'rules';
+    const isSettings = tab === 'settings';
     $('feedbackSection').classList.toggle('hidden', !isFb);
-    $('rulesSection').classList.toggle('hidden', isFb);
+    $('rulesSection').classList.toggle('hidden', !isRules);
+    $('settingsSection').classList.toggle('hidden', !isSettings);
     $('tabFeedbackBtn').classList.toggle('primary', isFb);
-    $('tabRulesBtn').classList.toggle('primary', !isFb);
+    $('tabRulesBtn').classList.toggle('primary', isRules);
+    $('tabSettingsBtn').classList.toggle('primary', isSettings);
     if (isFb) loadList().catch((e) => e.authError && showLogin(e.message));
-    else loadRulesAdmin().catch((e) => e.authError && showLogin(e.message));
+    else if (isRules) loadRulesAdmin().catch((e) => e.authError && showLogin(e.message));
+    else loadSettingsAdmin().catch((e) => e.authError && showLogin(e.message));
   }
   $('tabFeedbackBtn').addEventListener('click', () => switchTab('feedback'));
   $('tabRulesBtn').addEventListener('click', () => switchTab('rules'));
+  $('tabSettingsBtn').addEventListener('click', () => switchTab('settings'));
+
+  function renderAiSettings(ai) {
+    if (!ai) return;
+    const badge = $('cfgAiBadge');
+    badge.className = 'badge ' + (ai.enabled ? 'b-done' : 'b-pending');
+    badge.textContent = ai.enabled ? ('已启用 · ' + (ai.apiKeySource === 'admin' ? '后台配置' : '环境变量')) : '未配置密钥';
+    $('cfgAiApiKey').value = '';
+    $('cfgAiKeyHint').textContent = ai.hasApiKey
+      ? ('当前已保存密钥：' + ai.apiKeyMasked + '（来源：' + (ai.apiKeySource === 'admin' ? '管理后台加密存库' : '服务端 .env') + '；留空保存则保持不变）')
+      : '当前未保存 DeepSeek API Key，填写后点击「保存 DeepSeek 配置」立即启用';
+    $('cfgAiBaseUrl').value = ai.baseUrl || 'https://api.deepseek.com/v1';
+    $('cfgAiModel').value = ai.model || 'deepseek-flash';
+    $('cfgAiAutoPublish').value = ai.autoPublish || 'all';
+    $('cfgAiMinConf').value = String(ai.minConfidence !== undefined ? ai.minConfidence : 0.72);
+    $('cfgAiMaxRetries').value = String(ai.maxRetries !== undefined ? ai.maxRetries : 1);
+    $('cfgAiAutoAnalyze').checked = ai.autoAnalyze !== false;
+  }
+
+  function renderMailSettings(mail) {
+    if (!mail) return;
+    const badge = $('cfgMailBadge');
+    if (mail.ready) {
+      badge.className = 'badge b-done';
+      badge.textContent = '已启用并就绪';
+    } else if (mail.enabled) {
+      badge.className = 'badge b-pending';
+      badge.textContent = '配置不完整';
+    } else {
+      badge.className = 'badge b-ignored';
+      badge.textContent = '未启用';
+    }
+    $('cfgMailEnabled').checked = Boolean(mail.enabled);
+    $('cfgMailHost').value = mail.host || '';
+    $('cfgMailPort').value = String(mail.port || 465);
+    $('cfgMailSecure').value = mail.secure || 'ssl';
+    $('cfgMailUser').value = mail.username || '';
+    $('cfgMailPass').value = '';
+    $('cfgMailPassHint').textContent = mail.hasPassword
+      ? ('当前已保存授权码：' + mail.passwordMasked + '（来源：' + (mail.passwordSource === 'admin' ? '管理后台加密存库' : '服务端 .env') + '；留空保存则保持不变）')
+      : '当前未保存 SMTP 授权码 / 密码';
+    $('cfgMailFrom').value = mail.from || '';
+    $('cfgMailTo').value = mail.to || '';
+    $('cfgMailAdminUrl').value = mail.adminUrl || (window.location.origin + '/');
+    $('cfgMailOnPublished').checked = mail.notifyOnPublished !== false;
+    $('cfgMailOnManual').checked = mail.notifyOnManualNeeded !== false;
+
+    const stEl = $('cfgMailLastStatus');
+    if (mail.lastSentAt > 0) {
+      stEl.className = mail.lastOk ? 'msg-ok' : 'msg-err';
+      stEl.textContent = (mail.lastOk ? '最近发信成功：' : '最近发信失败：')
+        + fmtTime(mail.lastSentAt)
+        + (mail.lastSubject ? (' · ' + mail.lastSubject) : '')
+        + (!mail.lastOk && mail.lastError ? (' · ' + mail.lastError) : '');
+    } else {
+      stEl.className = 'muted';
+      stEl.textContent = '尚未发送过通知邮件。配置完成后建议点「发送测试邮件」验证。';
+    }
+  }
+
+  async function loadSettingsAdmin() {
+    $('cfgAiMsg').textContent = '';
+    $('cfgMailMsg').textContent = '';
+    const data = await apiFetch('/v1/admin/adapt-settings');
+    renderAiSettings(data.ai);
+    renderMailSettings(data.mail);
+  }
+
+  function applySmtpPreset(host, port, secure) {
+    $('cfgMailHost').value = host;
+    $('cfgMailPort').value = String(port);
+    $('cfgMailSecure').value = secure;
+    $('cfgMailEnabled').checked = true;
+    $('cfgMailMsg').className = 'muted';
+    $('cfgMailMsg').textContent = '已填入 ' + host + ':' + port + '，请补全邮箱账号、授权码与收件人邮箱后保存或测试。';
+  }
+  $('presetQqMailBtn').addEventListener('click', () => applySmtpPreset('smtp.qq.com', 465, 'ssl'));
+  $('preset163MailBtn').addEventListener('click', () => applySmtpPreset('smtp.163.com', 465, 'ssl'));
+  $('presetAliMailBtn').addEventListener('click', () => applySmtpPreset('smtp.qiye.aliyun.com', 465, 'ssl'));
+  $('presetGmailBtn').addEventListener('click', () => applySmtpPreset('smtp.gmail.com', 465, 'ssl'));
+
+  $('cfgAiSaveBtn').addEventListener('click', async () => {
+    $('cfgAiSaveBtn').disabled = true;
+    try {
+      const payload = {
+        baseUrl: $('cfgAiBaseUrl').value.trim(),
+        model: $('cfgAiModel').value.trim(),
+        autoPublish: $('cfgAiAutoPublish').value,
+        minConfidence: Number($('cfgAiMinConf').value.trim()),
+        maxRetries: Number($('cfgAiMaxRetries').value.trim()),
+        autoAnalyze: $('cfgAiAutoAnalyze').checked,
+      };
+      const newKey = $('cfgAiApiKey').value.trim();
+      if (newKey) payload.apiKey = newKey;
+      const res = await apiFetch('/v1/admin/adapt-settings/ai', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      renderAiSettings(res.ai);
+      await loadAiStatus().catch(() => {});
+      $('cfgAiMsg').className = 'msg-ok';
+      $('cfgAiMsg').textContent = 'DeepSeek 配置已加密保存并即时生效';
+    } catch (err) {
+      $('cfgAiMsg').className = 'msg-err';
+      $('cfgAiMsg').textContent = '保存失败：' + err.message;
+    } finally {
+      $('cfgAiSaveBtn').disabled = false;
+    }
+  });
+
+  $('cfgAiTestBtn').addEventListener('click', async () => {
+    $('cfgAiTestBtn').disabled = true;
+    $('cfgAiMsg').className = 'muted';
+    $('cfgAiMsg').textContent = '正在向 DeepSeek API 发送连通测试请求…';
+    try {
+      const payload = {
+        baseUrl: $('cfgAiBaseUrl').value.trim(),
+        model: $('cfgAiModel').value.trim(),
+      };
+      const key = $('cfgAiApiKey').value.trim();
+      if (key) payload.apiKey = key;
+      const res = await apiFetch('/v1/admin/adapt-settings/ai/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      $('cfgAiMsg').className = 'msg-ok';
+      $('cfgAiMsg').textContent = '连通成功！模型 ' + (res.model || payload.model) + ' 耗时 ' + res.elapsedMs + ' ms（回复：' + (res.reply || 'OK') + '）';
+    } catch (err) {
+      $('cfgAiMsg').className = 'msg-err';
+      $('cfgAiMsg').textContent = err.message;
+    } finally {
+      $('cfgAiTestBtn').disabled = false;
+    }
+  });
+
+  $('cfgAiClearKeyBtn').addEventListener('click', async () => {
+    if (!confirm('确认清除已保存的 DeepSeek API Key？清除后自动解析将暂停。')) return;
+    $('cfgAiClearKeyBtn').disabled = true;
+    try {
+      const res = await apiFetch('/v1/admin/adapt-settings/ai', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clearApiKey: true }),
+      });
+      renderAiSettings(res.ai);
+      await loadAiStatus().catch(() => {});
+      $('cfgAiMsg').className = 'msg-ok';
+      $('cfgAiMsg').textContent = '已清除 DeepSeek API Key';
+    } catch (err) {
+      $('cfgAiMsg').className = 'msg-err';
+      $('cfgAiMsg').textContent = '清除失败：' + err.message;
+    } finally {
+      $('cfgAiClearKeyBtn').disabled = false;
+    }
+  });
+
+  function collectMailFormPayload() {
+    const payload = {
+      enabled: $('cfgMailEnabled').checked,
+      host: $('cfgMailHost').value.trim(),
+      port: Number($('cfgMailPort').value.trim() || 465),
+      secure: $('cfgMailSecure').value,
+      username: $('cfgMailUser').value.trim(),
+      from: $('cfgMailFrom').value.trim(),
+      to: $('cfgMailTo').value.trim(),
+      adminUrl: $('cfgMailAdminUrl').value.trim(),
+      notifyOnPublished: $('cfgMailOnPublished').checked,
+      notifyOnManualNeeded: $('cfgMailOnManual').checked,
+    };
+    const pass = $('cfgMailPass').value.trim();
+    if (pass) payload.password = pass;
+    return payload;
+  }
+
+  $('cfgMailSaveBtn').addEventListener('click', async () => {
+    $('cfgMailSaveBtn').disabled = true;
+    try {
+      const res = await apiFetch('/v1/admin/adapt-settings/mail', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(collectMailFormPayload()),
+      });
+      renderMailSettings(res.mail);
+      await loadAiStatus().catch(() => {});
+      $('cfgMailMsg').className = 'msg-ok';
+      $('cfgMailMsg').textContent = '邮件通知配置已加密保存并即时生效';
+    } catch (err) {
+      $('cfgMailMsg').className = 'msg-err';
+      $('cfgMailMsg').textContent = '保存失败：' + err.message;
+    } finally {
+      $('cfgMailSaveBtn').disabled = false;
+    }
+  });
+
+  $('cfgMailTestBtn').addEventListener('click', async () => {
+    $('cfgMailTestBtn').disabled = true;
+    $('cfgMailMsg').className = 'muted';
+    $('cfgMailMsg').textContent = '正在连接 SMTP 服务器并发送测试邮件…';
+    try {
+      const res = await apiFetch('/v1/admin/adapt-settings/mail/test', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(collectMailFormPayload()),
+      });
+      if (res.mail) renderMailSettings(res.mail);
+      $('cfgMailMsg').className = 'msg-ok';
+      $('cfgMailMsg').textContent = '测试邮件已发送至 ' + (res.recipients || []).join(', ') + '，请查收收件箱';
+    } catch (err) {
+      $('cfgMailMsg').className = 'msg-err';
+      $('cfgMailMsg').textContent = err.message;
+      await loadSettingsAdmin().catch(() => {});
+    } finally {
+      $('cfgMailTestBtn').disabled = false;
+    }
+  });
+
+  $('cfgMailClearPassBtn').addEventListener('click', async () => {
+    if (!confirm('确认清除已保存的 SMTP 授权码 / 密码？')) return;
+    $('cfgMailClearPassBtn').disabled = true;
+    try {
+      const res = await apiFetch('/v1/admin/adapt-settings/mail', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clearPassword: true }),
+      });
+      renderMailSettings(res.mail);
+      $('cfgMailMsg').className = 'msg-ok';
+      $('cfgMailMsg').textContent = '已清除已保存的 SMTP 授权码';
+    } catch (err) {
+      $('cfgMailMsg').className = 'msg-err';
+      $('cfgMailMsg').textContent = '清除失败：' + err.message;
+    } finally {
+      $('cfgMailClearPassBtn').disabled = false;
+    }
+  });
 
   function suggestNextRulesVersion(currentVer) {
     const d = new Date();
@@ -780,6 +1340,7 @@ function renderFeedbackAdminHtml() {
 
   $('refreshBtn').addEventListener('click', () => {
     if (activeTab === 'rules') loadRulesAdmin().catch((e) => e.authError && showLogin(e.message));
+    else if (activeTab === 'settings') loadSettingsAdmin().catch((e) => e.authError && showLogin(e.message));
     else loadList().catch((e) => e.authError && showLogin(e.message));
   });
   $('searchBtn').addEventListener('click', () => loadList().catch((e) => e.authError && showLogin(e.message)));
@@ -837,8 +1398,88 @@ function renderFeedbackAdminHtml() {
     }
   });
 
+  $('aiRunBtn').addEventListener('click', async () => {
+    if (!currentId) return;
+    $('aiRunBtn').disabled = true;
+    $('aiActionMsg').className = 'muted';
+    $('aiActionMsg').textContent = '正在调用 DeepSeek 分析并执行离线沙箱试跑，请稍候…';
+    try {
+      const payload = {
+        model: $('aiModelSelect').value,
+      };
+      const pubMode = $('aiPublishModeSelect').value;
+      if (pubMode) payload.autoPublish = pubMode;
+      const res = await apiFetch('/v1/admin/adapt-feedback/' + currentId + '/ai-analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      $('aiActionMsg').className = res.job && (res.job.status === 'published' || res.job.status === 'verified_draft') ? 'msg-ok' : 'msg-err';
+      $('aiActionMsg').textContent = res.job && res.job.status === 'published'
+        ? ('已通过安全审计与沙箱试跑，并自动热发布版本 ' + res.job.publishedRulesVersion)
+        : (res.job && res.job.status === 'verified_draft'
+          ? '已通过离线校验，草稿已就绪，可点击「一键合入并热发布」'
+          : ('分析完成但未通过自动发布校验：' + ((res.job && res.job.errorMessage) || '请查看下方诊断')));
+      await loadAiStatus().catch(() => {});
+      await loadDetail(currentId);
+    } catch (err) {
+      $('aiActionMsg').className = 'msg-err';
+      $('aiActionMsg').textContent = 'AI 解析失败：' + err.message;
+    } finally {
+      $('aiRunBtn').disabled = !(aiStatusCache && aiStatusCache.enabled);
+    }
+  });
+
+  $('aiPublishDraftBtn').addEventListener('click', async () => {
+    if (!currentLatestJob || !currentLatestJob.id) return;
+    if (!confirm('确认将此已校验草稿增量合入最新规则包并热发布给全部客户端？')) return;
+    $('aiPublishDraftBtn').disabled = true;
+    try {
+      const res = await apiFetch('/v1/admin/adapt-ai/jobs/' + currentLatestJob.id + '/publish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      $('aiActionMsg').className = 'msg-ok';
+      $('aiActionMsg').textContent = '已增量热发布版本 ' + res.published.rulesVersion;
+      await loadAiStatus().catch(() => {});
+      await loadDetail(currentId);
+    } catch (err) {
+      $('aiActionMsg').className = 'msg-err';
+      $('aiActionMsg').textContent = '发布失败：' + err.message;
+    } finally {
+      $('aiPublishDraftBtn').disabled = false;
+    }
+  });
+
+  $('aiRollbackBtn').addEventListener('click', async () => {
+    if (!currentLatestJob || !currentLatestJob.publishedPackId) return;
+    if (!confirm('确认回滚删除自动发布的版本 ' + currentLatestJob.publishedRulesVersion + '？客户端下次拉取将自动回到上一版本。')) return;
+    $('aiRollbackBtn').disabled = true;
+    try {
+      await apiFetch('/v1/admin/academic-rules/' + currentLatestJob.publishedPackId, { method: 'DELETE' });
+      await apiFetch('/v1/admin/adapt-feedback/' + currentId, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          status: 'in_progress',
+          adminNote: ((currentDetail && currentDetail.adminNote) ? currentDetail.adminNote + '\\n' : '') + '[已回滚自动版本 ' + currentLatestJob.publishedRulesVersion + ']',
+        }),
+      });
+      $('aiActionMsg').className = 'msg-ok';
+      $('aiActionMsg').textContent = '已回滚版本 ' + currentLatestJob.publishedRulesVersion;
+      await loadAiStatus().catch(() => {});
+      await loadDetail(currentId);
+    } catch (err) {
+      $('aiActionMsg').className = 'msg-err';
+      $('aiActionMsg').textContent = '回滚失败：' + err.message;
+    } finally {
+      $('aiRollbackBtn').disabled = false;
+    }
+  });
+
   if (token) {
-    loadList().then(() => showApp('已认证')).catch((err) => {
+    Promise.all([loadList(), loadAiStatus().catch(() => {})]).then(() => showApp('已认证')).catch((err) => {
       token = '';
       sessionStorage.removeItem(TOKEN_KEY);
       showLogin(err.message);

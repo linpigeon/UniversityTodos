@@ -208,6 +208,9 @@ function createCloudApp({
   notificationStore = null,
   adaptFeedbackStore = null,
   academicRulesStore = null,
+  adaptAiJobStore = null,
+  adaptSettingsStore = null,
+  adaptAiService = null,
   poller = null,
   pushClient = null,
   huaweiRouter = null,
@@ -420,6 +423,9 @@ function createCloudApp({
     pushRelay: Boolean(relayServer && relayServer.enabled && huaweiRouter && huaweiRouter.hasDirectProfiles()),
     adaptFeedback: Boolean(adaptFeedbackStore),
     academicRules: Boolean(academicRulesStore),
+    get adaptAi() {
+      return Boolean(adaptAiService && adaptAiService.enabled);
+    },
     adminUi: Boolean(enableAdminUi),
   };
 
@@ -539,6 +545,7 @@ function createCloudApp({
         if (modules.push) endpoints.push('/v1/devices/:id', '/v1/devices/cleanup', '/v1/devices/:id/poll', '/v1/devices/:id/test-push');
         if (modules.pushRelay) endpoints.push('/v1/push/relay');
         if (modules.adaptFeedback) endpoints.push('/v1/adapt-feedback', '/v1/adapt-feedback/health', '/v1/admin/adapt-feedback');
+        if (modules.adaptAi) endpoints.push('/v1/admin/adapt-ai/status', '/v1/admin/adapt-feedback/:id/ai-analyze', '/v1/admin/adapt-ai/jobs/:jobId/publish');
         if (modules.academicRules) endpoints.push('/v1/academic-rules/manifest', '/v1/academic-rules/latest', '/v1/admin/academic-rules');
         if (modules.adminUi) endpoints.push('/admin', '/feedback-admin');
         sendJson(res, 200, {
@@ -574,13 +581,124 @@ function createCloudApp({
         return;
       }
 
-      // 1.5 高校教务适配反馈（公开提交 + 管理员查看/下载/状态管理）
+      // 1.5 高校教务适配反馈（公开提交 + 公开工单进度查询 + 管理员查看/下载/状态管理）
       if (req.method === 'GET' && (pathname === '/v1/adapt-feedback/health' || pathname === '/api/v1/adapt-feedback/health')) {
         sendJson(res, 200, {
           ok: true,
           enabled: modules.adaptFeedback,
+          aiEnabled: modules.adaptAi,
           service: 'university-todos-adapt-feedback',
           serverTimeMs: now(),
+        });
+        return;
+      }
+
+      const statusMatch = req.method === 'GET'
+        ? pathname.match(/^\/(?:api\/)?v1\/adapt-feedback\/status\/([A-Za-z0-9\-]+)$/)
+        : null;
+      if (statusMatch) {
+        if (!modules.adaptFeedback) {
+          sendJson(res, 503, { error: 'adapt feedback module is disabled' });
+          return;
+        }
+        const ticketNo = statusMatch[1].toUpperCase();
+        if (!/^AD-\d{8}-[0-9A-F]{6}$/.test(ticketNo)) {
+          sendJson(res, 400, { ok: false, error: '无效的工单号格式' });
+          return;
+        }
+        const ticket = adaptFeedbackStore.getByTicketNo(ticketNo);
+        if (!ticket) {
+          sendJson(res, 404, { ok: false, error: '未找到对应工单' });
+          return;
+        }
+        const job = adaptAiJobStore ? adaptAiJobStore.getLatestByTicketId(ticket.id) : null;
+        const isQueued = Boolean(adaptAiService && adaptAiService._queuedTicketIds && adaptAiService._queuedTicketIds.has(ticket.id));
+        const dryRun = (job && job.verification && job.verification.dryRunSummary) || {};
+        const coursesCount = Number(dryRun.coursesCount) || 0;
+        const matchedTables = Number(dryRun.matchedTables) || 0;
+
+        let stage = 'manual_pending';
+        let stageLabel = '已收到反馈，等待人工适配跟进';
+        let progressPercent = 20;
+        let done = false;
+        let succeeded = false;
+        let summary = '';
+
+        if (job) {
+          if (job.status === 'running') {
+            stage = 'running';
+            stageLabel = `正在由 ${job.model || 'DeepSeek'} 分析页面结构并执行离线沙箱验证…`;
+            progressPercent = 60;
+          } else if (job.status === 'published') {
+            stage = 'published';
+            stageLabel = `AI 自动适配完成并已热发布（${job.publishedRulesVersion || '最新版'}）`;
+            progressPercent = 100;
+            done = true;
+            succeeded = true;
+            summary = coursesCount > 0
+              ? `识别为「${job.detectedSystem || job.strategy}」，沙箱实测抽出 ${coursesCount} 条课程，已自动热发布`
+              : (matchedTables > 0
+                ? `识别为「${job.detectedSystem || job.strategy}」，表头别名命中 ${matchedTables} 张表格，已自动热发布`
+                : (job.analysisSummary || '已完成热更新发布'));
+          } else if (job.status === 'verified_draft') {
+            stage = 'verified_draft';
+            stageLabel = 'AI 已生成适配方案并通过沙箱验证，等待管理员确认发布';
+            progressPercent = 90;
+            done = true;
+            succeeded = true;
+            summary = job.analysisSummary || '适配草稿已通过离线校验';
+          } else if (job.status === 'verification_failed' || job.status === 'failed') {
+            stage = job.status;
+            stageLabel = '自动沙箱验证未通过，已转交人工继续适配';
+            progressPercent = 100;
+            done = true;
+            succeeded = false;
+            summary = job.errorMessage || '未能自动验证通过，已保留样本供人工排查';
+          }
+        } else if (isQueued) {
+          stage = 'queued';
+          stageLabel = '已进入 DeepSeek 自动适配队列，即将开始分析…';
+          progressPercent = 25;
+        } else if (ticket.status === 'done') {
+          stage = 'done';
+          stageLabel = '该工单已完成适配，可刷新高校索引与规则包后重试';
+          progressPercent = 100;
+          done = true;
+          succeeded = true;
+          summary = ticket.adminNote || '已完成适配';
+        } else if (ticket.status === 'in_progress') {
+          stage = 'in_progress';
+          stageLabel = '适配处理中，请稍候关注规则热更新';
+          progressPercent = 50;
+        } else if (ticket.status === 'ignored') {
+          stage = 'ignored';
+          stageLabel = '该反馈已关闭';
+          progressPercent = 100;
+          done = true;
+        }
+
+        sendJson(res, 200, {
+          ok: true,
+          ticketNo: ticket.ticketNo,
+          schoolName: ticket.schoolName,
+          category: ticket.category,
+          ticketStatus: ticket.status,
+          aiEnabled: modules.adaptAi,
+          stage,
+          stageLabel,
+          progressPercent,
+          done,
+          succeeded,
+          model: job ? job.model : (adaptAiService ? adaptAiService.getEffectiveConfig().model : ''),
+          detectedSystem: job ? job.detectedSystem : '',
+          strategy: job ? job.strategy : '',
+          confidence: job ? job.confidence : 0,
+          attempts: job ? job.attempts : 0,
+          coursesCount,
+          matchedTables,
+          publishedRulesVersion: job ? job.publishedRulesVersion : '',
+          summary,
+          updatedAt: Math.max(ticket.updatedAt || 0, (job && job.updatedAt) || 0),
         });
         return;
       }
@@ -598,11 +716,148 @@ function createCloudApp({
         const body = await readJsonBody(req, FEEDBACK_MAX_BODY_BYTES);
         feedbackSubmitLimiter.hit(ip, now());
         const created = adaptFeedbackStore.create(body, { clientIp: ip, nowMs: now() });
+        let aiQueued = false;
+        const effAi = adaptAiService ? adaptAiService.getEffectiveConfig() : null;
+        if (adaptAiService && effAi && effAi.enabled && effAi.autoAnalyze) {
+          aiQueued = adaptAiService.enqueueTicket(created.id, { triggerMode: 'auto' });
+        } else if (adaptAiService) {
+          adaptAiService.notifyManualNeededForNewTicket(created);
+        }
         sendJson(res, 201, {
           ok: true,
           ...created,
-          message: `已收到「${created.schoolName}」的适配申请（工单号 ${created.ticketNo}）`,
+          aiQueued,
+          message: aiQueued
+            ? `已收到「${created.schoolName}」的适配申请（工单号 ${created.ticketNo}），已自动进入 DeepSeek 解析队列`
+            : `已收到「${created.schoolName}」的适配申请（工单号 ${created.ticketNo}）`,
         });
+        return;
+      }
+
+      if (pathname === '/v1/admin/adapt-settings' || pathname.startsWith('/v1/admin/adapt-settings/')) {
+        if (!modules.adaptFeedback || !adaptSettingsStore) {
+          sendJson(res, 503, { error: 'adapt settings module is disabled' });
+          return;
+        }
+        const auth = resolveAuth(req);
+        if (!auth) {
+          sendJson(res, 401, { error: 'unauthorized' });
+          return;
+        }
+        if (auth.role !== 'admin') {
+          sendJson(res, 403, { error: '仅管理员可执行此操作' });
+          return;
+        }
+
+        const aiEnvDefaults = adaptAiService ? adaptAiService.config : {};
+        const mailEnvDefaults = adaptAiService ? adaptAiService.mailDefaults : {};
+
+        if (req.method === 'GET' && pathname === '/v1/admin/adapt-settings') {
+          sendJson(res, 200, {
+            ok: true,
+            ai: adaptSettingsStore.getPublicAiConfig(aiEnvDefaults),
+            mail: adaptSettingsStore.getPublicMailConfig(mailEnvDefaults),
+          });
+          return;
+        }
+
+        if (req.method === 'PUT' && pathname === '/v1/admin/adapt-settings/ai') {
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
+          const ai = adaptSettingsStore.saveAiConfig(body, aiEnvDefaults, {
+            updatedBy: auth.userId,
+            nowMs: now(),
+          });
+          sendJson(res, 200, {
+            ok: true,
+            ai,
+            status: adaptAiService ? adaptAiService.getStatus() : null,
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/v1/admin/adapt-settings/ai/test') {
+          if (!adaptAiService) {
+            sendJson(res, 503, { error: 'adapt ai service unavailable' });
+            return;
+          }
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES).catch(() => ({}));
+          const result = await adaptAiService.testConnection(body);
+          sendJson(res, 200, result);
+          return;
+        }
+
+        if (req.method === 'PUT' && pathname === '/v1/admin/adapt-settings/mail') {
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES);
+          const mail = adaptSettingsStore.saveMailConfig(body, mailEnvDefaults, {
+            updatedBy: auth.userId,
+            nowMs: now(),
+          });
+          sendJson(res, 200, {
+            ok: true,
+            mail,
+            status: adaptAiService ? adaptAiService.getStatus() : null,
+          });
+          return;
+        }
+
+        if (req.method === 'POST' && pathname === '/v1/admin/adapt-settings/mail/test') {
+          if (!adaptAiService) {
+            sendJson(res, 503, { error: 'adapt ai service unavailable' });
+            return;
+          }
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES).catch(() => ({}));
+          const result = await adaptAiService.sendTestMail(body);
+          sendJson(res, 200, {
+            ...result,
+            mail: adaptSettingsStore.getPublicMailConfig(mailEnvDefaults),
+          });
+          return;
+        }
+
+        sendJson(res, 404, { error: 'not found' });
+        return;
+      }
+
+      if (pathname === '/v1/admin/adapt-ai' || pathname.startsWith('/v1/admin/adapt-ai/')) {
+        if (!modules.adaptFeedback) {
+          sendJson(res, 503, { error: 'adapt feedback module is disabled' });
+          return;
+        }
+        const auth = resolveAuth(req);
+        if (!auth) {
+          sendJson(res, 401, { error: 'unauthorized' });
+          return;
+        }
+        if (auth.role !== 'admin') {
+          sendJson(res, 403, { error: '仅管理员可执行此操作' });
+          return;
+        }
+
+        if (req.method === 'GET' && pathname === '/v1/admin/adapt-ai/status') {
+          sendJson(res, 200, {
+            ok: true,
+            ...(adaptAiService ? adaptAiService.getStatus() : { enabled: false }),
+          });
+          return;
+        }
+
+        const pubJobMatch = pathname.match(/^\/v1\/admin\/adapt-ai\/jobs\/(\d+)\/publish$/);
+        if (req.method === 'POST' && pubJobMatch) {
+          if (!adaptAiService) {
+            sendJson(res, 503, { error: 'adapt ai service unavailable' });
+            return;
+          }
+          const jobId = Number.parseInt(pubJobMatch[1], 10);
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES).catch(() => ({}));
+          const result = adaptAiService.publishDraftJob(jobId, {
+            publishedBy: auth.userId,
+            changelog: typeof body.changelog === 'string' ? body.changelog : '',
+          });
+          sendJson(res, 201, { ok: true, ...result });
+          return;
+        }
+
+        sendJson(res, 404, { error: 'not found' });
         return;
       }
 
@@ -633,13 +888,36 @@ function createCloudApp({
           return;
         }
 
-        const fbMatch = pathname.match(/^\/v1\/admin\/adapt-feedback\/(\d+)(\/download)?$/);
+        const fbMatch = pathname.match(/^\/v1\/admin\/adapt-feedback\/(\d+)(?:\/(download|ai-jobs|ai-analyze))?$/);
         if (!fbMatch) {
           sendJson(res, 404, { error: 'not found' });
           return;
         }
         const fbId = Number.parseInt(fbMatch[1], 10);
-        const isDownload = fbMatch[2] === '/download';
+        const subAction = fbMatch[2] || '';
+        const isDownload = subAction === 'download';
+
+        if (subAction === 'ai-jobs' && req.method === 'GET') {
+          const jobs = adaptAiJobStore ? adaptAiJobStore.listByTicketId(fbId, 15) : [];
+          sendJson(res, 200, { ok: true, jobs });
+          return;
+        }
+
+        if (subAction === 'ai-analyze' && req.method === 'POST') {
+          if (!adaptAiService || !adaptAiService.enabled) {
+            sendJson(res, 503, { error: '未配置 DEEPSEEK_API_KEY / ADAPT_AI_API_KEY，DeepSeek 自动适配未启用' });
+            return;
+          }
+          const body = await readJsonBody(req, AUTH_MAX_BODY_BYTES).catch(() => ({}));
+          const job = await adaptAiService.analyzeTicketNow(fbId, {
+            triggerMode: 'manual',
+            model: typeof body.model === 'string' && body.model.trim() ? body.model.trim() : undefined,
+            autoPublish: typeof body.autoPublish === 'string' && body.autoPublish.trim() ? body.autoPublish.trim() : undefined,
+            publishedBy: `${auth.userId}+deepseek`,
+          });
+          sendJson(res, 200, { ok: true, job });
+          return;
+        }
 
         if (req.method === 'GET' && isDownload) {
           const item = adaptFeedbackStore.getById(fbId, { includeHtml: true });
@@ -674,13 +952,14 @@ function createCloudApp({
           return;
         }
 
-        if (req.method === 'GET' && !isDownload) {
+        if (req.method === 'GET' && !subAction) {
           const item = adaptFeedbackStore.getById(fbId, { includeHtml: true });
           if (!item) {
             sendJson(res, 404, { error: '工单不存在' });
             return;
           }
-          sendJson(res, 200, { ok: true, item });
+          const aiJobs = adaptAiJobStore ? adaptAiJobStore.listByTicketId(fbId, 10) : [];
+          sendJson(res, 200, { ok: true, item, aiJobs });
           return;
         }
 

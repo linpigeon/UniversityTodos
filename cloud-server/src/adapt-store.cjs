@@ -205,6 +205,20 @@ class AdaptFeedbackStore {
     return item;
   }
 
+  getByTicketNo(ticketNo) {
+    const clean = trimText(ticketNo, 64).toUpperCase();
+    if (!/^AD-\d{8}-[0-9A-F]{6}$/.test(clean)) return null;
+
+    const row = this.db.prepare(`
+      SELECT id, ticket_no, school_name, category, page_url, parser_note, user_note, contact,
+             app_version, platform, html_size_bytes, length(html_gzip) AS compressed_bytes,
+             frame_count, redaction_summary, status, admin_note, client_ip, created_at, updated_at
+      FROM adapt_feedback
+      WHERE ticket_no = ?
+    `).get(clean);
+    return row ? mapMetaRow(row) : null;
+  }
+
   update(id, { status, adminNote }, nowMs = Date.now()) {
     const numId = Number.parseInt(String(id), 10);
     if (!Number.isFinite(numId) || numId <= 0) return null;

@@ -188,11 +188,30 @@ class SyncStore {
         }
 
         if (incomingWins) {
+          let effectivePayloadJson = normalized.payloadJson;
+          let preservedExistingSchedule = false;
+          if (normalized.kind === 'schedule'
+              && normalized.id === 'periods-bundle'
+              && !normalized.deleted
+              && existing.deleted !== 1
+              && existing.payload_json) {
+            const mergedSchedule = mergeSchedulePayloadSafely(
+              existing.payload_json,
+              normalized.payloadJson,
+              { baseRev: normalized.baseRev, existingRev }
+            );
+            effectivePayloadJson = mergedSchedule.payloadJson;
+            preservedExistingSchedule = mergedSchedule.preservedExistingCourses;
+          }
+
           const sameDeleted = (existing.deleted === 1) === normalized.deleted;
-          const samePayload = (existing.payload_json ?? null) === normalized.payloadJson;
+          const samePayload = (existing.payload_json ?? null) === effectivePayloadJson;
           if (sameDeleted && samePayload && normalized.updatedAtMs <= existingUpdatedAt) {
             acceptedKeys.add(key);
             acks.push({ kind: normalized.kind, id: normalized.id, rev: existingRev, accepted: true });
+            if (preservedExistingSchedule) {
+              conflictWinners.set(key, rowToWire(existing));
+            }
           } else {
             currentRev += 1;
             this.stmtUpsertRecord.run(
@@ -203,10 +222,15 @@ class SyncStore {
               normalized.updatedAtMs,
               deviceId,
               normalized.deleted ? 1 : 0,
-              normalized.payloadJson
+              effectivePayloadJson
             );
             acceptedKeys.add(key);
             acks.push({ kind: normalized.kind, id: normalized.id, rev: currentRev, accepted: true });
+            if (preservedExistingSchedule) {
+              // 把合并保留了既有课程的新快照立刻回传给推送端，避免推送端留在空/旧课表态
+              const refreshed = this.stmtGetRecord.get(userId, normalized.kind, normalized.id);
+              if (refreshed) conflictWinners.set(key, rowToWire(refreshed));
+            }
           }
         } else {
           conflictWinners.set(key, rowToWire(existing));
@@ -244,6 +268,69 @@ class SyncStore {
       throw err;
     }
   }
+}
+
+function countScheduleCourses(payload) {
+  if (!payload || typeof payload !== 'object') return 0;
+  let total = Array.isArray(payload.items) ? payload.items.length : 0;
+  if (Array.isArray(payload.timetables)) {
+    for (const tt of payload.timetables) {
+      if (tt && Array.isArray(tt.items)) total += tt.items.length;
+    }
+  }
+  return total;
+}
+
+/**
+ * 防止多端课表云同步互相覆写清空：
+ * 1) 若某端仅修改开学第一周或作息时间表（未携带 items/timetables），无损保留服务端既有课程与多课表；
+ * 2) 若旧游标设备（baseRev < existingRev）推送了 0 门课的空课表，而服务端已有非空课程，保留服务端既有课程仅合并作息/日期，
+ *    避免刚拉好的课表被另一台未同步完的设备直接清空。
+ */
+function mergeSchedulePayloadSafely(existingPayloadJson, incomingPayloadJson, { baseRev, existingRev }) {
+  let existingObj = null;
+  let incomingObj = null;
+  try {
+    existingObj = existingPayloadJson ? JSON.parse(existingPayloadJson) : null;
+    incomingObj = incomingPayloadJson ? JSON.parse(incomingPayloadJson) : null;
+  } catch (_) {
+    return { payloadJson: incomingPayloadJson, preservedExistingCourses: false };
+  }
+  if (!existingObj || typeof existingObj !== 'object' || !incomingObj || typeof incomingObj !== 'object') {
+    return { payloadJson: incomingPayloadJson, preservedExistingCourses: false };
+  }
+
+  const existingCourses = countScheduleCourses(existingObj);
+  const incomingHasCourseFields = Array.isArray(incomingObj.items) || Array.isArray(incomingObj.timetables);
+  const incomingCourses = countScheduleCourses(incomingObj);
+
+  const shouldPreserve =
+    existingCourses > 0
+    && (!incomingHasCourseFields || (incomingCourses === 0 && baseRev < existingRev));
+
+  if (!shouldPreserve) {
+    return { payloadJson: incomingPayloadJson, preservedExistingCourses: false };
+  }
+
+  const merged = { ...incomingObj };
+  if (Array.isArray(existingObj.items)) merged.items = existingObj.items;
+  if (Array.isArray(existingObj.overrides) && !Array.isArray(incomingObj.overrides)) {
+    merged.overrides = existingObj.overrides;
+  } else if (Array.isArray(existingObj.overrides) && incomingCourses === 0 && baseRev < existingRev) {
+    merged.overrides = existingObj.overrides;
+  }
+  if (Number.isInteger(existingObj.totalWeeks) && !Number.isInteger(incomingObj.totalWeeks)) {
+    merged.totalWeeks = existingObj.totalWeeks;
+  }
+  if (typeof existingObj.activeTimetableId === 'string' && existingObj.activeTimetableId) {
+    merged.activeTimetableId = existingObj.activeTimetableId;
+  }
+  if (Array.isArray(existingObj.timetables)) merged.timetables = existingObj.timetables;
+
+  return {
+    payloadJson: JSON.stringify(merged),
+    preservedExistingCourses: true,
+  };
 }
 
 function rowToWire(row) {

@@ -1748,6 +1748,13 @@
     <Setter Property="Opacity" Value="0.72" />
   </Style>
 
+  <Style Selector="Border.cal-today-lunar-pill">
+    <Setter Property="Background" Value="{DynamicResource TodoHover}" />
+    <Setter Property="CornerRadius" Value="7" />
+    <Setter Property="Padding" Value="8,4" />
+    <Setter Property="MinHeight" Value="24" />
+  </Style>
+
   <Style Selector="Button.cal-milestone-chip">
     <Setter Property="Background" Value="{DynamicResource TodoHover}" />
     <Setter Property="Foreground" Value="{DynamicResource TodoTextSecondary}" />

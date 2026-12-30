@@ -75,4 +75,72 @@ public static class ChaoxingUrls
     public static string ActiveListPage(long courseId, long clazzId, long personId) =>
         FormattableString.Invariant(
             $"https://mobilelearn.chaoxing.com/page/active/stuActiveList?courseid={courseId}&clazzid={clazzId}&cpi={personId}&ut=s");
+
+    /// <summary>
+    /// 课程资料列表页（MOOC 2.0 <c>mooc2-ans/coursedata/stu-datalist</c> 或 MOOC 1.0 兜底）。
+    /// 支持传入 <paramref name="dataId"/> / <paramref name="dataName"/> / <paramref name="enc"/> 下钻子文件夹。
+    /// </summary>
+    public static string? CourseDataList(
+        long courseId,
+        long clazzId,
+        long personId,
+        string? dataId = null,
+        string? dataName = null,
+        string? enc = null,
+        bool mooc2 = true)
+    {
+        if (courseId <= 0 || clazzId <= 0 || personId <= 0) return null;
+
+        var prefix = mooc2
+            ? "https://mooc2-ans.chaoxing.com/mooc2-ans/coursedata/stu-datalist"
+            : "https://mooc1-2.chaoxing.com/coursedata/stu-datalist";
+
+        var url = FormattableString.Invariant(
+            $"{prefix}?courseid={courseId}&clazzid={clazzId}&cpi={personId}&ut=s");
+
+        if (!string.IsNullOrWhiteSpace(dataId))
+            url += $"&dataId={Uri.EscapeDataString(dataId.Trim())}";
+        if (!string.IsNullOrWhiteSpace(dataName))
+            url += $"&dataName={Uri.EscapeDataString(dataName.Trim())}";
+        if (!string.IsNullOrWhiteSpace(enc))
+            url += $"&enc={Uri.EscapeDataString(enc.Trim())}";
+
+        return url;
+    }
+
+    /// <summary>课程资料文件下载接口（MOOC 1.0 主通道，返回 302 跳转云盘 CDN 直链）。</summary>
+    public static string? CourseDataDownload(
+        string dataId,
+        long courseId,
+        long clazzId,
+        long personId,
+        string? enc = null)
+    {
+        if (string.IsNullOrWhiteSpace(dataId) || courseId <= 0 || clazzId <= 0 || personId <= 0)
+            return null;
+
+        var url = FormattableString.Invariant(
+            $"https://mooc1.chaoxing.com/coursedata/downloadData?dataId={Uri.EscapeDataString(dataId.Trim())}&classId={clazzId}&cpi={personId}&courseId={courseId}&ut=s");
+        if (!string.IsNullOrWhiteSpace(enc))
+            url += $"&enc={Uri.EscapeDataString(enc.Trim())}";
+        return url;
+    }
+
+    /// <summary>课程资料文件下载接口（MOOC 2.0 备选通道）。</summary>
+    public static string? CourseDataDownloadMooc2(
+        string dataId,
+        long courseId,
+        long clazzId,
+        long personId,
+        string? enc = null)
+    {
+        if (string.IsNullOrWhiteSpace(dataId) || courseId <= 0 || clazzId <= 0 || personId <= 0)
+            return null;
+
+        var url = FormattableString.Invariant(
+            $"https://mooc2-ans.chaoxing.com/mooc2-ans/coursedata/downloadData?dataId={Uri.EscapeDataString(dataId.Trim())}&classId={clazzId}&cpi={personId}&courseId={courseId}&ut=s");
+        if (!string.IsNullOrWhiteSpace(enc))
+            url += $"&enc={Uri.EscapeDataString(enc.Trim())}";
+        return url;
+    }
 }

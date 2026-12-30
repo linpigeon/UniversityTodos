@@ -197,6 +197,42 @@ function openDatabase(dbPath) {
 
     CREATE INDEX IF NOT EXISTS idx_academic_rules_packs_created
       ON academic_rules_packs (created_at DESC, id DESC);
+
+    CREATE TABLE IF NOT EXISTS adapt_ai_jobs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      ticket_id INTEGER NOT NULL,
+      ticket_no TEXT NOT NULL DEFAULT '',
+      school_name TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'running',
+      model TEXT NOT NULL DEFAULT '',
+      trigger_mode TEXT NOT NULL DEFAULT 'auto',
+      detected_system TEXT NOT NULL DEFAULT '',
+      strategy TEXT NOT NULL DEFAULT '',
+      confidence REAL NOT NULL DEFAULT 0,
+      analysis_summary TEXT NOT NULL DEFAULT '',
+      reasoning_excerpt TEXT NOT NULL DEFAULT '',
+      patch_json TEXT NOT NULL DEFAULT '',
+      verification_json TEXT NOT NULL DEFAULT '',
+      published_rules_version TEXT NOT NULL DEFAULT '',
+      published_pack_id INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT NOT NULL DEFAULT '',
+      attempts INTEGER NOT NULL DEFAULT 0,
+      prompt_tokens INTEGER NOT NULL DEFAULT 0,
+      completion_tokens INTEGER NOT NULL DEFAULT 0,
+      elapsed_ms INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_adapt_ai_jobs_ticket_created
+      ON adapt_ai_jobs (ticket_id, created_at DESC, id DESC);
+
+    CREATE TABLE IF NOT EXISTS adapt_settings (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   // 无损升级既有表结构

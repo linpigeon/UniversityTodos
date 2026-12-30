@@ -17,6 +17,7 @@ public sealed partial class MainViewModel
     public const string SubTabPpt = "ppt";
     public const string SubTabExam = "exam";
     public const string SubTabCourse = "course";
+    public const string SubTabMaterials = "materials";
     public const string SubTabPending = "pending";
     public const string SubTabCompleted = "completed";
 
@@ -32,6 +33,7 @@ public sealed partial class MainViewModel
         new(SubTabHomework, "作业", "\uF044"),
         new(SubTabExam, "考试", "\uF073"),
         new(SubTabCourse, "网课", "\uF19D"),
+        new(SubTabMaterials, "资料", "\uF07B"),
         new(SubTabAnnouncement, "公告", "\uF0A1"),
     ];
 
@@ -56,6 +58,9 @@ public sealed partial class MainViewModel
 
     /// <summary>当前是否显示内嵌的雨课堂历史课堂课件页。</summary>
     public bool ShowEmbeddedYktPpt => !IsSearching && SelectedNav?.Key == NavKeyYkt && _yktSubTab == SubTabPpt;
+
+    /// <summary>当前是否显示内嵌的学习通课程资料页。</summary>
+    public bool ShowEmbeddedChaoxingMaterials => !IsSearching && SelectedNav?.Key == NavKeyChaoxing && _chaoxingSubTab == SubTabMaterials;
 
     /// <summary>是否显示「全部标为已读」按钮（仅在雨课堂 → 公告且有未读公告时显示）。</summary>
     public bool ShowMarkAllReadButton =>
@@ -248,7 +253,7 @@ public sealed partial class MainViewModel
                 return;
         }
 
-        if (!changed && !ShowEmbeddedYktPpt)
+        if (!changed && !ShowEmbeddedYktPpt && !ShowEmbeddedChaoxingMaterials)
         {
             SyncActivePlatformTabs();
             return;
@@ -261,6 +266,11 @@ public sealed partial class MainViewModel
             EnsureYktPptEmbeddedLoaded();
         else
             YktPpt.CancelExport();
+
+        if (ShowEmbeddedChaoxingMaterials)
+            EnsureChaoxingMaterialsEmbeddedLoaded();
+        else
+            ChaoxingMaterials.CancelDownload();
 
         SyncActivePlatformTabs();
         ApplyFilter();
@@ -338,6 +348,7 @@ public sealed partial class MainViewModel
         SetSubTabBadge(_chaoxingTabs, SubTabHomework, cxPendingHw);
         SetSubTabBadge(_chaoxingTabs, SubTabExam, cxPendingExam);
         SetSubTabBadge(_chaoxingTabs, SubTabCourse, cxCoursesWithPending);
+        SetSubTabBadge(_chaoxingTabs, SubTabMaterials, 0);
         SetSubTabBadge(_chaoxingTabs, SubTabAnnouncement, cxUnreadAnn);
 
         var pgPending = _cache.Count(i =>
@@ -363,6 +374,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(IsPlatformView));
         OnPropertyChanged(nameof(ShowPlatformTabs));
         OnPropertyChanged(nameof(ShowEmbeddedYktPpt));
+        OnPropertyChanged(nameof(ShowEmbeddedChaoxingMaterials));
         OnPropertyChanged(nameof(ShowMarkAllReadButton));
         OnPropertyChanged(nameof(ShowHideDoneToggle));
         OnPropertyChanged(nameof(ShowListLayoutControls));
@@ -407,6 +419,7 @@ public sealed partial class MainViewModel
             (NavKeyChaoxing, SubTabHomework) => $"{count} 项作业与互动{groupSuffix}",
             (NavKeyChaoxing, SubTabExam) => $"{count} 场在线考试{groupSuffix}",
             (NavKeyChaoxing, SubTabCourse) => BuildChaoxingCourseSubtitle(),
+            (NavKeyChaoxing, SubTabMaterials) => "课程资料目录浏览与带鉴权下载",
             (NavKeyChaoxing, SubTabAnnouncement) => $"{count} 条公告 · 未读 {List.Items.Count(i => !i.IsDone)} 条{annSuffix}",
             (NavKeyPigai, SubTabPending) => $"{count} 篇待完成作文",
             (NavKeyPigai, SubTabCompleted) => $"{count} 篇已完成作文",

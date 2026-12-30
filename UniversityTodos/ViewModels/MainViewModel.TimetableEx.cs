@@ -1104,7 +1104,7 @@ public partial class MainViewModel
         try
         {
             await _scheduleStore.SaveAsync(_scheduleFile).ConfigureAwait(true);
-            EnqueueCloudScheduleUpsert();
+            EnqueueCloudScheduleUpsert(includeCourses: true, immediate: true);
         }
         catch (Exception ex)
         {

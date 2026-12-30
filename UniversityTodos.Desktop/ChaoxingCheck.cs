@@ -80,4 +80,76 @@ internal static class ChaoxingCheck
             return 5;
         }
     }
+
+    /// <summary>只读诊断：检查真实学习通课程资料的根目录与一/二级子文件夹结构。</summary>
+    public static int RunMaterialsCheck()
+    {
+        Console.OutputEncoding = System.Text.Encoding.UTF8;
+        try
+        {
+            var store = new ChaoxingSessionStore();
+            var session = store.LoadAsync().GetAwaiter().GetResult();
+            if (session is not { HasValue: true })
+            {
+                Console.WriteLine("未找到有效的学习通登录会话。");
+                return 3;
+            }
+
+            using var api = new ChaoxingApiClient(session.CookieHeader!);
+            var courses = api.GetCoursesAsync().GetAwaiter().GetResult();
+            Console.WriteLine($"课程总数：{courses.Count}（未结课 {courses.Count(c => !c.IsRetired)}）");
+
+            var checkedWithFolders = 0;
+            foreach (var c in courses.OrderBy(x => x.IsRetired ? 1 : 0))
+            {
+                var root = api.GetCourseMaterialsAsync(c.CourseId, c.ClazzId, c.PersonId).GetAwaiter().GetResult();
+                var folders = root.Items.Where(i => i.IsFolder).ToList();
+                var files = root.Items.Where(i => !i.IsFolder).ToList();
+                if (root.Items.Count == 0) continue;
+
+                Console.WriteLine($"\n[课程] {c.CourseName} (cid={c.CourseId}, clazz={c.ClazzId}) -> 根项={root.Items.Count} (文件夹={folders.Count}, 文件={files.Count})");
+                foreach (var f in folders.Take(3))
+                {
+                    Console.WriteLine($"  [L1 文件夹] id={f.DataId} name={f.Name} uploader={f.Uploader} time={f.UploadTimeText}");
+                    var lvl1 = api.GetCourseMaterialsAsync(
+                        c.CourseId, c.ClazzId, c.PersonId,
+                        folderId: f.DataId, folderName: f.Name, folderEnc: f.Enc,
+                        cachedCourseDataUrl: root.CourseDataBaseUrl, pageEnc: root.PageEnc).GetAwaiter().GetResult();
+                    var lvl1Folders = lvl1.Items.Where(i => i.IsFolder).ToList();
+                    var lvl1Files = lvl1.Items.Where(i => !i.IsFolder).ToList();
+                    Console.WriteLine($"    -> L1 内部: 总={lvl1.Items.Count} (子文件夹={lvl1Folders.Count}, 文件={lvl1Files.Count})");
+                    foreach (var it in lvl1.Items.Take(5))
+                        Console.WriteLine($"       [{(it.IsFolder ? "DIR" : it.FileExtension)}] {it.Name} ({it.SizeText})");
+
+                    foreach (var sub in lvl1Folders.Take(2))
+                    {
+                        var lvl2 = api.GetCourseMaterialsAsync(
+                            c.CourseId, c.ClazzId, c.PersonId,
+                            folderId: sub.DataId, folderName: sub.Name, folderEnc: sub.Enc,
+                            cachedCourseDataUrl: lvl1.CourseDataBaseUrl ?? root.CourseDataBaseUrl,
+                            pageEnc: lvl1.PageEnc ?? root.PageEnc).GetAwaiter().GetResult();
+                        Console.WriteLine($"      -> [L2 文件夹] {sub.Name} 内部: 总={lvl2.Items.Count} (子文件夹={lvl2.Items.Count(i => i.IsFolder)}, 文件={lvl2.Items.Count(i => !i.IsFolder)})");
+                        foreach (var it2 in lvl2.Items.Take(4))
+                            Console.WriteLine($"         [{(it2.IsFolder ? "DIR" : it2.FileExtension)}] {it2.Name} ({it2.SizeText})");
+                    }
+                }
+
+                if (folders.Count > 0)
+                {
+                    checkedWithFolders++;
+                    if (checkedWithFolders >= 2) break;
+                }
+            }
+
+            if (checkedWithFolders == 0)
+                Console.WriteLine("\n提示：前序课程均未检测到文件夹，继续检查第一个有资料的课程原始 HTML。");
+
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"资料诊断异常：{ex.GetType().Name}: {ex.Message}");
+            return 5;
+        }
+    }
 }
