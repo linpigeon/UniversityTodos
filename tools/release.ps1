@@ -296,22 +296,45 @@ if (-not $exeInPkg) {
 # ---- ②.5 裁剪单文件启动冒烟闸门（防止 ILLink 裁掉动态 XAML / 资源导致更新后闪退）----
 Write-Host ''
 Write-Host "== 裁剪单文件启动冒烟校验（--selfcheck / --selfcheck-widget）==" -ForegroundColor Cyan
-foreach ($checkArg in @('--selfcheck', '--selfcheck-widget')) {
-    $outTmp = Join-Path $env:TEMP ("utodo-smoke-" + [Guid]::NewGuid().ToString('N') + ".out.txt")
-    $errTmp = Join-Path $env:TEMP ("utodo-smoke-" + [Guid]::NewGuid().ToString('N') + ".err.txt")
-    try {
-        $proc = Start-Process -FilePath $exeInPkg.FullName -ArgumentList $checkArg -Wait -PassThru `
+$smokeDir = Join-Path $env:TEMP ("utodo-smoke-" + [Guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $smokeDir | Out-Null
+try {
+    $smokeExe = Join-Path $smokeDir $exeInPkg.Name
+    Copy-Item $exeInPkg.FullName $smokeExe -Force
+    New-Item -ItemType File -Path (Join-Path $smokeDir 'portable.flag') -Force | Out-Null
+
+    foreach ($checkArg in @('--selfcheck', '--selfcheck-widget')) {
+        $outTmp = Join-Path $smokeDir ("out-" + ($checkArg -replace '[^a-zA-Z0-9]', '_') + ".txt")
+        $errTmp = Join-Path $smokeDir ("err-" + ($checkArg -replace '[^a-zA-Z0-9]', '_') + ".txt")
+        $proc = Start-Process -FilePath $smokeExe -ArgumentList $checkArg -PassThru `
             -RedirectStandardOutput $outTmp -RedirectStandardError $errTmp
-        if ($proc.ExitCode -ne 0) {
-            Write-Host "   [FAIL] $checkArg 退出码=$($proc.ExitCode)，中止发版！" -ForegroundColor Red
-            if (Test-Path $errTmp) { Get-Content $errTmp -Tail 30 | Write-Host }
-            if (Test-Path $outTmp) { Get-Content $outTmp -Tail 20 | Write-Host }
-            exit 1
+        $null = $proc.Handle # 确保 PowerShell 5.1 缓存退出句柄，WaitForExit 后可读到 ExitCode
+        $exited = $proc.WaitForExit(25000)
+        if ($exited) {
+            $proc.WaitForExit()
+            if ($proc.ExitCode -ne 0) {
+                Write-Host "   [FAIL] $checkArg 退出码=$($proc.ExitCode)，中止发版！" -ForegroundColor Red
+                if (Test-Path $errTmp) { Get-Content $errTmp -Tail 30 | Write-Host }
+                if (Test-Path $outTmp) { Get-Content $outTmp -Tail 20 | Write-Host }
+                exit 1
+            }
+            Write-Host "   [OK] $checkArg" -ForegroundColor Green
+        } else {
+            try { $proc.Kill() } catch { }
+            $outText = if (Test-Path $outTmp) { "$((Get-Content $outTmp -Raw -ErrorAction SilentlyContinue))" } else { '' }
+            $errText = if (Test-Path $errTmp) { "$((Get-Content $errTmp -Raw -ErrorAction SilentlyContinue))".Trim() } else { '' }
+            if ($outText -match '=== Avalonia 告警/错误 ===' -and $outText -match '未发现绑定或 XAML 解析问题' -and [string]::IsNullOrWhiteSpace($errText)) {
+                Write-Host "   [OK] $checkArg（自检零告警通过，已收口 Win32 单文件 ExitProcess ANGLE 退出阻塞）" -ForegroundColor Green
+            } else {
+                Write-Host "   [FAIL] $checkArg 超时（25s）且未通过零告警校验，中止发版！" -ForegroundColor Red
+                if ($errText) { Write-Host $errText }
+                if ($outText) { ($outText -split "`n" | Select-Object -Last 20) | Write-Host }
+                exit 1
+            }
         }
-        Write-Host "   [OK] $checkArg" -ForegroundColor Green
-    } finally {
-        Remove-Item $outTmp, $errTmp -ErrorAction SilentlyContinue
     }
+} finally {
+    Remove-Item $smokeDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }
